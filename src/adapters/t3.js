@@ -224,7 +224,8 @@ export default {
     try {
       const result = await (env.run ?? run)(cmd, args, options);
       if (result.timedOut) return { result: "failed", detail: "check_thread_before_retry" };
-      return result.code === 0 ? { result: "delivered", detail: null } : { result: "failed", detail: "send_failed" };
+      if (result.code !== 0) return { result: "failed", detail: "send_failed" };
+      return { result: /^\s*Queued\b/.test(result.stdout ?? "") ? "queued" : "delivered", detail: null };
     } catch (error) {
       if (error.code === "ETIMEDOUT") return { result: "failed", detail: "check_thread_before_retry" };
       return { result: "failed", detail: "send_failed" };

@@ -10,11 +10,17 @@
   const str = (x) => (typeof x === "string" ? x : "");
   const arr = (x) => (Array.isArray(x) ? x : []);
 
+  // Two turns can start in the same second, so the time alone does not name a turn.
+  function withKeys(turns) {
+    const seen = {};
+    return turns.map((t) => { const n = (seen[t.startedAt] = (seen[t.startedAt] ?? 0) + 1); return { ...t, key: n > 1 ? `${t.startedAt}#${n}` : `${t.startedAt}` }; });
+  }
+
   // The server is trusted to follow the contract, but one odd session must not blank the whole page.
   function normalise(s) {
     return {
       ...s, id: String(s.id), title: str(s.title).trim() || str(s.turns?.[0]?.asked).slice(0, 80) || String(s.id),
-      project: str(s.project), lastText: str(s.lastText), turns: arr(s.turns), tasks: arr(s.tasks), children: arr(s.children),
+      project: str(s.project), lastText: str(s.lastText), turns: withKeys(arr(s.turns)), tasks: arr(s.tasks), children: arr(s.children),
       counts: { commands: 0, files: 0, searches: 0, subagents: 0, ...s.counts },
       urgency: { level: null, code: "unknown", due: null, quote: "", ...s.urgency },
     };
@@ -26,8 +32,8 @@
   // What the page shows for a session: the server's reading, plus two things only the page knows:
   // a helper that is stuck (its parent has to surface it) and what the person has corrected by hand.
   function reading(s, hand) {
-    if (!BLOCKED.has(s.state) && s.urgency.code !== "permission" && s.urgency.code !== "input") {
-      const stuck = s.children.find((c) => BLOCKED.has(c.state));
+    const stuck = !BLOCKED.has(s.state) && (s.children.find((c) => c.id === s.urgency.childId) ?? s.children.find((c) => BLOCKED.has(c.state)));
+    if (stuck || (!BLOCKED.has(s.state) && s.urgency.code !== "permission" && s.urgency.code !== "input")) {
       if (stuck) return { level: 3, code: stuck.state === "waiting_permission" ? "helper_permission" : "helper_input", due: null, quote: stuck.title, blocked: true, since: stuck.since };
       const mine = hand?.[s.id];
       if (mine && mine[0] === mark(s) && s.state !== "working")
@@ -63,6 +69,10 @@
   }
 
   /* ---------- Time ---------- */
+
+  const localDay = (t) => new Date(t).toLocaleDateString("en-CA");
+  // The next day of the calendar: adding 24 hours skips one when the clocks change.
+  const tomorrow = (t) => { const d = new Date(t); d.setDate(d.getDate() + 1); return localDay(d); };
 
   function big(d, T) {
     if (!Number.isFinite(d)) return ["?", ""];
@@ -104,6 +114,9 @@
     try { const x = new URL(u); return x.protocol === "http:" || x.protocol === "https:" ? x.href : null; } catch { return null; }
   }
 
+  // The link that opens a session in its own app: the web, or T3 Code's own scheme and nothing else.
+  const appUrl = (u) => (/^t3code:\/\/threads\/[\w%.~-]+\/[\w%.~-]+$/.test(str(u)) ? u : safeUrl(u));
+
   // Basic Markdown to a small tree: ["tag", props|null, ...children]. Rendered with createElement, never as HTML.
   const INLINE = /(`+)([^`]+)\1|\*\*([^*\n](?:[^\n]*?[^*\n])?)\*\*|(?<![\w*])\*([^*\s](?:[^*\n]*[^*\s])?)\*(?!\w)|(?<!\w)_([^_\s](?:[^_\n]*[^_\s])?)_(?!\w)|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()\]]+[^\s<>()\].,;:!?'"])/g;
   function inline(t) {
@@ -135,7 +148,7 @@
         const code = [];
         for (i++; i < L.length && !L[i].trim().startsWith(m[1]); i++) code.push(L[i]);
         i++;
-        out.push(["pre", null, ["code", null, code.join("\n")]]);
+        out.push(["pre", { tabindex: "0" }, ["code", null, code.join("\n")]]);
       } else if ((m = l.match(/^\s*#{1,6}\s+(.*?)\s*#*$/))) { out.push(["h5", null, ...inline(m[1])]); i++; }
       else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push(["hr", null]); i++; }
       else if (/^\s*>/.test(l)) {
@@ -154,7 +167,7 @@
       } else if (l.includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(L[i + 1] ?? "")) {
         const rows = [["tr", null, ...cells(l).map((c) => ["th", null, ...inline(c)])]];
         for (i += 2; i < L.length && L[i].includes("|"); i++) rows.push(["tr", null, ...cells(L[i]).map((c) => ["td", null, ...inline(c)])]);
-        out.push(["div", { class: "table" }, ["table", null, ["tbody", null, ...rows]]]);
+        out.push(["div", { class: "table", tabindex: "0" }, ["table", null, ["tbody", null, ...rows]]]);
       } else {
         const p = [l];
         for (i++; i < L.length && L[i].trim() && !special(L[i]); i++) p.push(L[i]);
@@ -168,7 +181,7 @@
   const cut = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
   const baseName = (p) => str(p).split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 
-  globalThis.WaitdeckUI = { normalise, reading, bucket, byUrgency, matches, big, figure, dur, spanFor, place, ticks, safeUrl, markdown, gist, mark, baseName };
+  globalThis.WaitdeckUI = { normalise, reading, bucket, byUrgency, matches, big, figure, dur, spanFor, place, ticks, safeUrl, appUrl, tomorrow, markdown, gist, mark, baseName };
   if (typeof document === "undefined") return;
 
   /* ---------- Building and updating nodes ---------- */
@@ -232,7 +245,7 @@
     lang: store.get("lang", null) ?? (/^es\b/i.test(navigator.language) ? "es" : "en"),
     filter: "all", project: "", agent: "", q: "",
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
-    drafts: new Map(Object.entries(JSON.parse(temp.get("drafts") || "{}"))), sending: new Set(), notes: new Map(),
+    drafts: new Map(Object.entries(JSON.parse(temp.get("drafts") || "{}"))), sending: new Set(), notes: new Map(), attempts: JSON.parse(temp.get("attempts") || "{}"),
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
   };
   let T = globalThis.WAITDECK_I18N[S.lang];
@@ -243,13 +256,12 @@
   const appName = (id) => S.data?.adapters?.find((a) => a.id === id)?.name ?? { t3: "T3 Code", claude: "Claude Code", codex: "Codex" }[id] ?? id;
   const ago = (iso) => dur(now() - ms(iso), T);
   const clock = (iso) => new Date(iso).toLocaleTimeString(S.lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const localDay = (t) => new Date(t).toLocaleDateString("en-CA");
   const dayName = (iso) => new Date(iso).toLocaleDateString(S.lang, { weekday: "short", day: "numeric", month: "short" });
   const when = (iso) => (!Number.isFinite(ms(iso)) ? "" : `${localDay(iso) === localDay(now()) ? T.today : dayName(iso)}, ${clock(iso)}`);
   function dueText(r) {
     if (!r.due) return "";
     const today = localDay(now()), d = dayName(`${r.due}T12:00`);
-    return r.due < today ? T.wasDue(d) : r.due === today ? T.dueToday : r.due === localDay(now() + DAY) ? T.dueTomorrow : T.dueOn(d);
+    return r.due < today ? T.wasDue(d) : r.due === today ? T.dueToday : r.due === tomorrow(now()) ? T.dueTomorrow : T.dueOn(d);
   }
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   function reason(r, s) {
@@ -272,7 +284,7 @@
 
   const icon = (kind) => h(`i.key.${kind}`, { "aria-hidden": "true" });
   const button = (act, props, ...kids) => h("button", { type: "button", "data-act": act, ...props }, ...kids);
-  const toApp = (s, cls = "") => { const u = safeUrl(s.openUrl); return u && h("a", { href: u, target: "_blank", rel: "noopener noreferrer", class: cls }, T.openIn(appName(s.harness))); };
+  const toApp = (s, cls = "") => { const u = appUrl(s.openUrl); return u && h("a", { href: u, target: /^http/.test(u) ? "_blank" : null, rel: "noopener noreferrer", class: cls }, T.openIn(appName(s.harness))); };
 
   function header(v) {
     const n = (b) => v.near.filter((x) => x.b === b).length;
@@ -369,7 +381,7 @@
       if (!Number.isFinite(a) || N - (z || a) > span) return null;
       if (!Number.isFinite(z) || z < a) z = Math.max(a, ms(s.lastActivityAt) || a);
       const l = at(a), w = at(z) - l, d = dur(z - a, T);
-      return h("i.bar", { k: `t${t.startedAt}`, "data-turn": i, class: live ? "working" : t.state === "cut" ? "cut" : "worked", style: { left: pct(l), width: pct(w) },
+      return h("i.bar", { k: `t${t.key}`, "data-turn": i, class: live ? "working" : t.state === "cut" ? "cut" : "worked", style: { left: pct(l), width: pct(w) },
         title: `${when(t.startedAt)}, ${t.state === "cut" ? T.cutAfter(d) : live ? T.runningFor(d) : T.took(d)}\n${cut(str(t.asked), 220)}` });
     });
     // Above the line, the last thing you asked, tied to where it starts.
@@ -420,12 +432,12 @@
   }
 
   function detail(x) {
-    const { s, r, b } = x, last = s.turns.length - 1, seen = S.turns.get(s.id) ?? new Set([s.turns[last]?.startedAt]);
+    const { s, r, b } = x, last = s.turns.length - 1, seen = S.turns.get(s.id) ?? new Set([s.turns[last]?.key]);
     const convo = s.turns.map((t, i) => {
-      const on = seen.has(t.startedAt), open = !t.endedAt, live = open && s.state === "working", d = dur((open ? (live ? now() : ms(s.since)) : ms(t.endedAt)) - ms(t.startedAt), T);
+      const on = seen.has(t.key), open = !t.endedAt, live = open && s.state === "working", d = dur((open ? (live ? now() : ms(s.since)) : ms(t.endedAt)) - ms(t.startedAt), T);
       const more = i === last && t.answer && s.lastText.startsWith(t.answer.slice(0, 200)) && s.lastText.length > t.answer.length ? s.lastText : str(t.answer);
-      return h("li", { k: `t${t.startedAt}`, "data-turn": i, class: `${on ? "on" : ""} ${live ? "working" : t.state === "cut" ? "cut" : ""}` },
-        button("turn", { "data-id": s.id, "data-v": t.startedAt, "aria-expanded": String(on) },
+      return h("li", { k: `t${t.key}`, "data-turn": i, class: `${on ? "on" : ""} ${live ? "working" : t.state === "cut" ? "cut" : ""}` },
+        button("turn", { "data-id": s.id, "data-v": t.key, "aria-expanded": String(on) },
           h("span.at", null, `${when(t.startedAt)}, ${t.state === "cut" ? T.cutAfter(d) : live ? T.runningFor(d) : T.took(d)}`, !on && h("u", null, T.showAnswer)),
           h("span.asked", null, str(t.asked))),
         on && h("div.answer", null, more ? markdown(more).map(node) : h("p", null, open ? T.noAnswerYet : T.noAnswer)));
@@ -447,14 +459,15 @@
       h("footer", null, replyBox(x), h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)))));
   }
 
+  const MAX_REPLY = 20_000; // what the server takes
   const canReply = (s) => !!S.data?.repliesEnabled && !!s.reply && s.reply !== "none";
   function replyBox({ s, r }) {
     const app = appName(s.harness);
     if (!canReply(s)) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
     const text = str(S.drafts.get(s.id)), busy = S.sending.has(s.id), note = S.notes.get(s.id);
-    const hint = note ? note.text : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? (s.state === "working" ? T.queuedWaiting : T.queuedUnsent) : "";
+    const hint = note ? note.text : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? (s.state === "working" ? T.queuedWaiting : T.queuedUnsent) : "";
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
-      h("textarea", { "data-act": "draft", "data-id": s.id, rows: "2", maxlength: "30000", "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy, value: text }),
+      h("textarea", { "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy, value: text }),
       h("div", null, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : T.send)));
@@ -538,7 +551,7 @@
   const glide = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
   const headOf = (id) => cardEl(id)?.querySelector("[data-card]");
   function toggle(id, on = !S.open.has(id)) {
-    if (on) { S.open.add(id); S.lastOpen = id; } else { S.open.delete(id); S.turns.delete(id); if (S.lastOpen === id) S.lastOpen = [...S.open].at(-1) ?? null; }
+    if (on) { S.open.add(id); S.lastOpen = id; } else { S.open.delete(id); S.kept.delete(id); S.turns.delete(id); if (S.lastOpen === id) S.lastOpen = [...S.open].at(-1) ?? null; }
     render();
   }
   function reveal(id) {
@@ -555,7 +568,9 @@
     b.focus({ preventScroll: true });
     b.closest(".head").scrollIntoView({ block: "nearest", behavior: "instant" });
   }
+  function forgetAttempt(id) { delete S.attempts[id]; temp.set("attempts", JSON.stringify(S.attempts)); }
   function setDraft(id, text) {
+    if (S.attempts[id] && text !== S.drafts.get(id)) forgetAttempt(id);
     text ? S.drafts.set(id, text) : S.drafts.delete(id);
     temp.set("drafts", JSON.stringify(Object.fromEntries(S.drafts)));
   }
@@ -563,26 +578,30 @@
   function writeBox(id, text) { setDraft(id, text); const t = box(id); if (t) t.value = text; }
 
   async function send(id) {
-    const text = str(S.drafts.get(id)).trim(), s = arr(S.data?.sessions).find((x) => x.id === id);
-    if (!text || !s || !canReply(s) || S.sending.has(id)) return;
+    const text = str(S.drafts.get(id)), s = arr(S.data?.sessions).find((x) => x.id === id);
+    if (!text.trim() || !s || !canReply(s) || S.sending.has(id)) return;
     const app = appName(s.harness), note = (t, bad) => S.notes.set(id, { text: t, bad, mark: mark(s), t: Date.now() });
     if (demo) { note(T.sendDemo); return render(); }
     S.sending.add(id); S.notes.delete(id); render();
+    // One number per try, kept with the draft: if the page reloads halfway, asking again gives the same answer instead of a second message.
+    const attempt = (S.attempts[id] ??= crypto.randomUUID());
+    temp.set("attempts", JSON.stringify(S.attempts));
     let res = null, code = 0;
     try {
-      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text }), signal: AbortSignal.timeout(60_000) });
+      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text, attempt }), signal: AbortSignal.timeout(60_000) });
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     S.sending.delete(id);
+    if (code) forgetAttempt(id);
     const ok = code === 200 && (res?.result === "delivered" || res?.result === "queued");
     if (ok) {
-      if (str(S.drafts.get(id)).trim() === text) writeBox(id, ""); // unless you kept writing in the meantime
+      if (str(S.drafts.get(id)) === text) writeBox(id, ""); // unless you kept writing in the meantime
       note(res.result === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
     } else if (code === 401) { S.problem = "token"; note(T.token, true); }
     else if (code === 403) note(T.sendForbidden, true);
-    else if (!code || (code === 200 && !res?.result)) note(T.sendUnknown(app), true);
+    else if (!code || (code === 200 && !res?.result) || res?.detail === "check_thread_before_retry") note(T.sendUnknown(app), true);
     else if (res?.result === "unsupported") note(T.sendUnsupported(app), true);
-    else note(T.sendFailed(str(res?.detail)), true);
+    else note(T.sendFailed, true);
     render();
     if (ok) load();
   }
@@ -590,7 +609,7 @@
   const ACT = {
     toggle: (d, ev) => {
       const i = ev.target.closest(".bar")?.dataset.turn, s = i != null && arr(S.data.sessions).find((x) => x.id === d.id);
-      if (s) S.turns.set(d.id, (S.turns.get(d.id) ?? new Set()).add(s.turns[i]?.startedAt)); // pressing a bar opens that turn
+      if (s) S.turns.set(d.id, (S.turns.get(d.id) ?? new Set()).add(withKeys(arr(s.turns))[i]?.key)); // pressing a bar opens that turn
       toggle(d.id, s ? true : undefined);
       headOf(d.id)?.focus({ preventScroll: true });
       if (s) cardEl(d.id)?.querySelector(`li[data-turn="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: glide() });
@@ -600,7 +619,7 @@
     clear: () => setFilter({ filter: "all", project: "", agent: "", q: "" }),
     lang: (d) => { S.lang = d.v; T = globalThis.WAITDECK_I18N[d.v]; store.set("lang", d.v); render(); },
     turn: (d) => {
-      const s = arr(S.data.sessions).find((x) => x.id === d.id), seen = S.turns.get(d.id) ?? new Set([arr(s?.turns).at(-1)?.startedAt]);
+      const s = arr(S.data.sessions).find((x) => x.id === d.id), seen = S.turns.get(d.id) ?? new Set([withKeys(arr(s?.turns)).at(-1)?.key]);
       seen.has(d.v) ? seen.delete(d.v) : seen.add(d.v);
       S.turns.set(d.id, seen); render();
     },

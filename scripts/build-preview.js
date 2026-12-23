@@ -20,11 +20,12 @@ if (withData === html) throw new Error("ui/index.html no longer loads i18n.js th
 await writeFile(new URL("index.html", out), withData.replace(/(src|href)="\/(?=[a-z])/g, '$1="'));
 // Dates move with the visitor's clock, so the preview never looks abandoned.
 await writeFile(new URL("demo-state.js", out), `globalThis.WAITDECK_DEMO = (() => {
-  const shift = Date.now() - ${now};
+  const shift = Date.now() - ${now}, noon = (day) => Date.parse(day + "T12:00:00Z");
+  const days = noon(new Date().toLocaleDateString("en-CA")) - noon("${new Date(now).toLocaleDateString("en-CA")}"); // whole days, so "today" stays today
   const isDate = /^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$/, isDay = /^\\d{4}-\\d\\d-\\d\\d$/;
   return JSON.parse(${JSON.stringify(JSON.stringify(state))}, (_, v) =>
     typeof v !== "string" ? v
       : isDate.test(v) ? new Date(Date.parse(v) + shift).toISOString()
-      : isDay.test(v) ? new Date(Date.parse(v + "T12:00:00") + shift).toLocaleDateString("en-CA") : v);
+      : isDay.test(v) ? new Date(noon(v) + days).toISOString().slice(0, 10) : v);
 })();\n`);
 console.log("docs/preview/index.html");

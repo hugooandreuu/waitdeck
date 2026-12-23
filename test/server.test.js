@@ -125,3 +125,12 @@ test("a loop of parents hangs nothing and hides nobody", () => {
   const { sessions } = state([{ ...a, parentId: b.id }, { ...b, parentId: a.id }]);
   assert.equal(sessions.length, 2);
 });
+
+test("the same try asked twice is sent once; a new try is sent again", async () => {
+  const id = (await call(open, "/api/state", { headers: auth(open) })).json().sessions.find((s) => s.reply !== "none").id, before = sent.length;
+  const all = await Promise.all([post(open, { id, text: "go", attempt: "a1" }), post(open, { id, text: "go", attempt: "a1" })]);
+  assert.deepEqual(all.map((r) => r.json().result), ["delivered", "delivered"]);
+  assert.equal(sent.length, before + 1);
+  await post(open, { id, text: "go", attempt: "a2" });
+  assert.equal(sent.length, before + 2);
+});

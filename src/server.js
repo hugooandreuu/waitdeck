@@ -28,6 +28,7 @@ const digest = (s) => createHash("sha256").update(s).digest();
 
 export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, demo = null }) {
   let cache = null, pending = null;
+  const tries = new Map();
 
   /** Several tabs, or a slow disk, share one reading. */
   function read() {
@@ -39,6 +40,17 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       return cache;
     })().finally(() => { pending = null; });
     return pending;
+  }
+
+  /** The same try asked twice (a page reloaded while it was sending) gets the first answer, not a second message. */
+  function sendOnce(body) {
+    const key = typeof body?.attempt === "string" && body.attempt.length <= 64 ? JSON.stringify([body.id, body.attempt, body.text]) : null;
+    if (key === null) return send(body);
+    if (!tries.has(key)) {
+      tries.set(key, send(body));
+      if (tries.size > 100) tries.delete(tries.keys().next().value);
+    }
+    return tries.get(key);
   }
 
   async function send(body) {
@@ -90,7 +102,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       if (body === null) return json(413, { error: "too_large" });
       let data;
       try { data = JSON.parse(body); } catch { return json(400, { error: "bad_request" }); }
-      return json(...(await send(data)));
+      return json(...(await sendOnce(data)));
     }
     return json(404, { error: "not_found" });
   }

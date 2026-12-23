@@ -113,6 +113,8 @@ test("T3 send validates the UUID and uses stdin through a fixed Windows command"
   assert.deepEqual(calls, [["cmd.exe", ["/d", "/s", "/c", '"".\\t3.cmd" thread send ' + ROOT + ' -"'], {
     input: text, timeoutMs: 60_000, cwd: join(env.home, ".t3", "bin"), windowsVerbatimArguments: true,
   }]]);
+  env.run = async () => ({ code: 0, timedOut: false, stdout: "Queued.\n" });
+  assert.deepEqual(await t3.send(env, ROOT, text), { result: "queued", detail: null });
   env.run = async () => ({ code: null, timedOut: true });
   assert.deepEqual(await t3.send(env, ROOT, text), { result: "failed", detail: "check_thread_before_retry" });
 });

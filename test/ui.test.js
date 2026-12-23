@@ -3,7 +3,7 @@ import { test } from "node:test";
 import "../ui/i18n.js";
 import "../ui/app.js";
 
-const { normalise, reading, bucket, byUrgency, matches, figure, dur, spanFor, place, ticks, safeUrl, markdown, gist, mark } = globalThis.WaitdeckUI;
+const { normalise, reading, bucket, byUrgency, matches, figure, dur, spanFor, place, ticks, safeUrl, appUrl, tomorrow, markdown, gist, mark } = globalThis.WaitdeckUI;
 const { en, es } = globalThis.WAITDECK_I18N;
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const session = (over = {}) => normalise({ id: "t3:1", title: "A", project: "p", state: "done", since: "2026-01-01T10:00:00Z", urgency: { level: 2, code: "decide", due: null, quote: "" }, ...over });
@@ -19,7 +19,7 @@ test("every code of the contract has a sentence", () => {
     for (const c of ["permission", "input", "cut_quota", "cut_connection", "cut", "queued_unsent", "confirm", "approval", "decide", "your_step", "needs_something", "tell", "question", "unknown"]) assert.ok(T.reason[c], c);
     for (const c of ["edit", "command", "search_files", "search_web", "subagent", "thinking", "compacting", "writing", "tool", "starting"]) assert.ok(T.activity[c](null) && T.activity[c]("x"), c);
     for (const c of ["same_file", "waiting_long", "quota_out", "quota_near", "no_review", "compacted"]) assert.ok(T.adv[c], c);
-    for (const c of ["format_changed", "not_running", "unreadable", "other"]) assert.ok(T.adapterError[c], c);
+    for (const c of ["format_changed", "not_running", "unreadable", "timeout", "other"]) assert.ok(T.adapterError[c], c);
   }
 });
 
@@ -94,9 +94,9 @@ test("Markdown becomes a tree, and HTML stays text", () => {
   assert.deepEqual(markdown("**a** `b*c*`"), [["p", null, ["strong", null, "a"], " ", ["code", null, "b*c*"]]]);
   assert.deepEqual(markdown("snake_case_name and 2*3*4"), [["p", null, "snake_case_name and 2*3*4"]]);
   assert.deepEqual(markdown("## T\n- a\n- b").map((n) => n[0]), ["h5", "ul"]);
-  assert.deepEqual(markdown("```\n<x>\n**y**"), [["pre", null, ["code", null, "<x>\n**y**"]]]);
+  assert.deepEqual(markdown("```\n<x>\n**y**"), [["pre", { tabindex: "0" }, ["code", null, "<x>\n**y**"]]]);
   assert.equal(markdown("|a|b|\n|-|-|\n|1|2|")[0][0], "p");
-  assert.deepEqual(markdown("|a|b|\n|--|--|\n|1|2|")[0][1], { class: "table" });
+  assert.deepEqual(markdown("|a|b|\n|--|--|\n|1|2|")[0][1], { class: "table", tabindex: "0" });
   assert.equal(gist("# Title\n\nFirst **thing**\nhere.\n\nSecond."), "First thing here.");
 });
 
@@ -104,4 +104,28 @@ test("odd Markdown ends, and fast", () => {
   const t0 = performance.now();
   for (const c of ["*", "_", "`", "[", "|", "> ", "- ", "**a", "#", "\n"]) markdown(c.repeat(20000 / c.length));
   assert.ok(performance.now() - t0 < 3000, `${performance.now() - t0} ms`);
+});
+
+test("a stuck helper is the one that waits, since it got stuck", () => {
+  const s = session({ state: "working", since: "2026-01-01T10:00:00Z", urgency: { level: 3, code: "permission", due: null, quote: "", childId: "t3:kid" },
+    children: [{ id: "t3:kid", title: "Kid", state: "waiting_permission", since: "2026-01-01T11:58:00Z" }] });
+  const r = reading(s, {});
+  assert.deepEqual([r.code, r.since, r.quote], ["helper_permission", "2026-01-01T11:58:00Z", "Kid"]);
+});
+
+test("two turns that start in the same second are still two", () => {
+  const at = "2026-03-20T12:00:00Z", { turns } = session({ turns: [{ startedAt: at, asked: "One" }, { startedAt: at, asked: "Two" }] });
+  assert.equal(new Set(turns.map((t) => t.key)).size, 2);
+});
+
+test("only the web and the T3 Code scheme open an app", () => {
+  assert.equal(appUrl("t3code://threads/demo/123"), "t3code://threads/demo/123");
+  for (const u of ["t3code://settings/x/y", "t3code://threads/a/b?x=1", "javascript:alert(1)", "vscode://x", null]) assert.equal(appUrl(u), null, String(u));
+});
+
+test("tomorrow is the next day of the calendar", () => {
+  for (const [y, m, d] of [[2026, 2, 28], [2026, 9, 24], [2026, 11, 31]]) {
+    const next = new Date(y, m, d + 1, 12);
+    assert.equal(tomorrow(new Date(y, m, d, 23, 30)), next.toLocaleDateString("en-CA"));
+  }
 });
