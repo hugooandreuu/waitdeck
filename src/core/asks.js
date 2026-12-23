@@ -41,6 +41,14 @@ const TAGGED = / ?[([](?:recommended|recomendad[oa]|my (?:pick|recommendation)|i
 const ORDINALS = [/\b(?:first|primer[oa]?)\b/, /\b(?:second|segund[oa])\b/, /\b(?:third|tercer[oa]?)\b/, /\b(?:fourth|cuart[oa])\b/, /\b(?:fifth|quint[oa])\b/, /\b(?:sixth|sext[oa])\b/];
 const SMALL_WORDS = new Set(["the", "and", "with", "for", "this", "that", "one", "option", "opcion", "los", "las", "una", "con", "por", "para", "que", "del", "would", "recommend", "recomiendo"]);
 
+/** Hangs an item from the one it belongs to, however deep: a condition is not one more option. */
+function hang(parent, item) {
+  const last = parent.kids.at(-1);
+  if (last && item.indent > last.indent) hang(last, item);
+  else parent.kids.push(item);
+}
+const below = (item) => item.kids.flatMap((k) => [k, ...below(k)]);
+
 /** The answer as paragraphs and lists. Code, quotes, tables and headings are left out; `under` = the heading or short label above. */
 function blocks(text) {
   const out = [];
@@ -65,7 +73,7 @@ function blocks(text) {
       if (!list) out.push(list = { items: [], under });
       const last = list.items.at(-1);
       // Deeper items, and bullets under a numbered question, are the options of the item above.
-      if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:]\**$/.test(last.text)))) last.kids.push(item);
+      if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:]\**$/.test(last.text)))) hang(last, item);
       else list.items.push(item);
       open = item;
     } else if (list && open && /^[ \t]{2}/.test(line)) open.text += ` ${trimmed}`;
@@ -116,12 +124,13 @@ function kindOfSentence(s) {
   return /^(?:let me know|tell me|dime|dimelo|avisame)[.!]?$/.test(s.low) ? null : "todo";
 }
 
-const optionText = (item) => clean(item.text.replace(TAGGED, "")).replace(/[;,.]$/, "");
+// The mark that closes the line goes, but not one inside code or that means something: "git add .".
+const optionText = (item) => clean(item.text.replace(TAGGED, "").trimEnd().replace(/(?<=[^\s.\/\\])[;,.](?=[*_]{0,3}$)/, ""));
 
 /** An option with what hangs from it: "only if the backup is done" is part of what is chosen. */
 function wholeOption(item) {
   const own = optionText(item).replace(/:$/, "");
-  return item.kids.length ? `${own}${own.includes(": ") ? "; " : ": "}${item.kids.map(optionText).join("; ")}` : optionText(item);
+  return item.kids.length ? `${own}${own.includes(": ") ? "; " : ": "}${item.kids.map(wholeOption).join("; ")}` : optionText(item);
 }
 
 /** What the agent calls an option: its letter or its number, if it has one. */
@@ -131,10 +140,15 @@ const markOf = (item) => item.letter ?? (item.number === null ? null : String(it
 /** The items as options, or null if they do not look like a clean set of 2 to 6 that can be shown whole. */
 function asOptions(items) {
   if (!items || items.length < 2 || items.length > 6) return null;
-  if (items.some((i) => [i, ...i.kids].some((x) => /\?\**$/.test(x.text) || !optionText(x)))) return null;
+  if (items.some((i) => [i, ...below(i)].some((x) => /\?\**$/.test(x.text) || !optionText(x)))) return null;
   const options = items.map((i) => ({ text: wholeOption(i), recommended: TAGGED.test(i.text), mark: markOf(i) }));
   return options.some((o) => o.text.length > MAX_OPTION) ? null : options.map((o) => ({ ...o, full: fold(o.text) }));
 }
+
+// Where the clause with the advice ends, or turns against something: "the second, not production".
+const TURN = /[,;:(]|[.!](?= |$)| [-–—] | (?:not?|never|nunca|rather than|instead of|over|en vez de|en lugar de|antes que|because|since|porque|ya que|but|pero)(?= )/;
+// "Waiting before deploying" names the deploy to put it off.
+const HOLDS = /\b(?:wait|hold|delay|postpon|skip|stop|cancel|avoid|leav|keep|against|esper|pospon|aplaz|retras|cancel|evit|dej|par(?:ar|e)\b|manten)/;
 
 /** Marks the option the agent says it would take. In doubt, none. */
 function recommend(options, around) {
@@ -155,11 +169,15 @@ function recommend(options, around) {
     else if (new Set(options.map((o) => o.mark)).size === 1) index = "123456".indexOf(name) + 1 || "abcdef".indexOf(name) + 1;
   }
   if (!pointed) {
-    const words = new Set(rest.match(/[a-z0-9]{3,}/g)?.filter((w) => !SMALL_WORDS.has(w)));
+    const advice = rest.replace(/^(?: (?:is|es))?[:,]? /, " "), clause = advice.slice(0, TURN.exec(advice)?.index);
+    const words = new Set(clause.match(/[a-z0-9]{3,}/g)?.filter((w) => !SMALL_WORDS.has(w)));
     const hits = options.map((o) => new Set(o.full.match(/[a-z0-9]{3,}/g)?.filter((w) => words.has(w))).size);
     const best = Math.max(...hits);
+    const place = ORDINALS.findIndex((o) => o.test(clause)) + 1;
     if (best > 0) index = hits.filter((h) => h === best).length === 1 ? hits.indexOf(best) + 1 : 0;
-    else index = ORDINALS.findIndex((o) => o.test(rest)) + 1;
+    else index = place;
+    if (place && index !== place) return; // the words say one and the position another
+    if (options[index - 1] && HOLDS.test(clause) && !HOLDS.test(options[index - 1].full)) return;
   }
   if (options[index - 1]) options[index - 1].recommended = true;
 }
@@ -248,9 +266,9 @@ function extract(text, written) {
         add("choice", s, options, at);
       } else if (kind === "todo" && around.kids && s.seen.endsWith(":") && position === list.length - 1) {
         // "I need you to tell me:" says nothing without its list: one request per point, unless the points ask by themselves.
-        const points = around.kids.map((i) => sentences(i.text));
+        const points = around.kids.map((i) => [i, ...below(i)].flatMap((x) => sentences(x.text)));
         if (points.some((p) => p.some(kindOfSentence))) return;
-        for (const i of around.kids) add("todo", { ...s, raw: `${s.raw} ${i.text}`, low: `${s.low} ${fold(clean(i.text))}` }, [], { ...at, number: i.number });
+        for (const i of around.kids) add("todo", { ...s, raw: `${s.raw} ${i.kids.length ? wholeOption(i) : i.text}`, low: `${s.low} ${fold(wholeOption(i))}` }, [], { ...at, number: i.number });
         used = true;
       } else add(kind === "todo" ? "todo" : questionKind(s), s, [], at);
     });
@@ -266,7 +284,7 @@ function extract(text, written) {
       if (taken.has(block) || pending.has(block)) return;
       for (const item of block.items) {
         const used = read(sentences(item.text), { kids: item.kids.length ? item.kids : null, listed: true, fromEnd, number: item.number, under: block.under });
-        if (!used) for (const kid of item.kids) read(sentences(kid.text), { listed: true, fromEnd, under: label(item.text) });
+        if (!used) for (const kid of below(item)) read(sentences(kid.text), { listed: true, fromEnd, under: label(item.text) });
       }
       return;
     }

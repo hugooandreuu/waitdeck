@@ -151,7 +151,9 @@ test("hostile input stays fast", () => {
   const junk = ["a ".repeat(10000), "? ".repeat(10000), "¿".repeat(20000), "`".repeat(20000), "\"".repeat(20000), "[".repeat(20000),
     "- ".repeat(10000), "- a?\n".repeat(4000), "1. ".repeat(6600), ". 1. A".repeat(3300), "*".repeat(20000), "?*".repeat(10000),
     "which one?\n- a\n".repeat(1300), "\n".repeat(20000), " ".repeat(20000) + "?", "http://".repeat(2800), "Should I ".repeat(2200) + "?",
-    "Should I a or b?\n\n".repeat(1100), "  - x\n".repeat(3300)];
+    "Should I a or b?\n\n".repeat(1100), "  - x\n".repeat(3300),
+    `Which one?\n${Array.from({ length: 190 }, (_, i) => `${" ".repeat(i)}- a`).join("\n")}`, `Which one? I recommend ${"wait ".repeat(4000)}\n- a\n- b`,
+    `Which one?\n- ${"*".repeat(10000)}\n- ${",_".repeat(5000)}`, `Which one? I recommend ${" ".repeat(9000)}x${" -".repeat(5000)}\n- a\n- b`];
   for (const text of junk) {
     let best = Infinity; // a busy machine can slow one run down, not all three
     for (let run = 0; run < 3 && best >= 100; run++) {
@@ -189,6 +191,10 @@ test("an option is shown and sent whole, or it is not an option", () => {
   assert.ok(read(`Which should I pick?\n- ${condition}\n- Nothing`)[0].options[0].text.endsWith("only after the backup"));
   assert.equal(read(`Which should I pick?\n- ${condition.repeat(3)}\n- Nothing`)[0].kind, "open");
   assert.deepEqual(read("Should I use `C#` or `C++`?")[0].options.map((o) => o.text), ["C#", "C++"]);
+  assert.deepEqual(read("Which should I pick?\n- Deploy to staging\n    - only after the backup\n  - and never on a Friday\n- Do nothing").map(shape),
+    ["choice[Deploy to staging: only after the backup; and never on a Friday|Do nothing]"]);
+  assert.deepEqual(read("Which should I pick?\n1. Deploy\n   - to staging\n     - only after the backup\n2. Do nothing").map(shape), ["choice[Deploy: to staging: only after the backup|Do nothing]"]);
+  assert.deepEqual(read("Which command should I run?\n- `git add .`\n- git add .\n- `git status`.").map((a) => a.options.map((o) => o.text)), [["git add .", "git add .", "git status"]]);
 });
 
 test("the recommended option is the one the agent names", () => {
@@ -196,4 +202,12 @@ test("the recommended option is the one the agent names", () => {
   assert.equal(pick("Which do you prefer? I recommend a backup.\n- Delete everything\n- Create a backup"), "Create a backup");
   assert.equal(pick("Which do you prefer? I recommend option A.\n- Delete everything\n- Create a backup"), "Delete everything");
   assert.equal(pick("Which do you prefer? I recommend C.\nB) Delete everything\nC) Create a backup\nD) Wait"), "Create a backup");
+  const between = (advice, a = "Deploy to production", b = "Deploy to staging") => pick(`Which do you prefer? ${advice}\n- ${a}\n- ${b}`);
+  assert.equal(between("I recommend the second, not production."), "Deploy to staging");
+  assert.equal(between("I recommend staging over production."), "Deploy to staging");
+  assert.equal(between("I recommend the second production."), undefined, "it says two things");
+  assert.equal(between("I recommend waiting before deploying.", "Deploy now", "Do nothing"), undefined);
+  assert.equal(between("I recommend waiting.", "Deploy now", "Wait for the review"), undefined);
+  assert.equal(between("I recommend to wait for the review.", "Deploy now", "Wait for the review"), "Wait for the review");
+  assert.equal(between("Recomiendo esperar antes de borrar.", "Borrar la tabla", "Nada"), undefined);
 });

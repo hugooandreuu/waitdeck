@@ -85,7 +85,7 @@ test("projects T3 runs, children, activity and requests from a read-only snapsho
     assert.equal(parent.reply, "queued");
     assert.equal(parent.model, "Sol 6.2");
     assert.equal(parent.openUrl, "t3code://threads/local%20env/" + ROOT);
-    assert.equal(parent.lastText, "**Calculator ready.**");
+    assert.equal(parent.lastText, "", "it has not answered yet what it is on now");
     assert.deepEqual(parent.turns, [{ asked: "Build a small calculator", startedAt: AT, endedAt: null,
       state: "working", answer: "**Calculator ready.**" }]);
     assert.deepEqual(parent.tasks, [{ status: "in_progress", text: "Check keys" }]);
@@ -221,6 +221,11 @@ test("everything that moves a T3 thread changes the moment a reply is checked ag
       db.exec(`DELETE FROM ${P}runs WHERE run_id = 'run-2.5'; DELETE FROM ${P}messages WHERE run_id = 'run-2.5'`);
       last = null;
     }
+    add(2.6, "Staging?", "Should I deploy staging?");
+    add(2.7, "No", "");
+    db.exec(`UPDATE ${P}messages SET created_at = '${END}' WHERE message_id = 'answer-2.6'`);
+    assert.equal((await read()).lastText, "", "asked for while the one before was still talking");
+    db.exec(`DELETE FROM ${P}runs WHERE ordinal IN (2.6, 2.7); DELETE FROM ${P}messages WHERE run_id IN ('run-2.6', 'run-2.7')`);
     add(3, "No, do not publish anything", "");
     await moved("a turn without a word");
     assert.equal((await read()).lastText, "", "the answer before is not the answer to it");

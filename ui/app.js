@@ -261,11 +261,14 @@
     lang: store.get("lang", null) ?? (/^es\b/i.test(navigator.language) ? "es" : "en"),
     filter: "all", project: "", agent: "", q: "",
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
-    drafts: new Map(Object.entries(temp.read("drafts"))), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
-    draftRevs: temp.read("draftRevs"), // the moment of the session each draft was started on
+    drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
+    draftRevs: {}, // the moment of the session each draft was started on
     round: null, said: temp.read("round"), // the round in progress, and what has been answered in it
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
   };
+  // Kept together: a draft without its moment would pass for one written to whatever the session says now.
+  for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) { S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev; }
+  const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, { text, rev: S.draftRevs[id] }])));
   let T = globalThis.WAITDECK_I18N[S.lang];
 
   // In the static preview the clock starts when the state was made, so an old build still reads as fresh.
@@ -476,7 +479,7 @@
         so.length > 0 && h("section", { k: "so" }, h("h4", null, T.soFar), h("p", null, cap(so.join(", ")))),
         (s.cwd || s.branch) && h("section", { k: "where" }, h("h4", null, T.where), h("p.path", null, s.cwd, s.cwd && s.branch && ", ", s.branch && T.branch(s.branch))),
         quota && h("section", { k: "quota" }, h("h4", null, T.quota), h("p", null, quota))),
-      h("footer", null, replyBox(x), h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)))));
+      h("footer", null, leftover(s), replyBox(x), h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)))));
   }
 
   const MAX_REPLY = 20_000; // what the server takes
@@ -485,14 +488,25 @@
   function replyBox({ s, r }) {
     const app = appName(s.harness);
     if (!canReply(s)) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
-    const text = str(S.drafts.get(s.id)), busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id, text), note = S.notes.get(s.id);
+    // A try in doubt, from here or from a round, takes the place of the draft until it is settled.
+    const own = str(S.drafts.get(s.id)), t = S.attempts[s.id], text = t?.doubt ? t.text : own, busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id), note = S.notes.get(s.id);
     const hint = note ? note.text : doubt ? T.sendUnknown(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? (s.state === "working" ? T.queuedWaiting : T.queuedUnsent) : "";
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
-      h("textarea", { "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
+      h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
       h("div", null, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), button("cardAbsent", { "data-id": s.id }, T.round.absent)],
         doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : T.send)));
+  }
+
+  // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
+  function leftover(s) {
+    const rec = S.said[s.id], lost = [...arr(rec?.lost)];
+    if (rec && !s.asks.length && !DONE.has(rec.how)) {
+      for (const q of arr(rec.asks)) { const a = answerText(q, rec.a[q.id], rec.lang); if (a) lost.push({ q: q.text, a }); }
+      if (rec.text) lost.push({ q: T.round.yourReply, a: rec.text });
+    }
+    return lost.length > 0 && lostList(lost, s.id);
   }
 
   function deck(v, span) {
@@ -559,17 +573,19 @@
     if (sigOf(s) === e.sig) return null;
     return s.state === "working" ? "working" : s.asks.length ? "new" : "moved";
   }
+  const DONE = new Set(["sent", "queued", "demo", "copied"]); // what was written has served its purpose
   // If the agent has written again, the same question may mean something else now: what was written is kept, but it has to be confirmed again.
   function record(e) {
     const old = S.said[e.id], rec = { sig: e.sig, a: {}, asks: e.asks, lang: e.lang };
     if (old?.sig === e.sig) return old;
-    if (old && !["sent", "queued", "demo", "copied"].includes(old.how)) {
+    const lost = [...arr(old?.lost)];
+    if (old && !DONE.has(old.how)) {
       for (const ask of e.asks) if (old.a[ask.id]) { rec.a[ask.id] = { ...old.a[ask.id], ok: false }; delete rec.a[ask.id].skip; }
       if (old.text != null) Object.assign(rec, { text: old.text, base: "" });
       // Its question is gone, but what was written about it is still the person's.
-      const lost = arr(old.asks).filter((q) => !e.asks.some((ask) => ask.id === q.id)).map((q) => ({ q: q.text, a: answerText(q, old.a[q.id], old.lang) })).filter((x) => x.a);
-      if (lost.length || old.lost) rec.lost = [...arr(old.lost), ...lost];
+      lost.push(...arr(old.asks).filter((q) => !e.asks.some((ask) => ask.id === q.id)).map((q) => ({ q: q.text, a: answerText(q, old.a[q.id], old.lang) })).filter((x) => x.a));
     }
+    if (lost.length) rec.lost = lost; // until the person discards it
     return (S.said[e.id] = rec);
   }
   const answerOf = (e, ask) => (record(e).a[ask.id] ??= {});
@@ -578,13 +594,15 @@
   const madeText = (e) => composeReply(e.asks.map((ask) => ({ ask, answer: answered(e, ask) })), e.lang ?? S.lang);
   // The answers behind a text edited by hand, whatever the language of the page.
   const baseOf = (e) => JSON.stringify(e.asks.map((ask) => { const a = answered(e, ask); return a && [ask.id, a.option, a.yes, a.done, a.text]; }));
-  // One per agent, not one per question: until a try is settled nothing else goes out to it, even if it has asked something new.
-  const tryKey = (e) => `round:${e.id}`;
-  const olderTry = (e) => { const t = S.attempts[tryKey(e)]; return !!t && t.rev !== e.sig; }; // it answered something from before
-  const doubtIn = (e) => (S.round?.busy ? null : doubtOf(tryKey(e)));
+  const olderTry = (e) => { const t = S.attempts[e.id]; return !!t && t.rev !== e.sig; }; // it answered something from before
+  const doubtIn = (e) => (S.round?.busy ? null : doubtOf(e.id));
+  const written = (e) => Object.values(record(e).a).some((a) => a.ok || a.text);
   function finalText(e) {
-    const rec = record(e), sent = S.attempts[tryKey(e)];
-    if (sent?.doubt) return sent.text; // it may be there already: neither the text nor its number changes until that is known
+    const sent = S.attempts[e.id];
+    return sent?.doubt ? sent.text : ownText(e); // it may be there already: neither the text nor its number changes until that is known
+  }
+  function ownText(e) {
+    const rec = record(e);
     return rec.text != null && rec.base === baseOf(e) ? rec.text : madeText(e); // what you edited by hand lasts until you change an answer
   }
   const OVER = new Set(["sent", "queued", "demo", "gone"]); // nothing left to go back to
@@ -604,7 +622,7 @@
   }
   // The first question without an answer; the reply, if they all have one.
   function resumeAt(e) {
-    if (doubtOf(tryKey(e))) return e.asks.length; // first, what became of the last one
+    if (doubtOf(e.id)) return e.asks.length; // first, what became of the last one
     const i = e.asks.findIndex((ask) => { const a = answerOf(e, ask); return !a.skip && !answered(e, ask); });
     return i >= 0 ? i : anyAnswered(e) ? e.asks.length : 0;
   }
@@ -629,7 +647,7 @@
     for (; at < R.queue.length; at++) {
       const e = R.queue[at], c = changed(e);
       if (OVER.has(e.how)) continue;
-      if (!c || Object.values(record(e).a).some((a) => a.ok || a.text) || record(e).lost) break;
+      if (!c || written(e) || record(e).lost) break;
       if (c === "new") { R.queue[at] = strip(liveOf(e)); break; } // nothing written yet: just ask what it asks now
       e.how = "gone";
     }
@@ -683,9 +701,12 @@
     e.how = record(e).how = how;
     keepSaid(); nextAgent({ text });
   }
-  // A try in doubt did arrive. If it answered something from before, what the agent asks now is still to be answered.
-  function settled(e, how, older) {
-    if (!older) return finish(e, how, how === "queued" ? T.round.queuedTo(e.title) : T.round.sentTo(e.title));
+  // A try in doubt that is not what this round has written: from an earlier question, or from the box of the card.
+  const apart = (e) => !!S.attempts[e.id]?.doubt && (olderTry(e) || (written(e) && finalText(e) !== ownText(e)));
+  // It did arrive. If it was another one, what the agent asks now is still to be answered.
+  function settled(e, how, other, t) {
+    clearDraft(e.id, t);
+    if (!other) return finish(e, how, how === "queued" ? T.round.queuedTo(e.title) : T.round.sentTo(e.title));
     goTo(S.round.at, resumeAt(e), "on", { text: T.round.olderSent(e.title) });
   }
   // The second half of a double click, or of a double tap, lands on a screen nobody has read yet.
@@ -694,9 +715,9 @@
   // The only place where a round sends anything, and only from the button (or Ctrl+Enter) of the screen that shows the text.
   async function deliver() {
     const { R, e, ask } = here();
-    if (!e || ask || R.busy || unread()) return;
+    if (!e || ask || R.busy || unread() || S.sending.has(e.id)) return;
     // A try in doubt can be asked again even if the agent has moved on: the server answers what became of it, or turns it away.
-    const s = liveOf(e)?.s, key = tryKey(e), doubt = doubtOf(key), older = !!doubt && olderTry(e);
+    const s = liveOf(e)?.s, doubt = doubtOf(e.id), other = apart(e), t = doubt && S.attempts[e.id];
     if (!s || (changed(e) && !doubt) || doubt === "check") return;
     if (!canReply(s)) return copyReply(true);
     const text = finalText(e), app = appName(e.harness);
@@ -706,11 +727,11 @@
     R.busy = "send"; R.hint = ""; keepSaid(); render();
     await load(); // a last look, so that it does not go out on top of something the agent has just said
     let got = "";
-    if (!S.problem && (doubt || !changed(e))) got = await post(e.id, text, key, e.sig);
+    if (!S.problem && (doubt ? doubtOf(e.id) === "retry" : !changed(e))) got = await post(e.id, text, e.sig, true); // the server may have started again meanwhile
     if (got === "changed") await load(); // so that the page shows what it says now
     R.busy = null;
-    if (got === "sent" || got === "queued") { settled(e, got, older); load(); return; }
-    say(doubtOf(key) && got !== "token" && got !== "forbidden" ? T.sendUnknown(app) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
+    if (got === "sent" || got === "queued") { settled(e, got, other, t); load(); return; }
+    say(doubtOf(e.id) && got !== "token" && got !== "forbidden" ? T.sendUnknown(app) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
     document.getElementById("rq")?.focus({ preventScroll: true }); // never back on the button: an Enter still held down would press it
   }
   async function copyReply(open) {
@@ -785,10 +806,8 @@
     return c && h("div.changed", { k: "changed", role: "status" }, h("p", null, T.round.changed[c], " ", T.round.notBlind),
       c === "new" && !doubtIn(e) && button("resync", null, T.round.seeNew), here().ask && button("later", null, T.round.nextAgent));
   }
-  function lostAnswers(e) {
-    const { lost } = record(e);
-    return lost && h("section.lost", { k: "lost" }, h("p", null, T.round.lost), h("ul", null, lost.map((x) => h("li", null, h("span", null, x.q), " ", h("b", null, x.a)))), button("dropLost", null, T.round.dropLost));
-  }
+  const lostAnswers = (e) => record(e).lost && lostList(record(e).lost);
+  const lostList = (lost, id) => h("section.lost", { k: "lost" }, h("p", null, T.round.lost), h("ul", null, lost.map((x) => h("li", null, h("span", null, x.q), " ", h("b", null, x.a)))), button("dropLost", { "data-id": id }, T.round.dropLost));
   function fullAnswer(e) {
     return h("section.whole", { k: "whole", "aria-labelledby": "wh" }, h("h3", { id: "wh", tabindex: "-1" }, T.round.wholeOf(e.title)), h("div.answer", null, markdown(e.text).map(node)),
       e.text.length >= 20_000 && h("p.cutoff", null, T.round.cutoff(appName(e.harness)), " ", toApp(e)));
@@ -945,37 +964,45 @@
   }
   // A try that may have arrived. "retry": asking the server again with the same number settles it. "check": only the person can, looking at the app.
   // A server that has started again does not remember the tries of the one before, so asking it settles nothing.
-  function doubtOf(key, text) {
-    const t = S.attempts[key];
-    if (!t?.doubt || (text !== undefined && t.text !== text)) return null;
+  function doubtOf(id) {
+    const t = S.attempts[id];
+    if (!t?.doubt) return null;
     return (t.run ?? null) === (S.data?.run ?? null) ? t.doubt : "check";
   }
-  function forgetAttempt(key) { delete S.attempts[key]; temp.keep("attempts", S.attempts); }
+  function forgetAttempt(id) { delete S.attempts[id]; temp.keep("attempts", S.attempts); }
+  // The draft that has gone out is done with; one that says something else stays.
+  function clearDraft(id, t) { if (t && !t.round && str(S.drafts.get(id)) === t.text) writeBox(id, ""); }
+  // From the card: what a round had sent is not left there as if it were still to be sent.
+  function arrivedFromCard(id, t) {
+    clearDraft(id, t);
+    if (t.round && S.said[id]?.sig === t.rev) { S.said[id].how = "sent"; keepSaid(); }
+  }
   function setDraft(id, text) {
     if (!text) delete S.draftRevs[id];
     else if (!S.drafts.get(id)) S.draftRevs[id] = sigOf(sessionOf(id) ?? {});
     text ? S.drafts.set(id, text) : S.drafts.delete(id);
-    temp.keep("draftRevs", S.draftRevs); temp.keep("drafts", Object.fromEntries(S.drafts));
+    keepDrafts();
   }
   const sessionOf = (id) => arr(S.data?.sessions).find((x) => x.id === id);
   const box = (id) => cardEl(id)?.querySelector("textarea");
   function writeBox(id, text) { setDraft(id, text); const t = box(id); if (t) t.value = text; }
 
-  // Sends one text to one session. `key` names the try: one number per try, kept with its text, so that if the page reloads
+  // Sends one text to one session. There is one try per session, from the card or from a round, and until it is settled
+  // nothing else goes out to it. One number per try, kept with its text, so that if the page reloads
   // or the connection drops halfway, asking again gives the same answer instead of a second message. Until there is an answer
   // it is in doubt, and only a clear one takes the doubt away. `rev` = the moment of the session it answers, and it stays the
   // same however many times it is asked. A try that cannot be noted down does not go out: a reload would forget it.
   // -> "sent" | "queued" | "token" | "forbidden" | "changed" | "unknown" | "unsupported" | "unkept" | "failed"
-  async function post(id, text, key, rev) {
-    const known = S.attempts[key], t = known?.text === text ? known : (S.attempts[key] = { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null }), before = t.doubt;
-    const settle = (doubt) => { if (!doubt) return forgetAttempt(key), true; t.doubt = doubt; return temp.keep("attempts", S.attempts); };
+  async function post(id, text, rev, round) {
+    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round }, before = t.doubt;
+    const settle = (doubt) => { if (!doubt) return forgetAttempt(id), true; t.doubt = doubt; return temp.keep("attempts", S.attempts); };
     if (!settle(before ?? "retry")) {
-      if (known) S.attempts[key] = Object.assign(known, { doubt: known === t ? before : known.doubt }); else delete S.attempts[key];
+      if (before) t.doubt = before; else delete S.attempts[id];
       return "unkept";
     }
     let res = null, code = 0;
     try {
-      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text, attempt: t.n, rev: t.rev }), signal: AbortSignal.timeout(60_000) });
+      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined }), signal: AbortSignal.timeout(60_000) });
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     if (!code || (code === 200 && !res?.result)) return "unknown";
@@ -989,29 +1016,32 @@
   const sendTrouble = (got, app) => ({ token: T.token, forbidden: T.sendForbidden, changed: T.sendChanged, unknown: T.sendUnknown(app), unsupported: T.sendUnsupported(app), unkept: T.sendUnkept })[got] ?? T.sendFailed;
 
   async function send(id) {
-    const text = str(S.drafts.get(id)), s = arr(S.data?.sessions).find((x) => x.id === id);
-    if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id, text) === "check") return;
+    const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
+    if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
     const note = (t, bad, look = false) => S.notes.set(id, { text: t, bad, look, mark: mark(s), t: Date.now() });
     if (demoMode()) { note(T.sendDemo); return render(); }
-    const last = S.notes.get(id), rev = S.draftRevs[id] ?? sigOf(s);
+    const last = S.notes.get(id), rev = S.draftRevs[id];
     if (last?.look && Date.now() - last.t < 1000) return; // the second half of a double click
-    const lookFirst = () => { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); temp.keep("draftRevs", S.draftRevs); note(T.sendChanged, true, true); render(); };
-    if (rev !== sigOf(s) && !doubtOf(id, text)) return lookFirst(); // it was written to an answer that is no longer the last one
+    const lookFirst = () => { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); note(T.sendChanged, true, true); render(); };
+    if (rev !== sigOf(s) && !t) return lookFirst(); // it was written to an answer that is no longer the last one
     S.sending.add(id); S.notes.delete(id); render();
-    const got = await post(id, text, id, rev), ok = got === "sent" || got === "queued";
+    const got = await post(id, text, rev), ok = got === "sent" || got === "queued";
     S.sending.delete(id);
     if (ok) {
-      if (str(S.drafts.get(id)) === text) writeBox(id, ""); // unless you kept writing in the meantime
+      arrivedFromCard(id, t ?? { text });
       note(got === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
     } else note(sendTrouble(got, appName(s.harness)), true);
     render();
     if (ok) load();
     // The next press answers what the page shows by then, so it has to be showing it.
-    if (got === "changed" && !doubtOf(id, text)) { await load(); if (!S.problem) lookFirst(); }
+    if (got !== "changed") return;
+    await load();
+    if (doubtOf(id)) { S.notes.delete(id); render(); } else if (!S.problem) lookFirst();
   }
   function cardDoubt(id, arrived) {
+    const t = S.attempts[id];
     forgetAttempt(id); S.notes.delete(id);
-    if (arrived) writeBox(id, "");
+    if (arrived && t) arrivedFromCard(id, t);
     render(); box(id)?.focus();
   }
 
@@ -1051,11 +1081,16 @@
     },
     round: (d) => startRound(d.id),
     pick: (d) => choose(d.v),
-    confirm, skip, back, leave, deliver, resync, dropLost: () => { const { e } = here(); delete record(e).lost; keepSaid(); render(); focusRound(); },
+    confirm, skip, back, leave, deliver, resync,
+    dropLost: (d) => {
+      if (!d.id) { delete record(here().e).lost; keepSaid(); render(); return focusRound(); }
+      if (arr(sessionOf(d.id)?.asks).length) delete S.said[d.id].lost; else delete S.said[d.id]; // nothing is asked now: it was all shown there
+      keepSaid(); render(); headOf(d.id)?.focus({ preventScroll: true });
+    },
     copy: () => copyReply(false),
     later: () => { const { R, e } = here(); if (R.busy) return; if (e.how !== "copied") e.how = "left"; nextAgent(); },
-    arrived: () => { const { R, e } = here(); if (R.busy || unread()) return; const older = olderTry(e); forgetAttempt(tryKey(e)); settled(e, "sent", older); },
-    absent: () => { const { R, e } = here(); if (R.busy) return; const older = olderTry(e); forgetAttempt(tryKey(e)); if (older) return goTo(R.at, resumeAt(e)); R.shown = Date.now(); R.hint = ""; render(); document.getElementById("rq")?.focus({ preventScroll: true }); },
+    arrived: () => { const { R, e } = here(); if (R.busy || unread() || S.sending.has(e.id)) return; const other = apart(e), t = S.attempts[e.id]; forgetAttempt(e.id); settled(e, "sent", other, t); },
+    absent: () => { const { R, e } = here(); if (R.busy || S.sending.has(e.id)) return; forgetAttempt(e.id); goTo(R.at, resumeAt(e)); },
     mine: () => { const { e } = here(), rec = record(e); rec.base = baseOf(e); keepSaid(); render(); document.getElementById("rq")?.focus({ preventScroll: true }); },
     cardArrived: (d) => cardDoubt(d.id, true), cardAbsent: (d) => cardDoubt(d.id, false),
     full: () => {

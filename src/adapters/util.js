@@ -56,7 +56,8 @@ export function openDatabase(file) {
   // With a -wal but no -shm, opening it would create the -shm: whoever had it open closed badly, and only they should mend it.
   if (existsSync(file + "-wal") && !existsSync(file + "-shm")) throw adapterError("not_running");
   // Reading a WAL database at rest would leave -wal and -shm files in somebody else's folder. "immutable" does not.
-  const db = new DatabaseSync(atRest(file) ? pathToFileURL(file).href + "?immutable=1" : file, { readOnly: true });
+  // While it is in use, a normal reader leaves its mark in the -shm: "readonly_shm" reads without touching it.
+  const db = new DatabaseSync(`${pathToFileURL(file).href}?${atRest(file) ? "immutable" : "readonly_shm"}=1`, { readOnly: true });
   try { db.exec("PRAGMA busy_timeout = 100"); }
   catch (error) { db.close(); throw error; }
   return db;

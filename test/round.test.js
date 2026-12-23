@@ -302,3 +302,81 @@ test("a try in doubt is settled before anything else goes to the same agent, eve
     assert.equal(q.sent().at(-1).rev, stateOf(w.sessions).sessions[0].rev);
   }
 });
+
+test("the card and the round share one try: what is in doubt in one is in doubt in the other", async () => {
+  const drop = async () => { throw new Error("dropped"); };
+  { // round first, then the card
+    const w = world(A()), session = storage(), p = await w.open({ session });
+    await toReply(p, "t3:alpha");
+    w.onSend = drop;
+    p.press("deliver"); await settle();
+    const q = await w.open({ session });
+    q.press("toggle", "t3:alpha");
+    assert.equal(q.find(".reply textarea").value, "Yes");
+    assert.equal(q.type(".reply textarea", "Yes, do it"), false);
+    w.onSend = answers({ result: "delivered" });
+    q.submit(".reply"); await settle();
+    assert.deepEqual(q.sent()[0], p.sent()[0]);
+    assert.equal(q.find(".reply textarea").value, "");
+    assert.equal(JSON.parse(session.getItem("waitdeck.round"))["t3:alpha"].how, "sent");
+  }
+  { // card first, then the round, which had an answer of its own
+    const w = world(A()), session = storage(), p = await w.open({ session });
+    await toReply(p, "t3:alpha", "no");
+    p.press("leave");
+    p.press("toggle", "t3:alpha"); p.type(".reply textarea", "maybe");
+    w.onSend = drop;
+    p.submit(".reply"); await settle();
+    p.press("round", "t3:alpha"); p.wait(1000);
+    assert.equal(p.find(".reply2 textarea").value, "maybe");
+    w.onSend = answers({ result: "delivered" });
+    p.press("deliver"); await settle();
+    assert.deepEqual(p.sent()[1], p.sent()[0]);
+    assert.equal(p.find(".reply2 textarea").value, "No", "what the round had is still there");
+    assert.equal(JSON.parse(session.getItem("waitdeck.drafts"))["t3:alpha"], undefined);
+  }
+});
+
+test("a server that starts again between the press and the last look settles nothing", async () => {
+  let run = "one";
+  const w = world(A()), p = openPage({ server: (path, body) => (path === "api/state" ? { json: stateOf(w.sessions, { run }) } : w.onSend(body)) });
+  await settle();
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.press("deliver"); await settle();
+  assert.equal(p.sent()[0].run, "one", "the server can tell too");
+  run = "two"; w.onSend = answers({ result: "delivered" });
+  p.press("deliver"); await settle();
+  assert.equal(p.sent().length, 1);
+  assert.ok(p.act("absent")); assert.ok(!p.act("deliver"));
+});
+
+test("a draft never loses the moment it was written for", async () => {
+  for (const limit of [24, 60, Infinity]) {
+    const w = world(A()), small = storage(limit), p = await w.open({ session: small });
+    p.press("toggle", "t3:alpha"); p.type(".reply textarea", "Yes");
+    w.sessions = [make("alpha", "Should I delete production?")];
+    const session = storage(); for (const [k, v] of small.map) session.setItem(k, v);
+    const q = await w.open({ session });
+    q.press("toggle", "t3:alpha"); q.submit(".reply"); await settle();
+    assert.equal(q.sent().length, 0);
+  }
+});
+
+test("answers without a question stay until the person discards them, whatever happens next", async () => {
+  const w = world(make("alpha", "Which city?")), session = storage(), p = await w.open({ session });
+  p.press("round", "t3:alpha"); p.type(".q textarea", "Valencia");
+  w.sessions = [A()]; await p.poll(); p.press("resync");
+  p.press("pick", "yes"); p.press("confirm"); p.wait(1000);
+  p.press("deliver"); await settle();
+  w.sessions = [make("alpha", "Which country?")]; await p.poll(); p.press("leave");
+  p.press("round", "t3:alpha"); p.type(".q textarea", "Spain");
+  assert.match(p.find(".lost").textContent, /Valencia/);
+  p.press("leave");
+  w.sessions = [make("alpha", "All done.")]; await p.poll();
+  if (!p.find(".reply")) p.press("toggle", "t3:alpha");
+  assert.match(p.find(".lost").textContent, /Valencia.*Spain/);
+  p.press("dropLost", "t3:alpha");
+  assert.ok(!p.find(".lost"));
+  assert.ok(!session.getItem("waitdeck.round").includes("Valencia"));
+});

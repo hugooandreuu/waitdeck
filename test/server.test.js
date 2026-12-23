@@ -142,6 +142,18 @@ test("the same try asked twice is sent once; a new try is sent again", async () 
   assert.equal(sent.length, before + 2);
 });
 
+test("a page that was looking at the server before this one sends nothing until it looks again", async () => {
+  const { run } = (await call(open, "/api/state", { headers: auth(open) })).json(), before = sent.length;
+  const body = { id: "t3:checkout", text: "go on", attempt: "after a restart" };
+  for (const seen of ["another", null, 7, ""]) {
+    const late = await post(open, { ...body, run: seen });
+    assert.deepEqual([late.status, late.json()], [409, { error: "changed" }]);
+  }
+  assert.equal(sent.length, before);
+  assert.equal((await post(open, { ...body, run })).json().result, "delivered");
+  assert.equal(sent.length, before + 1);
+});
+
 test("a reply to something the agent no longer says does not go out", async () => {
   let list = demoSessions().filter((s) => s.harness === "t3"), got = 0;
   const deck = createWaitdeck({ adapters: [{ ...adapter, list: async () => list, send: async () => { got++; return { result: "delivered", detail: null }; } }], env, allowReplies: true });

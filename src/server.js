@@ -46,7 +46,9 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
 
   /** The same try asked twice (a page reloaded while it was sending) gets the first answer, not a second message. */
   async function sendOnce(body) {
-    const { id, text, attempt } = body ?? {};
+    const { id, text, attempt, run: seen } = body ?? {};
+    // The page was looking at the server before this one, whose tries are not known here: it has to look again.
+    if (seen !== undefined && seen !== run) return [409, { error: "changed" }];
     if (attempt === undefined) return send(body);
     if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
     const known = tries.get(attempt), mark = digest(JSON.stringify([id, text])).toString("base64");

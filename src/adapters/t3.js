@@ -134,7 +134,8 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
 
   // If the last request ended without a word, the answer to the one before is not its answer, however short the request was.
   const from = request && order.get(request.run_id), start = request && iso(request.requested_at);
-  const last = said.findLast((m) => !request || order.get(m.run_id) >= from || iso(m.created_at) >= start);
+  // The order of the runs decides: one can be asked for while the one before is still talking. The clock is only for what belongs to no run.
+  const last = said.findLast((m) => !request || (order.has(m.run_id) ? order.get(m.run_id) >= from : iso(m.created_at) >= start));
   const lastText = last?.text ?? "";
 
   const cwd = p.worktreePath || project?.workspace_root || null;
