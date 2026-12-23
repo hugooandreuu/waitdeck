@@ -99,7 +99,7 @@ function parseLog(head, tail, partial) {
         data.activity = { code: "starting", detail: null };
         continue;
       }
-      if (partial && !turn && (DONE.has(event) || event === "item_completed" || event === "agent_message" ||
+      if (partial && !turn && (DONE.has(event) || event === "error" || event === "item_completed" || event === "agent_message" ||
         (row.type === "response_item" && (WORK.has(p.type) || (message && p.role === "assistant")))))
         open(p.turn_id, "", at, true); // it began before the part that is read
       if (asked) {

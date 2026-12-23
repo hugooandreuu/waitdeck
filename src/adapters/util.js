@@ -182,21 +182,39 @@ export function cut(text, max) {
   return text.slice(0, end) + "…";
 }
 
-const initialContext = /^(?:(?:# AGENTS\.md instructions[^\n]*\n\s*)?<([\w-]*(?:context|reminder|instructions|notice|guidelines|metadata)[\w-]*)\b[^>]*>[\s\S]*?<\/\1\s*>|<user-prompt-submit-hook\b[^>]*>[\s\S]*?<\/user-prompt-submit-hook\s*>|\[User attached[^\]]*\])\s*/i;
+const CONTEXT = /context|reminder|instructions|notice|guidelines|metadata|^user-prompt-submit-hook$/i;
+
+/** Where the block of context that opens the text ends, or 0. The name is read first so that hostile text stays fast. */
+function contextEnd(text) {
+  const attached = /^\[User attached[^\]]*\]\s*/i.exec(text);
+  if (attached) return attached[0].length;
+  const open = /^(?:# AGENTS\.md instructions[^\n]*\n\s*)?<([\w-]{1,80})(?![\w-])[^>]*>/i.exec(text);
+  if (!open || !CONTEXT.test(open[1])) return 0;
+  const close = new RegExp("</" + open[1] + "\\s*>\\s*", "ig");
+  close.lastIndex = open[0].length;
+  return close.exec(text) ? close.lastIndex : 0;
+}
+
+const REPLY = "<send_user_message_question_reply>", REPLY_END = "</send_user_message_question_reply>";
+
+/** What was answered in the app, as a person would say it. Anything that is not one of its replies stays as it was written. */
+function chosenReply(part) {
+  for (const end of new Set([part.indexOf(REPLY_END), part.lastIndexOf(REPLY_END)])) { // an answer may quote the tag
+    const answers = end < 0 ? null : parseJson(part.slice(0, end));
+    if (Array.isArray(answers)) return answers.map((item) => [item?.question, item?.answer]
+      .filter((text) => typeof text === "string").join(" ")).join("\n") + part.slice(end + REPLY_END.length);
+  }
+  return REPLY + part;
+}
 
 export function requestText(text) {
   let value = typeof text === "string" ? text.trim() : "";
-  let match;
-  while ((match = initialContext.exec(value))) value = value.slice(match[0].length);
+  for (let end; (end = contextEnd(value));) value = value.slice(end);
   // Wrappers the apps put around what the person wrote, chose or scheduled. The limits keep hostile text fast.
   const task = /^<scheduled-task\b[^<>]{0,500}>/.exec(value)?.[0];
   if (task) return /\bname="([^"]*)"/.exec(task)?.[1] ?? "";
-  const [first, ...replies] = value.replace(/<\/?pasted_content\b[^<>]{0,100}>/g, "").split("<send_user_message_question_reply>");
-  return (first + replies.map((part) => {
-    const [json, ...rest] = part.split("</send_user_message_question_reply>"), answers = parseJson(json);
-    return (Array.isArray(answers) ? answers.map((item) => [item?.question, item?.answer]
-      .filter((text) => typeof text === "string").join(" ")).join("\n") : "") + rest.join("");
-  }).join("")).trim();
+  const [first, ...replies] = value.replace(/<\/?pasted_content\b[^<>]{0,100}>/g, "").split(REPLY);
+  return (first + replies.map(chosenReply).join("")).trim();
 }
 
 /** The turns to show. One that began before the part that is read has no request, so it only counts while it is the latest. */

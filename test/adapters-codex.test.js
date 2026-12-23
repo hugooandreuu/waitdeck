@@ -101,6 +101,8 @@ test("Codex follows a turn that began before the part that is read", async (t) =
   const [ended] = await readAll(t, { big: start + event("task_complete", { turn_id: "one", last_agent_message: "Ready. Shall I push?" }, END) });
   assert.equal(ended.state, "done");
   assert.equal(ended.lastText, "Ready. Shall I push?");
+  const [spent] = await readAll(t, { big: start + event("error", { codex_error_info: "usage_limit_exceeded" }) + event("task_complete", { turn_id: "one" }, END) });
+  assert.deepEqual([spent.state, spent.stateReason], ["error", "quota"]);
   const picture = line("response_item", { type: "message", role: "user", content: [{ type: "input_image", image_url: "z".repeat(250 * 1024) }] });
   const [untitled] = await readAll(t, { image: meta("image") + event("task_started") + picture + output(BIG) + output(10) });
   assert.equal(untitled.title, "Untitled");
@@ -133,10 +135,13 @@ test("Codex waits for you while its question has no answer", async (t) => {
 test("an answer chosen in the Codex app reads as a person would say it", () => {
   const wrap = (json) => "<send_user_message_question_reply>\n" + json + "\n</send_user_message_question_reply>";
   assert.equal(requestText(wrap(JSON.stringify([{ questionItemId: "1", question: "Which city?", answer: "Valencia" }]))), "Which city? Valencia");
-  assert.equal(requestText(wrap("not json")), "");
-  for (const junk of ["<pasted_content ", "<send_user_message_question_reply>", '<scheduled-task name="']) {
+  assert.equal(requestText(wrap(JSON.stringify([{ question: "Which tag?", answer: "</send_user_message_question_reply>" }]))),
+    "Which tag? </send_user_message_question_reply>");
+  assert.equal(requestText("Why does <send_user_message_question_reply> show up?"), "Why does <send_user_message_question_reply> show up?");
+  for (const junk of ["<pasted_content ", "<send_user_message_question_reply>", '<scheduled-task name="', "<context", "<context>", "<context></context>"]) {
     const start = performance.now();
     requestText(junk.repeat(20_000));
+    requestText("<" + junk.replace(/\W/g, "") + "-context".repeat(20_000));
     assert.ok(performance.now() - start < 500, junk);
   }
 });

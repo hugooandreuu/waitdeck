@@ -55,6 +55,8 @@ test("Claude combines live status and bounded logs, excluding duplicates and emp
   write(ID, content[0] + line({ type: "attachment", padding: "z".repeat(900 * 1024) }) + content.slice(1).join(""));
   writeFileSync(join(project, ID, "subagents", "agent-fake.jsonl"), line(user("Work on another task")));
   write(OTHER, line(user("Investigate the example")) + line(assistant([{ type: "text", text: "Still looking" }], "tool_use")));
+  mkdirSync(join(project, OTHER));
+  writeFileSync(join(project, OTHER, "subagents"), "not a folder");
   write(DUPLICATE, line(user("Do not duplicate this", { entrypoint: "t3-code" })) + content.join(""));
   write(EMPTY, line(assistant([{ type: "text", text: "Greeting" }], "end_turn")));
   write("66666666-7777-4888-8999-aaaaaaaaaaaa", line(user("Run by a script", { entrypoint: "sdk-cli" })));
@@ -119,7 +121,10 @@ test("Claude's own rows are not taken for requests", async (t) => {
   assert.equal(carried.state, "done");
   assert.deepEqual(carried.turns.map((turn) => turn.asked), ["Build it"]);
 
-  const reminded = await readOne(t, ended + line(user("<system-reminder>Internal</system-reminder>")) + say("Noted."));
+  const reminder = ended + line(user("<system-reminder>Internal</system-reminder>"));
+  const quiet = await readOne(t, reminder);
+  assert.deepEqual([quiet.state, quiet.turns[0].state], ["done", "done"]);
+  const reminded = await readOne(t, reminder + say("Noted."));
   assert.deepEqual([reminded.state, reminded.turns.length], ["done", 1]);
 
   const skill = await readOne(t, line(user("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>src</command-args>")) + say("Fine."));
@@ -156,6 +161,10 @@ test("Claude shows what was asked when only its own record of it is read", async
   const scheduled = await readOne(t, line(user('<scheduled-task name="nightly" file="/x/nightly.md">\nDo it\n</scheduled-task>')) + gap +
     say("Going on.") + line({ type: "last-prompt" }));
   assert.deepEqual([scheduled.title, scheduled.turns[0].asked], ["nightly", "nightly"]);
+
+  const stopped = await readOne(t, line(user("First")) + gap + line(user("[Request interrupted by user]")) +
+    line({ type: "last-prompt", lastPrompt: "Now the second" }));
+  assert.deepEqual([stopped.state, ...stopped.turns.map((turn) => [turn.asked, turn.state])], ["error", ["Now the second", "cut"]]);
 
   const older = await readOne(t, line(user("First")) + gap + say("The end of something.") + line(user('<pasted_content id="1f">\nThe log\n</pasted_content id="1f">\nFix it')));
   assert.deepEqual(older.turns.map((turn) => turn.asked), ["The log\n\nFix it"]);

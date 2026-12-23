@@ -132,6 +132,8 @@ test("T3 at rest is read without leaving files, and a dead run is not working", 
   insert(P + "threads", ROOT, "demo", "Fixture", AT, END, null, null, "{}");
   insert(P + "threads", CHILD, "demo", "Cut", AT, END, null, null, "{}");
   insert(P + "threads", SIDE, "demo", "Broken", AT, END, null, null, "{not json");
+  insert(P + "threads", CLOSED, "demo", "Broken message", AT, END, null, null, "{}");
+  insert(P + "messages", CLOSED, "answer", "run-1", "assistant", AT, "bad json");
   insert(P + "runs", ROOT, "run-1", 1, "running", AT, null, "{}");
   insert(P + "plans", ROOT, "run-1", '{"steps":{"text":"not a list"}}');
   insert(P + "runs", CHILD, "run-1", 1, "completed", AT, AT, "{}");
@@ -139,7 +141,7 @@ test("T3 at rest is read without leaving files, and a dead run is not working", 
   insert(P + "messages", CHILD, "answer", "run-1", "assistant", AT, '{"text":"Fixed the API Error notice."}');
   db.close();
   const before = readdirSync(folder), find = async (id) => (await t3.list(env)).find((row) => row.nativeId === id);
-  assert.equal((await t3.list(env)).length, 2);
+  assert.equal((await t3.list(env)).length, 2); // neither a thread nor a message that cannot be read hides the rest
   assert.equal((await find(ROOT)).state, "working");
   assert.deepEqual((await find(ROOT)).tasks, []);
   assert.equal((await find(CHILD)).stateReason, null);
@@ -149,6 +151,12 @@ test("T3 at rest is read without leaving files, and a dead run is not working", 
   env.now = () => Date.parse(END);
   writeFileSync(join(folder, "server-runtime.json"), JSON.stringify({ pid: 2 ** 30 }));
   assert.equal((await find(ROOT)).state, "unknown");
+  const again = new DatabaseSync(join(folder, "statev2.sqlite"));
+  again.prepare("INSERT INTO " + P + "runtime_requests VALUES (?, ?, ?, ?)").run(ROOT, "user_input", "pending", END);
+  again.close();
+  assert.equal((await find(ROOT)).state, "unknown"); // nobody is there to take the answer
+  rmSync(join(folder, "server-runtime.json"));
+  assert.equal((await find(ROOT)).state, "waiting_input");
 });
 
 test("T3 reads again only the thread that moved", async (t) => {

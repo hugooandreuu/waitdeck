@@ -19,7 +19,8 @@ function userRow(row) {
   if (/^\[Request interrupted by user/.test(text)) return "interrupted";
   if (/^<(?:command-name|local-command-[a-z]+|bash-(?:input|stdout|stderr))>/.test(text)) return "local"; // /model, /clear, !ls: the agent does not answer
   const reminder = text && !requestText(text) && !(Array.isArray(content) && content.some((block) => ["image", "document"].includes(block?.type)));
-  return reminder || /^<task-notification>/.test(text) ? "notice" : "asked";
+  if (reminder) return "reminder"; // it says nothing about whether the agent goes on
+  return /^<task-notification>/.test(text) ? "notice" : "asked";
 }
 
 function askedText(row) {
@@ -86,6 +87,8 @@ function parseLog(head, tail, partial) {
         answerId = null;
       }
       if (kind === "notice") resume(at); // a helper finished: the agent carries on with the same request
+      // It began before the part that is read.
+      if (partial && !turn && (row.type === "assistant" || kind === "interrupted" || (row.type === "user" && !kind && !row.isMeta))) open("", at, true);
       if (kind === "interrupted") {
         data.completed = false;
         data.failure = { reason: "interrupted" };
@@ -95,7 +98,6 @@ function parseLog(head, tail, partial) {
       if (row.type === "system" && row.subtype === "compact_boundary") {
         data.activity = { code: "compacting", detail: null };
       }
-      if (partial && !turn && (row.type === "assistant" || (row.type === "user" && !kind && !row.isMeta))) open("", at, true); // it began before the part that is read
       if (row.type === "user" && !kind) {
         const blocks = row.message?.content;
         if (turn && Array.isArray(blocks)) {
@@ -189,7 +191,9 @@ function sessionFromLog(nativeId, file, log, live, now) {
   const data = log.data, cwd = live?.cwd || data.cwd || null;
   const childIds = new Set(data.sideAgents);
   const subagents = join(dirname(file), nativeId, "subagents");
-  for (const item of entries(subagents)) {
+  let helpers = [];
+  try { helpers = entries(subagents); } catch { /* the log already counts the ones it launched */ }
+  for (const item of helpers) {
     if (item.isFile() && /^agent-[\w-]+\.jsonl$/.test(item.name)) childIds.add(item.name.slice(6, -6));
   }
   const latest = data.turns.at(-1), state = stateOf(live, data);

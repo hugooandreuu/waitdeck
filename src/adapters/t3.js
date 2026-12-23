@@ -93,7 +93,7 @@ function statements(db) {
   };
 }
 
-function readThread(row, p, project, group, { runs, waiting, activeSubs, silent }, queries, environment, canReply) {
+function readThread(row, p, project, group, { runs, waiting, activeSubs, silent, gone }, queries, environment, canReply) {
   const tid = row.thread_id;
   const messages = new Map(), answers = new Map();
   let lastText = "", lastMessageAt = null;
@@ -127,6 +127,7 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent 
   const cwd = p.worktreePath || project?.workspace_root || null;
   const closed = Boolean(row.archived_at || p.archivedAt || p.settledOverride === "settled" ||
     (p.settledAt && p.settledOverride !== "active"));
+  if (gone) waiting = undefined; // nobody is there to take the answer
   const working = !silent && (ACTIVE.has(latest?.status) || activeSubs.n > 0);
   const queued = runs.some((entry) => entry.status === "queued");
   const recentTurns = turns.slice(-12), recent = new Set(recentTurns);
@@ -178,7 +179,7 @@ export default {
   id: "t3",
   name: "T3 Code",
   async detect(env) { return detectPath(dbPath(env)); },
-  async list(env) {
+  async list(env, retried = false) {
     const file = dbPath(env);
     if (!existsSync(file)) { releaseSnapshot(env); return []; }
     try {
@@ -215,7 +216,7 @@ export default {
           if (!groups.has(key)) groups.set(key, name);
           const group = groups.get(key), tid = row.thread_id;
           const status = { runs: q.runs.all(tid), waiting: q.pending.get(tid), activeSubs: q.activeSubs.get(tid),
-            silent: gone || now - Date.parse(row.updated_at) > QUIET };
+            silent: gone || now - Date.parse(row.updated_at) > QUIET, gone };
           // T3 Code moves updated_at with every message and step, so an unchanged thread is not read again.
           const print = JSON.stringify([row, group, project?.workspace_root, status, environment, canReply]);
           const old = cached.threads.get(tid);
@@ -223,17 +224,28 @@ export default {
           threads.set(tid, { print, value });
           sessions.push(value);
         } catch (error) {
-          if (error.code === "ERR_SQLITE_ERROR") throw error;
+          if (error.code === "ERR_SQLITE_ERROR" && !/malformed JSON/i.test(error.message)) throw error;
           broken ??= error; // one thread that cannot be understood does not hide the others
         }
       }
       db.exec("COMMIT");
-      if (resting) { db.close(); cached.db = null; }
+      if (resting) {
+        db.close();
+        cached.db = null;
+        // T3 Code may have started while its file was being read as one that does not change.
+        const after = statSync(file);
+        if (!retried && (!atRest(file) || after.mtimeMs !== mtimeMs || after.size !== size)) {
+          releaseSnapshot(env);
+          return this.list(env, true);
+        }
+      }
       if (broken && !sessions.length) throw broken;
       Object.assign(cached, { version, sessions, threads });
       return sessions;
     } catch (error) {
+      const wasResting = snapshots.get(env)?.identity.endsWith(":true");
       releaseSnapshot(env);
+      if (wasResting && !retried && !atRest(file)) return this.list(env, true);
       const changed = error instanceof SyntaxError || error instanceof TypeError || /no such (?:table|column)|malformed JSON/i.test(error.message);
       throw adapterError(changed ? "format_changed" : "unreadable", error);
     }
