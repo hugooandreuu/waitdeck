@@ -113,8 +113,8 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
   }
   const createdAt = iso(row.created_at);
   const lastActivityAt = iso(row.updated_at) ?? lastMessageAt ?? createdAt;
-  const turns = [], runTurns = new Map();
-  let latest;
+  const turns = [], runTurns = new Map(), order = new Map();
+  let latest, request;
   for (const entry of runs) {
     if (entry.status === "queued") continue;
     latest = entry;
@@ -128,11 +128,13 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     turn.state = ACTIVE.has(entry.status) ? "working" : entry.status === "completed" ? "done" : "cut";
     if (answer) turn.answer = cut(answer.text, 1500);
     runTurns.set(entry.run_id, turn);
+    order.set(entry.run_id, order.size);
+    if (message?.author === "user") request = entry;
   }
 
-  // If the last request ended without a word, the answer to the one before is not its answer.
-  const lastTurn = turns.at(-1);
-  const last = said.findLast((m) => !lastTurn || runTurns.get(m.run_id) === lastTurn || iso(m.created_at) >= lastTurn.startedAt);
+  // If the last request ended without a word, the answer to the one before is not its answer, however short the request was.
+  const from = request && order.get(request.run_id), start = request && iso(request.requested_at);
+  const last = said.findLast((m) => !request || order.get(m.run_id) >= from || iso(m.created_at) >= start);
   const lastText = last?.text ?? "";
 
   const cwd = p.worktreePath || project?.workspace_root || null;

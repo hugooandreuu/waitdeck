@@ -278,3 +278,27 @@ test("an answer whose question is gone is still there to read", async () => {
   again.press("dropLost");
   assert.equal(again.find(".lost"), null);
 });
+
+test("a try in doubt is settled before anything else goes to the same agent, even if it asks something new", async () => {
+  for (const how of ["resync", "round"]) {
+    const w = world(A()), session = storage(), p = await w.open({ session });
+    await toReply(p, "t3:alpha");
+    w.onSend = async () => { throw new Error("dropped"); };
+    p.press("deliver"); await settle();
+    w.sessions = [make("alpha", "Deployed. Should I delete the old alpha?")]; await p.poll();
+    assert.ok(!p.act("resync"), "first, what became of the one before");
+    const q = how === "resync" ? p : await w.open({ session });
+    if (how === "round") { q.press("round", "t3:alpha"); q.wait(1000); }
+    assert.match(q.text(), /may or may not have arrived/);
+    assert.equal(q.find(".reply2 textarea").value, "Yes");
+    w.onSend = answers({ result: "delivered" });
+    q.press("deliver"); await settle();
+    assert.deepEqual(q.sent().at(-1), p.sent()[0], "the same try, not a second message");
+    if (how === "resync") continue;
+    assert.match(q.find(".q").textContent, /delete the old alpha/, "and only then, what it asks now");
+    q.press("pick", "no"); q.press("confirm"); q.wait(1000);
+    q.press("deliver"); await settle();
+    assert.notEqual(q.sent().at(-1).attempt, p.sent()[0].attempt);
+    assert.equal(q.sent().at(-1).rev, stateOf(w.sessions).sessions[0].rev);
+  }
+});

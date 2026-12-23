@@ -213,6 +213,8 @@
       copyFailed: "The browser did not let it copy. The text is selected: press Ctrl+C.",
       changedNow: "Not sent: the session has just changed.",
       sentTo: (x) => `Sent to “${x}”.`,
+      older: "This is your earlier reply, from before its last message.",
+      olderSent: (x) => `Your earlier reply did reach “${x}”. This is what it asks now.`,
       queuedTo: (x) => `Queued for “${x}”. It will read it when it finishes.`,
       copiedFor: (app) => `Copied. Paste it in ${app}.`,
       changed: {
@@ -496,6 +498,8 @@
       copyFailed: "El navegador no ha dejado copiar. El texto está seleccionado: pulsa Ctrl+C.",
       changedNow: "No se ha enviado: la sesión acaba de cambiar.",
       sentTo: (x) => `Enviado a «${x}».`,
+      older: "Esta es tu respuesta anterior, de antes de su último mensaje.",
+      olderSent: (x) => `Tu respuesta anterior sí llegó a «${x}». Esto es lo que pregunta ahora.`,
       queuedTo: (x) => `En cola para «${x}». Lo leerá cuando acabe.`,
       copiedFor: (app) => `Copiado. Pégalo en ${app}.`,
       changed: {

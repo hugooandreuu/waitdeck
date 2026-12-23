@@ -578,7 +578,9 @@
   const madeText = (e) => composeReply(e.asks.map((ask) => ({ ask, answer: answered(e, ask) })), e.lang ?? S.lang);
   // The answers behind a text edited by hand, whatever the language of the page.
   const baseOf = (e) => JSON.stringify(e.asks.map((ask) => { const a = answered(e, ask); return a && [ask.id, a.option, a.yes, a.done, a.text]; }));
-  const tryKey = (e) => `round:${e.id}:${e.sig}`;
+  // One per agent, not one per question: until a try is settled nothing else goes out to it, even if it has asked something new.
+  const tryKey = (e) => `round:${e.id}`;
+  const olderTry = (e) => { const t = S.attempts[tryKey(e)]; return !!t && t.rev !== e.sig; }; // it answered something from before
   const doubtIn = (e) => (S.round?.busy ? null : doubtOf(tryKey(e)));
   function finalText(e) {
     const rec = record(e), sent = S.attempts[tryKey(e)];
@@ -602,6 +604,7 @@
   }
   // The first question without an answer; the reply, if they all have one.
   function resumeAt(e) {
+    if (doubtOf(tryKey(e))) return e.asks.length; // first, what became of the last one
     const i = e.asks.findIndex((ask) => { const a = answerOf(e, ask); return !a.skip && !answered(e, ask); });
     return i >= 0 ? i : anyAnswered(e) ? e.asks.length : 0;
   }
@@ -680,6 +683,11 @@
     e.how = record(e).how = how;
     keepSaid(); nextAgent({ text });
   }
+  // A try in doubt did arrive. If it answered something from before, what the agent asks now is still to be answered.
+  function settled(e, how, older) {
+    if (!older) return finish(e, how, how === "queued" ? T.round.queuedTo(e.title) : T.round.sentTo(e.title));
+    goTo(S.round.at, resumeAt(e), "on", { text: T.round.olderSent(e.title) });
+  }
   // The second half of a double click, or of a double tap, lands on a screen nobody has read yet.
   const unread = () => Date.now() - S.round.shown < 400;
 
@@ -688,7 +696,7 @@
     const { R, e, ask } = here();
     if (!e || ask || R.busy || unread()) return;
     // A try in doubt can be asked again even if the agent has moved on: the server answers what became of it, or turns it away.
-    const s = liveOf(e)?.s, key = tryKey(e), doubt = doubtOf(key);
+    const s = liveOf(e)?.s, key = tryKey(e), doubt = doubtOf(key), older = !!doubt && olderTry(e);
     if (!s || (changed(e) && !doubt) || doubt === "check") return;
     if (!canReply(s)) return copyReply(true);
     const text = finalText(e), app = appName(e.harness);
@@ -701,7 +709,7 @@
     if (!S.problem && (doubt || !changed(e))) got = await post(e.id, text, key, e.sig);
     if (got === "changed") await load(); // so that the page shows what it says now
     R.busy = null;
-    if (got === "sent" || got === "queued") { finish(e, got, got === "queued" ? T.round.queuedTo(e.title) : T.round.sentTo(e.title)); load(); return; }
+    if (got === "sent" || got === "queued") { settled(e, got, older); load(); return; }
     say(doubtOf(key) && got !== "token" && got !== "forbidden" ? T.sendUnknown(app) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
     document.getElementById("rq")?.focus({ preventScroll: true }); // never back on the button: an Enter still held down would press it
   }
@@ -775,7 +783,7 @@
   function changeNotice(e) {
     const c = !here().R.busy && changed(e); // while it is going out, that it starts working is the good news
     return c && h("div.changed", { k: "changed", role: "status" }, h("p", null, T.round.changed[c], " ", T.round.notBlind),
-      c === "new" && button("resync", null, T.round.seeNew), here().ask && button("later", null, T.round.nextAgent));
+      c === "new" && !doubtIn(e) && button("resync", null, T.round.seeNew), here().ask && button("later", null, T.round.nextAgent));
   }
   function lostAnswers(e) {
     const { lost } = record(e);
@@ -810,7 +818,7 @@
   function replyCard(e) {
     const { R } = here(), s = liveOf(e)?.s, app = appName(e.harness), c = R.busy ? null : changed(e), can = !!s && canReply(s), text = finalText(e), n = e.asks.filter((ask) => answered(e, ask)).length, rec = record(e), doubt = doubtIn(e);
     const remade = !doubt && !R.busy && rec.text != null && rec.base !== baseOf(e) && rec.text !== text; // an answer changed after editing by hand
-    const hint = R.hint || (doubt ? T.sendUnknown(app) : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
+    const hint = R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${T.sendUnknown(app)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
       : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
     const main = doubt === "check" ? null : c && !(doubt && s) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
@@ -1046,8 +1054,8 @@
     confirm, skip, back, leave, deliver, resync, dropLost: () => { const { e } = here(); delete record(e).lost; keepSaid(); render(); focusRound(); },
     copy: () => copyReply(false),
     later: () => { const { R, e } = here(); if (R.busy) return; if (e.how !== "copied") e.how = "left"; nextAgent(); },
-    arrived: () => { const { R, e } = here(); if (R.busy || unread()) return; forgetAttempt(tryKey(e)); finish(e, "sent", T.round.sentTo(e.title)); },
-    absent: () => { const { R, e } = here(); if (R.busy) return; forgetAttempt(tryKey(e)); R.shown = Date.now(); R.hint = ""; render(); document.getElementById("rq")?.focus({ preventScroll: true }); },
+    arrived: () => { const { R, e } = here(); if (R.busy || unread()) return; const older = olderTry(e); forgetAttempt(tryKey(e)); settled(e, "sent", older); },
+    absent: () => { const { R, e } = here(); if (R.busy) return; const older = olderTry(e); forgetAttempt(tryKey(e)); if (older) return goTo(R.at, resumeAt(e)); R.shown = Date.now(); R.hint = ""; render(); document.getElementById("rq")?.focus({ preventScroll: true }); },
     mine: () => { const { e } = here(), rec = record(e); rec.base = baseOf(e); keepSaid(); render(); document.getElementById("rq")?.focus({ preventScroll: true }); },
     cardArrived: (d) => cardDoubt(d.id, true), cardAbsent: (d) => cardDoubt(d.id, false),
     full: () => {
