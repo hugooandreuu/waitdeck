@@ -1,0 +1,17 @@
+{
+  "name": "waitdeck",
+  "version": "0.1.0",
+  "description": "See every coding agent you have running, what each one needs from you, and by when. Local, read-only by default.",
+  "type": "module",
+  "bin": { "waitdeck": "bin/waitdeck.js" },
+  "files": ["bin", "src", "ui", "README.md", "README.es.md", "SECURITY.md", "LICENSE"],
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node bin/waitdeck.js",
+    "demo": "node bin/waitdeck.js --demo",
+    "test": "node --test",
+    "build:preview": "node scripts/build-preview.js"
+  },
+  "keywords": ["coding-agents", "claude-code", "codex", "t3-code", "dashboard", "local-first"],
+  "license": "MIT"
+}
