@@ -64,7 +64,7 @@ export function demoSessions(now = Date.now()) {
     s("t3", "tide-api", "Load test", { nativeId: "load", parentId: "t3:sessions", model: "Sol 6.2", state: "working", since: at(15 * MIN), activity: { code: "command", detail: null }, turns: [t("Load test at twice the usual traffic", 15 * MIN, null, "")] }),
     s("claude", "tide-api", "Rate limits per customer", {
       nativeId: "limits", model: "Opus 5.6",
-      turns: [t("Design rate limits per customer", 26 * H, 25 * H, "There are two ways and they change what customers see.\n\nA fixed window is simpler, but allows short bursts at the edge. A token bucket is fairer and costs one more query.\n\nWhich one do you prefer? I would go with the token bucket.")],
+      turns: [t("Design rate limits per customer", 26 * H, 25 * H, "Three things before I build it, because they change what customers see.\n\n1. Which algorithm do you prefer? I would go with the token bucket.\n   - Fixed window: simpler, but allows bursts at the edge\n   - Token bucket: fairer, costs one more query\n2. Should I send the remaining quota in a response header?\n3. What limit should the free plan get?")],
       counts: { commands: 3, files: 0, searches: 4, subagents: 0 },
     }),
     s("codex", "tide-api", "Upgrade to Node 26", {
@@ -83,7 +83,7 @@ export function demoSessions(now = Date.now()) {
     }),
     s("t3", "field-notes", "Tidy up the tags", {
       nativeId: "tags", model: "Sonnet 5.6",
-      turns: [t("Merge the duplicate tags", 4 * D, 3.9 * D, "Merged 38 duplicate tags into 12. Whenever you have a moment, tell me if I should delete the empty ones too.")],
+      turns: [t("Merge the duplicate tags", 4 * D, 3.9 * D, "Merged 38 duplicate tags into 12. Whenever you have a moment, which do you prefer for the empty ones?\n\n- Delete them\n- Keep them hidden (recommended)")],
     }),
     s("t3", "field-notes", "Dark mode", { nativeId: "dark", model: "Sonnet 5.6", closed: true, turns: [t("Add dark mode", 6 * D, 5.8 * D, "Dark mode follows the system setting.")] }),
     s("claude", "orchard-shop", "Receipts by email", { nativeId: "receipts", model: "Opus 5.6", closed: true, turns: [t("Send receipts by email", 8 * D, 7.9 * D, "Receipts go out within a minute of the payment.")] }),

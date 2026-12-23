@@ -1,0 +1,149 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readAsks } from "../src/core/asks.js";
+import { buildState } from "../src/state.js";
+import { demoSessions } from "../src/demo.js";
+
+// Messages are written on Wednesday 2026-12-23 at local noon and read the same day.
+const WRITTEN = new Date(2026, 11, 23, 12).toISOString();
+const NOW = new Date(2026, 11, 23, 13).getTime();
+const read = (lastText, extra = {}) => readAsks({ state: "done", lastActivityAt: WRITTEN, lastText, ...extra }, NOW);
+/** "choice[A|*B]", "yesno", "open", "todo@date"; * marks the recommended option. */
+const shape = (a) => a.kind + (a.options.length ? `[${a.options.map((o) => (o.recommended ? "*" : "") + o.text).join("|")}]` : "") + (a.due ? `@${a.due}` : "");
+
+const TABLE = [
+  // Several numbered questions
+  ["1. ¿Pongo el aviso arriba? Yo lo haría. 2. ¿Te referías a la web o al panel? 3. ¿Qué precio ponemos?", ["yesno", "choice[la web|al panel]", "open"]],
+  ["Antes de seguir:\n\n1. ¿Borro la tabla antigua?\n2. ¿Qué nombre le pongo?\n3. Pásame el logo.", ["yesno", "open", "todo"]],
+  ["1. Should I add the tests? 2. What should the button say?", ["yesno", "open"]],
+  ["A few things:\n- Should I deploy it now?\n- Which domain did you buy?", ["yesno", "open"]],
+  // Options
+  ["Which one do you prefer? I would go with the token bucket.\n\n- Fixed window\n- Token bucket", ["choice[Fixed window|*Token bucket]"]],
+  ["- Fixed window\n- Token bucket\n\nWhich one do you prefer?", ["choice[Fixed window|Token bucket]"]],
+  ["¿Cuál prefieres? Recomiendo la 2.\n\n1. Plantilla corta\n2. Plantilla larga", ["choice[Plantilla corta|*Plantilla larga]"]],
+  ["Which layout should I use?\n\na) Grid (Recommended)\nb) List", ["choice[*Grid|List]"]],
+  ["**Opción A**: subirlo hoy\n**Opción B**: esperar al lunes\n\n¿Cuál eliges?", ["choice[Opción A: subirlo hoy|Opción B: esperar al lunes]"]],
+  ["Elige una:\n- Azul\n- Naranja", ["choice[Azul|Naranja]"]],
+  ["How should I store it?\n\n- In a file\n- In SQLite\n\nI'd go with the second.", ["choice[In a file|*In SQLite]"]],
+  ["I can do it two ways:\n\n- Option A: rewrite\n- Option B: patch\n\nWhich would you pick?", ["choice[Option A: rewrite|Option B: patch]"]],
+  ["How do you want me to proceed?\n\n1. Merge now\n2. Wait for review (recommended)\n\nLet me know which.", ["choice[Merge now|*Wait for review]"]],
+  ["**1. ¿Publico hoy?**\nTengo todo preparado.\n\n**2. ¿Qué título uso?**\n- El corto\n- El largo", ["yesno@2026-12-23", "open"]],
+  ["Do you want the short version or the long one?", ["choice[the short version|the long one]"]],
+  ["¿Prefieres el formulario largo o el corto?", ["choice[el formulario largo|el corto]"]],
+  // Either or, in line
+  ["¿Te referías a la versión corta o a la larga?", ["choice[la versión corta|la larga]"]],
+  ["Should I keep the flag or delete it?", ["choice[keep the flag|delete it]"]],
+  ["¿Quieres que lo suba o que espere?", ["choice[lo suba|espere]"]],
+  ["Should I use Redis or Postgres for the sessions?", ["open"]],
+  ["Do you want the logo in the header, the footer or both?", ["open"]],
+  // Yes or no
+  ["Want me to open the pull request?", ["yesno"]],
+  ["¿Quieres que lo publique?", ["yesno"]],
+  ["Should I merge it?", ["yesno"]],
+  ["El borrador está listo. ¿Lo hago?", ["yesno"]],
+  ["Do you want to keep it or not?", ["yesno"]],
+  ["**Should I delete it?** Nothing uses it.", ["yesno"]],
+  ["¿Qué hora te viene bien?", ["open"]],
+  // Requests without a question mark
+  ["I need you to confirm the merchant name.", ["todo"]],
+  ["Pásame el logo antes del 29/12.", ["todo@2026-12-29"]],
+  ["Send me the screenshots by Friday.", ["todo@2026-12-25"]],
+  ["**Necesito que** [firmes el contrato](http://x.test) hoy.", ["todo@2026-12-23"]],
+  // Must not count
+  ["¿Por qué iba lento? Cargaba 24 fotos.", []],
+  ["Is it the cache? No, it was the images.", []],
+  ["## Why was it slow?\n\nThe gallery loaded 24 photos.", []],
+  ["**Does it work offline?** It keeps a copy of the last page.", []],
+  ["¿Qué ha cambiado? Ahora carga tres fotos.", []],
+  ["Done.\n\n```\nif (x) { ask(\"Should I delete it?\") }\n```", []],
+  ["Done.\n\n> Should I delete the table?", []],
+  ["Done.\n\n| Question | Answer |\n|---|---|\n| Should I delete it? | yes |", []],
+  ["The page now shows «¿Quieres reservar?» on top.", []],
+  ["The endpoint is http://x.test/search?q=a&ok=?", []],
+  ["If you have any questions, let me know.", []],
+  ["Si te falla, dímelo.", []],
+  ["All tests pass.", []],
+];
+
+test("phrase table", () => {
+  const wrong = [];
+  for (const [text, expected] of TABLE) {
+    const got = read(text).map(shape);
+    if (JSON.stringify(got) !== JSON.stringify(expected)) wrong.push(`${JSON.stringify(text)} -> ${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("text is clean, short, with stable and unique ids, at most 12", () => {
+  const long = `Should I **rename** \`app.js\` ${"and more ".repeat(60)}now?`;
+  const [a] = read(long);
+  assert.ok(a.text.startsWith("Should I rename app.js and more"));
+  assert.ok(a.text.length <= 280);
+  assert.equal(a.id, read(long)[0].id);
+  const many = read(Array.from({ length: 20 }, (_, i) => `${i + 1}. Should I fix bug ${i}?`).join("\n"));
+  assert.equal(many.length, 12);
+  assert.equal(new Set(many.map((q) => q.id)).size, 12);
+});
+
+test("a request that no sentence carries becomes one todo with the quote", () => {
+  // The agent's own quote marks hide the question from the sentence reader, not from the paragraph.
+  const got = read("¿Seguimos así\n\ncon el plan");
+  assert.deepEqual(got.map((a) => a.kind), ["todo"]);
+});
+
+test("a request that ends in a colon takes its list with it", () => {
+  assert.deepEqual(read("Para cerrarlos necesito que me digas:\n\n- El precio final\n- La fecha, antes del viernes").map((a) => [a.kind, a.text, a.due]), [
+    ["todo", "Para cerrarlos necesito que me digas: El precio final", null],
+    ["todo", "Para cerrarlos necesito que me digas: La fecha, antes del viernes", "2026-12-25"],
+  ]);
+  assert.deepEqual(read("I need you to tell me:\n- Should I deploy it?\n- What is the domain?").map(shape), ["yesno", "open"]);
+});
+
+test("a summary that mentions decisions asks for nothing by itself", () => {
+  assert.deepEqual(read("Salen 18 puntos: 11 claros y 4 que decides tú.\n\nConfirma que es la plantilla que usas.").map((a) => a.text), ["Confirma que es la plantilla que usas."]);
+});
+
+test("a bold question to the reader is not a title", () => {
+  assert.deepEqual(read("**¿Borro los prototipos?** Es la carpeta de pruebas entera.").map(shape), ["yesno"]);
+  assert.deepEqual(read("1. **¿Ya carga la web?** Si me la confirmas, la pongo.\n2. **¿Invitaste al equipo?** No veo a nadie.").map((a) => a.text), ["¿Ya carga la web?", "¿Invitaste al equipo?"]);
+  assert.deepEqual(read("**Why is it slow?** The query had no index.\n\nPlease confirm the fix.").map((a) => a.text), ["Please confirm the fix."]);
+});
+
+test("nothing while working, closed, blocked or finished", () => {
+  const ask = "Should I merge it?";
+  for (const extra of [{ state: "working" }, { state: "unknown" }, { state: "waiting_permission" }, { state: "waiting_input" }, { closed: true }]) {
+    assert.deepEqual(read(ask, extra), [], JSON.stringify(extra));
+  }
+  assert.deepEqual(read("", { state: "error", stateReason: "quota" }), []);
+});
+
+test("hostile input stays fast", () => {
+  const junk = ["a ".repeat(10000), "? ".repeat(10000), "¿".repeat(20000), "`".repeat(20000), "\"".repeat(20000), "[".repeat(20000),
+    "- ".repeat(10000), "- a?\n".repeat(4000), "1. ".repeat(6600), ". 1. A".repeat(3300), "*".repeat(20000), "?*".repeat(10000),
+    "which one?\n- a\n".repeat(1300), "\n".repeat(20000), " ".repeat(20000) + "?", "http://".repeat(2800), "Should I ".repeat(2200) + "?",
+    "Should I a or b?\n\n".repeat(1100), "  - x\n".repeat(3300)];
+  for (const text of junk) {
+    const t = performance.now();
+    read(text);
+    assert.ok(performance.now() - t < 50, `${JSON.stringify(text.slice(0, 20))}: ${Math.round(performance.now() - t)} ms`);
+  }
+});
+
+test("demo sessions", () => {
+  const now = Date.now();
+  const { sessions } = buildState({ sessions: demoSessions(now), adapters: [], version: "0", demo: true, repliesEnabled: false, now });
+  const got = Object.fromEntries(sessions.map((s) => [s.nativeId, s.asks.map((a) => a.kind + (a.options.some((o) => o.recommended) ? "*" : "") + (a.due ? "@" : ""))]));
+  assert.deepEqual(got, {
+    checkout: ["todo@"], "slow-page": [], zoom: [], sessions: [], limits: ["choice*", "yesno", "open"],
+    node26: [], importer: [], talk: ["todo@"], tags: ["choice*"], dark: [], receipts: [],
+  });
+});
+
+test("asks are read from the whole answer, and a stuck helper has none", () => {
+  const all = demoSessions();
+  const state = (sessions) => buildState({ sessions, adapters: [], version: "0", demo: false, repliesEnabled: false, now: Date.now() }).sessions;
+  const long = { ...all.find((s) => s.id === "claude:limits"), lastText: `Should I merge it?\n\n${"Detail. ".repeat(700)}\n\nPlease confirm.` };
+  assert.equal(state([long])[0].asks[0].kind, "yesno");
+  const stuck = all.map((s) => (s.id === "t3:load" ? { ...s, state: "waiting_permission" } : s));
+  assert.deepEqual(state(stuck).find((s) => s.id === "t3:sessions").asks, []);
+});

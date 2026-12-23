@@ -6,7 +6,7 @@ const MAX_TEXT = 20000;
 const DAY = 86_400_000;
 
 // First match wins.
-const REQUESTS = [
+export const REQUESTS = [
   ["confirm", /(?:^|¿|[,:] |\by |\band |\bplease |\bcan you |\bcould you )confirm\b|\bconfirma(?:me|melo|mela|lo|la|los|las)\b|(?:^|[,:] |\by )confirma\b|¿(?:me )?confirmas\b|\bnecesito que (?:me )?confirmes\b|\bneed(?: you to|s you to)? confirm(?:ation)?\b|\bneed your confirmation\b/],
   ["approval", /\bno (?:puedo|sigo|continuo|avanzo)\b.{0,120}\b(?:sin tu|hasta que)\b|\bsin tu\b.{0,120}\bno (?:puedo|sigo|continuo|avanzo)\b|\bdame (?:el|tu) (?:ok|visto bueno|permiso)\b|\bnecesito (?:tu|el) (?:ok|visto bueno|permiso|aprobacion)\b|\b(?:can't|cannot|won't|will not) (?:\w+ ){0,4}(?:without your|until you)\b|\b(?:need|needs|waiting for|waiting on|await(?:ing)?) your (?:approval|ok|okay|permission|sign-?off|go-?ahead)\b|\bgive me (?:the|your) (?:ok|okay|go-?ahead|approval)\b|(?:^|\bplease |\bcan you |\bcould you )(?:approve|sign off on)\b/],
   ["decide", /\bnecesito que (?:me digas|decidas|elijas)\b|\bnecesito saber\b|\btu decides\b|\bdecides tu\b|\bdepende de ti\b|(?:^|[,:] |\by )(?:please )?(?:elige|decide|choose|pick)\b|¿[^?]{0,80}\bprefieres\b|\bwhich (?:\w+ ){0,3}(?:do|would) you\b|\byou (?:decide|choose|pick)\b|\byour call\b|\bup to you\b|\blet me know which\b/],
@@ -18,12 +18,12 @@ const REQUESTS = [
   ["question", /¿|\?["')\]]{0,3}$/],
 ];
 
-const CONDITIONAL = /^(?:[-–—] ?)?(?:(?:y|o|pero|and|or|but|also|so) )?(?:si(?![\p{L}])|if\b|in case\b|should you\b)/u;
-const AGREEMENT = /\bsi (?:estas de acuerdo|te parece|lo ves bien|te encaja|te vale|te va bien)\b|\bif (?:you agree|you're (?:happy|ok|okay|fine)|that works|that sounds|it looks good)\b/;
-const POLITE = /\b(?:if|in case) you(?:'ve| have)?(?: got)? (?:any )?(?:other |more )?(?:questions?|doubts|concerns)\b|\bsi (?:te )?(?:tienes|surge) (?:alguna|cualquier) (?:duda|pregunta)\b|\b(?:let me know|tell me|avisame|dime|dimelo) (?:if|si) (?:anything|something|it breaks|it fails|algo)\b/;
-const NEGATED = /\b(?:no longer|not|never|don't|doesn't|won't|didn't) (?:\w+ )?(?:need|needs|require|requires)\b|\bno need\b|\bnothing (?:else )?(?:is )?(?:needed|required|for you)\b|\b(?:ya )?no (?:te )?(?:necesito|necesitamos|hace falta|tienes que|tienes nada)\b/;
+export const CONDITIONAL = /^(?:[-–—] ?)?(?:(?:y|o|pero|and|or|but|also|so) )?(?:si(?![\p{L}])|if\b|in case\b|should you\b)/u;
+export const AGREEMENT = /\bsi (?:estas de acuerdo|te parece|lo ves bien|te encaja|te vale|te va bien)\b|\bif (?:you agree|you're (?:happy|ok|okay|fine)|that works|that sounds|it looks good)\b/;
+export const POLITE = /\b(?:if|in case) you(?:'ve| have)?(?: got)? (?:any )?(?:other |more )?(?:questions?|doubts|concerns)\b|\bsi (?:te )?(?:tienes|surge) (?:alguna|cualquier) (?:duda|pregunta)\b|\b(?:let me know|tell me|avisame|dime|dimelo) (?:if|si) (?:anything|something|it breaks|it fails|algo)\b/;
+export const NEGATED = /\b(?:no longer|not|never|don't|doesn't|won't|didn't) (?:\w+ )?(?:need|needs|require|requires)\b|\bno need\b|\bnothing (?:else )?(?:is )?(?:needed|required|for you)\b|\b(?:ya )?no (?:te )?(?:necesito|necesitamos|hace falta|tienes que|tienes nada)\b/;
 const NO_RUSH = /\b(?:cuando|en cuanto) (?:(?:lo|la|los|las|me|te) )?\w+(?:es|as)\b|\bcuando (?:quieras|puedas)\b|\bsin prisa\b|\bno es urgente\b|\bno (?:rush|hurry)\b|\bnot urgent\b|\bwhen(?:ever)? you (?:can|have|get|want)\b|\bat your leisure\b/;
-const RHETORICAL = /^(?:why|how did|por que)\b|^¿por que\b/;
+export const RHETORICAL = /^(?:why|how did|por que)\b|^¿por que\b/;
 
 const WEEKDAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
 const MONTHS = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
@@ -37,12 +37,12 @@ const DAY_MONTH = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)? (?:of )?${EN_MONTH}(?:
 const DIA_MES = new RegExp(`^(\\d{1,2}) de ${ES_MONTH}(?: del? (\\d{4}))?`);
 const BARE_DAY = /^(\d{1,2})(?:(?:st|nd|rd|th)\b|(?![\d/.:-]| ?(?:%|€|\w)))/;
 
-const fold = (t) => t.toLowerCase().replaceAll("’", "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-const clean = (t) => t.replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1").replace(/[*`#>]+/g, "").replace(/\s+/g, " ").trim();
-const cut = (t, n = 280) => (t.length <= n ? t : `${t.slice(0, n - 1).trimEnd()}…`);
+export const fold = (t) => t.toLowerCase().replaceAll("’", "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export const clean = (t) => t.replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1").replace(/[*`#>]+/g, "").replace(/\s+/g, " ").trim();
+export const cut = (t, n = 280) => (t.length <= n ? t : `${t.slice(0, n - 1).trimEnd()}…`);
 // Calendar days as integers, so that daylight saving never shifts a date.
-const dayNumber = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
-const isoDay = (n) => new Date(n * DAY).toISOString().slice(0, 10);
+export const dayNumber = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
+export const isoDay = (n) => new Date(n * DAY).toISOString().slice(0, 10);
 
 /** Paragraphs the agent wrote itself: no fenced code, no quoted lines. */
 function paragraphs(text) {
@@ -103,7 +103,7 @@ function dateAt(rest, written, spanish) {
   return null;
 }
 
-function deadline(sentence, written, spanish) {
+export function deadline(sentence, written, spanish) {
   if (/(?<!\bde )(?<!\bpor )\bhoy\b|\besta (?:tarde|noche)\b|\b(?:today(?!'s)|tonight|eod|end of (?:the )?day)\b/.test(sentence)) return written;
   if (/\bpasado manana\b|\bday after tomorrow\b/.test(sentence)) return written + 2;
   if (/\btomorrow(?!'s)\b|(?<!\bla )(?<!\besta )(?<!\bcada )\bmanana\b/.test(sentence)) return written + 1;
@@ -117,14 +117,18 @@ function deadline(sentence, written, spanish) {
   return null;
 }
 
+/** Decides how to read "03/04": day first in Spanish. */
+export const isSpanish = (folded) => (folded.match(/\b(?:el|la|de|que|los|para|antes|por)\b/g)?.length ?? 0) > (folded.match(/\b(?:the|you|and|to|is|of|before)\b/g)?.length ?? 0);
+
 /** The strongest request in the text, or null. Ties go to the later one. */
 function ask(text, written, today) {
   const all = paragraphs(text);
   const folded = fold(text.slice(-MAX_TEXT));
-  const spanish = (folded.match(/\b(?:el|la|de|que|los|para|antes|por)\b/g)?.length ?? 0) > (folded.match(/\b(?:the|you|and|to|is|of|before)\b/g)?.length ?? 0);
+  const spanish = isSpanish(folded);
   let best = null;
   all.forEach((paragraph, index) => {
     const list = sentences(paragraph);
+    let quote; // cleaned once per paragraph: it can be long and hold thousands of questions
     list.forEach((raw, position) => {
       const sentence = fold(raw);
       // "if it fails, tell me" asks for nothing; "if you agree, confirm" does.
@@ -142,7 +146,7 @@ function ask(text, written, today) {
       else if (code === "offer" || NO_RUSH.test(sentence)) level = 1;
       if (code === "offer") code = "question";
       if (due !== null) code = due < today ? "overdue" : due === today ? "due_today" : due === today + 1 ? "due_tomorrow" : "due_on";
-      if (!best || level >= best.level) best = { level, code, due: due === null ? null : isoDay(due), quote: cut(clean(paragraph)) };
+      if (!best || level >= best.level) best = { level, code, due: due === null ? null : isoDay(due), quote: (quote ??= cut(clean(paragraph))) };
     });
   });
   return best;

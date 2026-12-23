@@ -1,5 +1,6 @@
 // Joins what the adapters found into the one object the page draws.
 import { readUrgency } from "./core/urgency.js";
+import { readAsks } from "./core/asks.js";
 import { readAdvice } from "./core/advice.js";
 
 const LAST_TEXT = 4000;
@@ -34,10 +35,12 @@ export function buildState({ sessions, adapters, version, demo, repliesEnabled, 
       // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
       const stuck = mine.find((c) => BLOCKED.has(c.state));
       const own = readUrgency({ ...s, edits }, now);
+      const helped = Boolean(stuck) && own.level !== 3; // what waits is the helper, not this answer
       return {
         ...s,
         lastText: s.lastText.slice(0, LAST_TEXT),
-        urgency: stuck && own.level !== 3 ? { ...readUrgency(stuck, now), childId: stuck.id } : own,
+        urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id } : own,
+        asks: helped ? [] : readAsks({ ...s, edits }, now), // read before lastText is cut
         children: mine.map(({ id, title, state, model, since }) => ({ id, title, state, model, since })),
       };
     }),
