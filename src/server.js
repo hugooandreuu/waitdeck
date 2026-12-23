@@ -43,14 +43,29 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   }
 
   /** The same try asked twice (a page reloaded while it was sending) gets the first answer, not a second message. */
-  function sendOnce(body) {
-    const key = typeof body?.attempt === "string" && body.attempt.length <= 64 ? JSON.stringify([body.id, body.attempt, body.text]) : null;
-    if (key === null) return send(body);
-    if (!tries.has(key)) {
-      tries.set(key, send(body));
-      if (tries.size > 100) tries.delete(tries.keys().next().value);
+  async function sendOnce(body) {
+    const { id, text, attempt } = body ?? {};
+    if (attempt === undefined) return send(body);
+    if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
+    const known = tries.get(attempt);
+    if (known) return known.id === id && known.text === text ? known.answer : [409, { error: "attempt_reused" }];
+    const mine = { id, text, settled: false, answer: send(body) };
+    tries.set(attempt, mine);
+    try {
+      const [, { result, detail }] = await mine.answer;
+      mine.settled = true;
+      // What surely did not go out can be tried again; what may have gone out keeps its answer.
+      if (result !== "delivered" && result !== "queued" && detail !== "check_thread_before_retry") tries.delete(attempt);
+    } catch (e) {
+      tries.delete(attempt);
+      throw e;
     }
-    return tries.get(key);
+    // Only finished tries are forgotten: one still on its way could be sent twice.
+    for (const [key, t] of tries) {
+      if (tries.size <= 100) break;
+      if (t.settled) tries.delete(key);
+    }
+    return mine.answer;
   }
 
   async function send(body) {
@@ -119,7 +134,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
           });
           return `http://127.0.0.1:${server.address().port}/`;
         } catch (e) {
-          if (e.code !== "EADDRINUSE" || p >= port + tries - 1) throw e;
+          if (e.code !== "EADDRINUSE" || p >= port + tries - 1 || p >= 65535) throw e;
         }
       }
     },

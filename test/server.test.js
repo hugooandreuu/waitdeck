@@ -134,3 +134,33 @@ test("the same try asked twice is sent once; a new try is sent again", async () 
   await post(open, { id, text: "go", attempt: "a2" });
   assert.equal(sent.length, before + 2);
 });
+
+test("a try cannot be reused, forgotten while it is on its way, nor stuck after a sure failure", async () => {
+  const got = [];
+  let answer = async () => ({ result: "delivered", detail: null }), free;
+  const deck = createWaitdeck({ adapters: [{ ...adapter, send: (e, id, text) => { got.push(text); return answer(); } }], env, allowReplies: true });
+  await deck.listen(0);
+  try {
+    const go = (text, attempt, id = "t3:checkout") => post(deck, { id, text, attempt });
+    await go("first", "r");
+    assert.deepEqual([(await go("second", "r")).status, (await go("first", "r", "t3:zoom")).status, (await go("x", "a".repeat(65))).status], [409, 409, 400]);
+    assert.deepEqual(got, ["first"]);
+
+    answer = () => new Promise((ok) => { free = () => ok({ result: "delivered", detail: null }); });
+    const slow = go("slow", "p");
+    while (!free) await new Promise((ok) => setTimeout(ok, 5));
+    answer = async () => ({ result: "delivered", detail: null });
+    for (let i = 0; i < 101; i++) await go("n", `n${i}`);
+    const again = go("slow", "p");
+    free();
+    await Promise.all([slow, again]);
+    assert.equal(got.filter((t) => t === "slow").length, 1);
+
+    for (const [detail, times] of [["send_failed", 2], ["check_thread_before_retry", 1]]) {
+      answer = async () => ({ result: "failed", detail });
+      await go(detail, detail);
+      await go(detail, detail);
+      assert.equal(got.filter((t) => t === detail).length, times, detail);
+    }
+  } finally { deck.server.close(); }
+});

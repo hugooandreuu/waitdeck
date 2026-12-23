@@ -109,6 +109,24 @@ test("a bold question to the reader is not a title", () => {
   assert.deepEqual(read("**Why is it slow?** The query had no index.\n\nPlease confirm the fix.").map((a) => a.text), ["Please confirm the fix."]);
 });
 
+test("findings of the second review", () => {
+  assert.deepEqual(read("Changed files:\n\n- src/cache.js\n- src/store.js\n\nWhich Node version do you prefer, 18 or 22?").map(shape), ["open"]);
+  assert.deepEqual(read("Which backend should I use?\n\n- SQLite\n- Postgres\n\nI recommend not using SQLite.").map(shape), ["choice[SQLite|Postgres]"]);
+  assert.deepEqual(read("What should the cache size be?\n\nThe tests are green.\n\nThe docs are current.\n\nThe diff is ready.").map(shape), ["open"]);
+  const twice = read("Which version should I use?\n\n- v2\n- v3\n\nWhich version should I use?\n\n- v4\n- v5");
+  assert.deepEqual(twice.map(shape), ["choice[v2|v3]", "choice[v4|v5]"]);
+  assert.notEqual(twice[0].id, twice[1].id);
+  assert.deepEqual(read("Package | Check\n--- | ---\nCLI | Is it installed?"), []);
+  assert.deepEqual(read("Any questions?"), []);
+  assert.deepEqual(read("Please approve the release by the 2nd.").map(shape), ["todo@2027-01-02"]);
+});
+
+test("a stuck helper does not hide what its finished parent asks", () => {
+  const all = demoSessions().map((s) => (s.id === "t3:load" ? { ...s, state: "waiting_input" } : s.id === "t3:sessions" ? { ...s, state: "done", lastText: "Can you approve this release?" } : s));
+  const parent = buildState({ sessions: all, adapters: [], version: "0", demo: false, repliesEnabled: false, now: Date.now() }).sessions.find((s) => s.id === "t3:sessions");
+  assert.deepEqual([parent.urgency.childId, parent.asks.length], ["t3:load", 1]);
+});
+
 test("nothing while working, closed, blocked or finished", () => {
   const ask = "Should I merge it?";
   for (const extra of [{ state: "working" }, { state: "unknown" }, { state: "waiting_permission" }, { state: "waiting_input" }, { closed: true }]) {

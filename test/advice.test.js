@@ -24,6 +24,10 @@ test("same file: Windows paths ignore case and slashes, id is stable", () => {
   assert.equal(readAdvice([...pair].reverse(), NOW + 5 * 60_000)[0].id, found.id);
 });
 
+test("same file: outside Windows a backslash is part of the name", () => {
+  assert.deepEqual(codes([session("a", { edits: [edit("/repo/Foo\\Bar.js", 10)] }), session("b", { edits: [edit("/repo/foo/bar.js", 10)] })]), []);
+});
+
 test("same file: not for other worktrees, old edits, closed sessions or one session", () => {
   const a = session("a", { edits: [edit("/work/app/x.js", 10), edit("/work/app/x.js", 5)] });
   assert.deepEqual(codes([a, session("b", { edits: [edit("/work/app-wt/x.js", 10)] })]), []);

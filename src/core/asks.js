@@ -3,7 +3,7 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, CLOSER, TO_READER, proseLines,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 
@@ -20,21 +20,18 @@ const INLINE_NUMBER = /([.?!:;] )\d{1,2}[.)] (?=[¿*\p{Lu}])/gu;
 
 const ANSWER = /^(?:(?:yes|no|sí)[,.:;]|(?:because|porque|pues|turns out|it turns out|resulta que|the answer|la respuesta)(?![\p{L}]))/u;
 const SELF_TOLD = /^¿?(?:que (?:ha|he) (?:cambiado|pasado|hecho)|what (?:changed|happened|did i)|so what|the result|el resultado)\b/;
-const CLOSER = /^¿?(?:any (?:other )?questions|questions|anything else|make sense|does that make sense|sound good|alguna (?:duda|pregunta)|algo mas|se entiende)\b[^?]{0,20}\?/;
 
 const WH = /^¿?(?:(?:y|and|so|entonces|pero|but) )?(?:(?:a|de|en|con|para|por) )?(?:what|which|how|when|where|who|why|que|cual|cuales|como|cuando|donde|quien|cuanto|cuanta|cuantos|cuantas)\b/;
 const YESNO = new RegExp("^¿?(?:(?:y|and|so|entonces|pero|but|also) )?(?:" +
   "(?:do|does|did|is|are|was|were|have|has|can|could|will|would|should|shall|may|want|ok|okay|ready|happy)\\b|" +
   "(?:(?:lo|la|los|las|le|te|me) )?(?:quieres|puedo|podemos|hago|pongo|subo|borro|abro|sigo|cambio|dejo|creo|anado|quito|mando|envio|publico|aplico|despliego|lanzo|preparo|escribo|activo|actualizo|arreglo|meto|paso|uso|pruebo|reviso|guardo|muevo|elimino|instalo|miro|continuo|seguimos|hacemos|parece|va|vale|viene|encaja|gustaria|interesa|ves|tienes|confirmas|necesitas)\\b)");
 
-// A question put to the reader, or about what the agent would do next: never a title for what follows.
-const TO_READER = /\b(?:you|your|tu|tus|te|has|tienes|puedes|quieres|sabes|prefieres|\w{2,20}(?:aste|iste))\b|^¿(?:(?:lo|la|los|las|le|te) )?(?:puedo|podemos|hago|pongo|subo|borro|abro|sigo|cambio|dejo|creo|anado|quito|mando|envio|publico|aplico|despliego|lanzo|activo|actualizo|arreglo|elimino|instalo)\b/;
 // "4 que decides tú" describes a list; it asks for nothing.
 const DESCRIBES = /\b(?:que decides tu|that you (?:decide|choose|pick))\b/g;
 
 // A question that invites picking from a list, and the stronger form that can also point back to one.
 const PICKS = /\b(?:which|cual|cuales|choose|pick|elige|options?|opcion|opciones|alternativ\w{0,3}|prefer\w{0,5}|prefier\w{0,3})\b|\b(?:how (?:should|do|would)|what should|como (?:lo )?(?:hacemos|hago|quieres)|que (?:hago|hacemos))\b/;
-const POINTS_BACK = /\b(?:which (?:one|of|do you|would you)|cual|cuales|prefer\w{0,5}|prefier\w{0,3}|choose|pick|elige)\b/;
+const POINTS_BACK = /\b(?:which (?:one|of|do you|would you)|cual|cuales|choose|pick|elige)\b/;
 
 const LEAD = /^¿?(?:(?:y|and|so|entonces) )?(?:(?:te referias|te refieres) a |(?:prefieres|quieres) (?:que )?|(?:pongo|uso|usamos|dejo|hago|abro) |(?:did you mean|do you mean|do you want|would you like|would you prefer|do you prefer|should i use|should we use|should i|should we|shall i) (?:to )?)/;
 
@@ -47,7 +44,7 @@ const SMALL_WORDS = new Set(["the", "and", "with", "for", "this", "that", "one",
 function blocks(text) {
   const out = [];
   let fenced = false, open = null, list = null;
-  for (const line of text.slice(-MAX_TEXT).split("\n")) {
+  for (const line of proseLines(text.slice(-MAX_TEXT))) {
     const trimmed = line.trim();
     if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
       if (trimmed.indexOf(trimmed.slice(0, 3), 3) === -1) fenced = !fenced;
@@ -123,7 +120,7 @@ function recommend(options, around) {
   if (tagged.length > 1) for (const o of tagged) o.recommended = false;
   if (tagged.length === 1) return;
   const said = around.find((s) => !isQuestion(s) && RECOMMENDS.test(s.low));
-  if (!said || /\b(?:not|no) (?:\w+ )?(?:recomiendo|recommend)|\b(?:wouldn't|would not)\b/.test(said.low)) return;
+  if (!said || /\b(?:not|no) (?:\w+ )?(?:recomiendo|recommend)|\b(?:recommend|suggest|recomiendo|recomendaria) (?:not|no|against|avoiding|evitar)\b|\b(?:wouldn't|would not)\b/.test(said.low)) return;
   const rest = said.low.slice(RECOMMENDS.exec(said.low).index).replace(RECOMMENDS, "");
   const pointed = /^ (?:(?:the|la|el|con) )?(?:(?:option|opcion) )?([1-6a-f])(?![\w'])(?! (?:que|de|to|of)\b)/.exec(rest);
   let index = pointed ? "123456".indexOf(pointed[1]) + 1 || "abcdef".indexOf(pointed[1]) + 1 : 0;
@@ -166,12 +163,13 @@ function extract(text, written) {
   let dismissed = false;
 
   const add = (kind, s, options = []) => {
-    const own = cut(clean(s.raw));
-    if (found.length >= MAX_ASKS || seenText.has(own)) return;
-    seenText.add(own);
+    // Told apart by the whole text and its options, not by the part that is shown.
+    const whole = [clean(s.raw), ...options.map((o) => o.full)].join("\n");
+    if (found.length >= MAX_ASKS || seenText.has(whole)) return;
+    seenText.add(whole);
     const due = deadline(s.low, written, spanish);
-    const id = createHash("sha1").update(own).digest("hex").slice(0, 8);
-    found.push({ id, kind, text: own, options: options.map(({ full, ...o }) => o), due: due === null ? null : isoDay(due) });
+    const id = createHash("sha1").update(whole).digest("hex").slice(0, 8);
+    found.push({ id, kind, text: cut(clean(s.raw)), options: options.map(({ full, ...o }) => o), due: due === null ? null : isoDay(due) });
   };
 
   /** One paragraph or list item. Returns true if it used the list that follows it. */
@@ -183,7 +181,7 @@ function extract(text, written) {
       return true;
     };
     list.forEach((s, position) => {
-      if (found.length >= MAX_ASKS || seenText.has(cut(clean(s.raw)))) return;
+      if (found.length >= MAX_ASKS) return;
       const kind = kindOfSentence(s);
       if (!kind) return;
       // "Let me know which." right after a choice is the same question again.
@@ -197,7 +195,7 @@ function extract(text, written) {
         const title = !offer && !TO_READER.test(s.low) && s.raw.startsWith("**") && /\?\*\*$/.test(s.raw) && following && !PICKS.test(s.low)
           && !around.kids && !RECOMMENDS.test(following.low) && !/^(?:si me|if you)\b/.test(following.low) && kindOfSentence(following) === null;
         // Early questions in running text are usually resolved by the rest of the answer.
-        const early = around.fromEnd > 3 && !offer && !PICKS.test(s.low) && !around.listed;
+        const early = around.fromEnd > 3 && !offer && !TO_READER.test(s.low) && !PICKS.test(s.low) && !around.listed;
         if (answered || title || early) { dismissed = true; return; }
       }
       // Options: the list right below (or above) the question.
@@ -206,7 +204,7 @@ function extract(text, written) {
         options = asOptions(around.kids);
         if (options) used = true;
       }
-      if (!options && position === 0 && POINTS_BACK.test(s.low)) options = asOptions(around.before);
+      if (!options && position === 0 && POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) options = asOptions(around.before);
       const inline = !options && kind === "question" ? eitherOr(s) : null;
       options ??= inline;
       if (options) {

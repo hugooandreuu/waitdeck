@@ -40,7 +40,7 @@ export function buildState({ sessions, adapters, version, demo, repliesEnabled, 
         ...s,
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id } : own,
-        asks: helped ? [] : readAsks({ ...s, edits }, now), // read before lastText is cut
+        asks: readAsks({ ...s, edits }, now), // read before lastText is cut
         children: mine.map(({ id, title, state, model, since }) => ({ id, title, state, model, since })),
       };
     }),

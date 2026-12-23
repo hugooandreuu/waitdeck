@@ -23,6 +23,10 @@ export const AGREEMENT = /\bsi (?:estas de acuerdo|te parece|lo ves bien|te enca
 export const POLITE = /\b(?:if|in case) you(?:'ve| have)?(?: got)? (?:any )?(?:other |more )?(?:questions?|doubts|concerns)\b|\bsi (?:te )?(?:tienes|surge) (?:alguna|cualquier) (?:duda|pregunta)\b|\b(?:let me know|tell me|avisame|dime|dimelo) (?:if|si) (?:anything|something|it breaks|it fails|algo)\b/;
 export const NEGATED = /\b(?:no longer|not|never|don't|doesn't|won't|didn't) (?:\w+ )?(?:need|needs|require|requires)\b|\bno need\b|\bnothing (?:else )?(?:is )?(?:needed|required|for you)\b|\b(?:ya )?no (?:te )?(?:necesito|necesitamos|hace falta|tienes que|tienes nada)\b/;
 const NO_RUSH = /\b(?:cuando|en cuanto) (?:(?:lo|la|los|las|me|te) )?\w+(?:es|as)\b|\bcuando (?:quieras|puedas)\b|\bsin prisa\b|\bno es urgente\b|\bno (?:rush|hurry)\b|\bnot urgent\b|\bwhen(?:ever)? you (?:can|have|get|want)\b|\bat your leisure\b/;
+// "Any questions?" closes the answer; it asks for nothing.
+export const CLOSER = /^¿?(?:any (?:other )?questions|questions|anything else|make sense|does that make sense|sound good|alguna (?:duda|pregunta)|algo mas|se entiende)\b[^?]{0,20}\?/;
+// A question put to the reader, or about what the agent should do next: never a title, wherever it is.
+export const TO_READER = /\b(?:you|your|tu|tus|te|has|tienes|puedes|quieres|sabes|prefieres|should|shall|deberia\w{0,3}|\w{2,20}(?:aste|iste))\b|^¿(?:(?:lo|la|los|las|le|te) )?(?:puedo|podemos|hago|pongo|subo|borro|abro|sigo|cambio|dejo|creo|anado|quito|mando|envio|publico|aplico|despliego|lanzo|activo|actualizo|arreglo|elimino|instalo)\b/;
 export const RHETORICAL = /^(?:why|how did|por que)\b|^¿por que\b/;
 
 const WEEKDAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
@@ -44,11 +48,24 @@ export const cut = (t, n = 280) => (t.length <= n ? t : `${t.slice(0, n - 1).tri
 export const dayNumber = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
 export const isoDay = (n) => new Date(n * DAY).toISOString().slice(0, 10);
 
-/** Paragraphs the agent wrote itself: no fenced code, no quoted lines. */
+/** The lines of a text without its Markdown tables, with or without pipes at the edges. */
+export function proseLines(text) {
+  const out = [];
+  let table = false;
+  for (const line of text.split("\n")) {
+    if (table && line.includes("|")) continue;
+    table = line.includes("|") && line.includes("--") && /^[ \t|:-]+$/.test(line);
+    if (table) out.pop(); // the header
+    else out.push(line);
+  }
+  return out;
+}
+
+/** Paragraphs the agent wrote itself: no fenced code, no quoted lines, no tables. */
 function paragraphs(text) {
   const kept = [];
   let fenced = false;
-  for (const line of text.slice(-MAX_TEXT).split("\n")) {
+  for (const line of proseLines(text.slice(-MAX_TEXT))) {
     const trimmed = line.trimStart();
     if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
       if (trimmed.indexOf(trimmed.slice(0, 3), 3) === -1) fenced = !fenced;
@@ -98,7 +115,8 @@ function dateAt(rest, written, spanish) {
   // "by the 28th", "antes del 18": only with an article in front.
   if (/^ ?(?:the|el) /.test(rest) && (m = BARE_DAY.exec(text))) {
     const base = new Date(written * DAY);
-    return calendar(+m[1], base.getUTCMonth() + 1 + (+m[1] < base.getUTCDate() ? 1 : 0), base.getUTCFullYear(), written);
+    const month = base.getUTCMonth() + (+m[1] < base.getUTCDate() ? 1 : 0);
+    return calendar(+m[1], month % 12 + 1, base.getUTCFullYear() + (month > 11 ? 1 : 0), written);
   }
   return null;
 }
@@ -133,13 +151,13 @@ function ask(text, written, today) {
       const sentence = fold(raw);
       // "if it fails, tell me" asks for nothing; "if you agree, confirm" does.
       if (CONDITIONAL.test(raw.toLowerCase()) && !raw.includes("?") && !AGREEMENT.test(sentence)) return;
-      if (POLITE.test(sentence)) return;
+      if (POLITE.test(sentence) || CLOSER.test(sentence)) return;
       // "I don't need the logo, but I need the fonts": only what follows the "but" still counts.
       const wanted = NEGATED.test(sentence) ? (sentence.split(/, (?:but|pero) /)[1] ?? "") : sentence;
       let code = REQUESTS.find(([, pattern]) => pattern.test(wanted))?.[0];
       if (!code) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.
-      if (code === "question" && (index < all.length - 3 || (RHETORICAL.test(sentence) && position < list.length - 1))) return;
+      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence)) || (RHETORICAL.test(sentence) && position < list.length - 1))) return;
       const due = deadline(sentence, written, spanish);
       let level = 2;
       if (due !== null) level = due - today <= 2 ? 3 : 2;

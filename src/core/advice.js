@@ -4,8 +4,9 @@ import { readUrgency } from "./urgency.js";
 const MIN = 60_000;
 const REVIEW = /\b(?:review(?:er|ing)?|audit(?:or|ing)?|revisa(?:r)?|revisi[oó]n|revisor|auditor[ií]a|audita(?:r)?)(?![\p{L}])/iu;
 
-/** Comparable path. Windows paths ignore case and slash direction. */
+/** Comparable path. Windows paths ignore case and slash direction; elsewhere a backslash is part of the name. */
 function pathKey(path) {
+  if (/^\/(?!\/)/.test(path)) return path;
   const slashed = path.replaceAll("\\", "/");
   return /^[a-z]:\/|^\/\//i.test(slashed) || path.includes("\\") ? slashed.toLowerCase() : slashed;
 }
