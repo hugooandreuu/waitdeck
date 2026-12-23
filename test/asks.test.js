@@ -121,6 +121,18 @@ test("findings of the second review", () => {
   assert.deepEqual(read("Please approve the release by the 2nd.").map(shape), ["todo@2027-01-02"]);
 });
 
+test("the same question about two things is two questions; about one, one", () => {
+  const two = read("## Staging\n\nShould I deploy?\n\n## Production\n\nShould I deploy?");
+  assert.deepEqual(two.map((a) => a.text), ["Staging: Should I deploy?", "Production: Should I deploy?"]);
+  assert.notEqual(two[0].id, two[1].id);
+  assert.equal(read("Should I deploy?\n\nAll green.\n\nShould I deploy?").length, 1);
+});
+
+test("each question knows the number the agent gave it", () => {
+  assert.deepEqual(read("4. Should I merge it?\n5. The docs are current.\n6. Should I tag it?").map((a) => a.number), [4, 6]);
+  assert.deepEqual(read("Should I merge it?").map((a) => a.number), [null]);
+});
+
 test("a stuck helper does not hide what its finished parent asks", () => {
   const all = demoSessions().map((s) => (s.id === "t3:load" ? { ...s, state: "waiting_input" } : s.id === "t3:sessions" ? { ...s, state: "done", lastText: "Can you approve this release?" } : s));
   const parent = buildState({ sessions: all, adapters: [], version: "0", demo: false, repliesEnabled: false, now: Date.now() }).sessions.find((s) => s.id === "t3:sessions");

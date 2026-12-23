@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { buildState, collect } from "./state.js";
+import { buildState, collect, revisionOf } from "./state.js";
 
 const UI = new URL("../ui/", import.meta.url);
 const FILES = {
@@ -70,15 +70,19 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   }
 
   async function send(body) {
-    const { id, text } = body ?? {};
-    if (typeof id !== "string" || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) return [400, { error: "bad_request" }];
+    const { id, text, rev } = body ?? {};
+    if (typeof id !== "string" || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT || (rev !== undefined && typeof rev !== "string")) return [400, { error: "bad_request" }];
+    // A reply to a given moment is checked against the disk as it is now, not against a reading of a second ago.
+    if (rev !== undefined) { await pending?.catch(() => {}); cache = null; }
     // Only sessions the page is showing: an id made up by the caller never reaches an adapter.
     const session = (await read()).sessions.find((s) => s.id === id);
     if (!session) return [404, { error: "unknown_session" }];
+    if (rev !== undefined && rev !== revisionOf(session, Boolean(demo))) return [409, { error: "changed" }];
     if (session.reply === "none") return [200, { result: "unsupported", detail: null }];
     if (demo) return [200, { result: "delivered", detail: null }];
     const adapter = adapters.find((a) => a.id === session.harness);
-    const answer = await adapter.send(env, session.nativeId, text);
+    // An adapter that breaks halfway may have delivered it: that is not a sure failure.
+    const answer = await adapter.send(env, session.nativeId, text).catch(() => ({ result: "failed", detail: "check_thread_before_retry" }));
     cache = null;
     return [200, { result: answer.result, detail: answer.detail ?? null }];
   }

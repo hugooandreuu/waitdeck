@@ -12,7 +12,7 @@ const limit = ask("open", "What limit should the free plan get?");
 const logo = ask("todo", "Send me the logo.");
 
 test("a lone question gets only its answer", () => {
-  assert.equal(composeReply([{ ask: which, answer: { option: 1 } }]), "Token bucket");
+  assert.equal(composeReply([{ ask: which, answer: { option: 1 } }]), "Token bucket: fairer, costs one more query");
   assert.equal(composeReply([{ ask: header, answer: { yes: true } }]), "Yes");
   assert.equal(composeReply([{ ask: header, answer: { yes: false, text: "too noisy" } }], "es"), "No. too noisy");
   assert.equal(composeReply([{ ask: logo, answer: { done: true } }], "es"), "Hecho");
@@ -21,12 +21,12 @@ test("a lone question gets only its answer", () => {
 
 test("several answers: one line each, next to its question", () => {
   assert.equal(composeReply([{ ask: which, answer: { option: 1 } }, { ask: header, answer: { yes: true, text: "but only with a key" } }, { ask: limit, answer: { text: "100 an hour" } }]),
-    "1. Which algorithm do you prefer: Token bucket\n2. Should I send the remaining quota in a header: Yes. but only with a key\n3. What limit should the free plan get: 100 an hour");
+    "1. Which algorithm do you prefer: Token bucket: fairer, costs one more query\n2. Should I send the remaining quota in a header: Yes. but only with a key\n3. What limit should the free plan get: 100 an hour");
 });
 
 test("a skipped question is left out and the others keep their number", () => {
   assert.equal(composeReply([{ ask: which, answer: { option: 0 } }, { ask: header, answer: null }, { ask: limit, answer: { text: "50" } }]),
-    "1. Which algorithm do you prefer: Fixed window\n3. What limit should the free plan get: 50");
+    "1. Which algorithm do you prefer: Fixed window: simpler, but allows bursts\n3. What limit should the free plan get: 50");
   // One answered out of three: a bare "Yes" would not say to what.
   assert.equal(composeReply([{ ask: which, answer: null }, { ask: header, answer: { yes: true } }, { ask: limit, answer: { text: "  " } }]),
     "2. Should I send the remaining quota in a header: Yes");
@@ -62,7 +62,20 @@ test("a long question is cut at a word; its marks go away", () => {
   assert.ok(shortQuestion("x".repeat(280)).length <= 80);
 });
 
-test("an option goes by its name, unless two share it", () => {
+test("an option keeps its conditions", () => {
+  const go = ask("choice", "Do I go ahead?", ["Yes: in staging only", "No: wait for Monday"]);
+  assert.equal(composeReply([{ ask: go, answer: { option: 0 } }]), "Yes: in staging only");
+});
+
+test("the numbers are the agent's own", () => {
+  const n = (number, text) => ({ ...ask("yesno", text), number });
+  const reply = (...asks) => composeReply(asks.map((a) => ({ ask: a, answer: { yes: true } })));
+  assert.equal(reply(n(4, "Merge?"), n(7, "Tag it?")), "4. Merge: Yes\n7. Tag it: Yes");
+  assert.equal(reply(n(2, "Merge?"), n(null, "Tag it?")), "2. Merge: Yes\n- Tag it: Yes");
+  assert.doesNotMatch(reply(n(1, "Merge?"), n(1, "Tag it?")), /1\. .*\n1\. /);
+});
+
+test("on screen an option goes by its name, unless two share it", () => {
   assert.deepEqual(splitOptions(which.options)[0], { name: "Fixed window", rest: "simpler, but allows bursts" });
   assert.deepEqual(splitOptions([{ text: "Delete: all" }, { text: "Delete: only the empty ones" }]).map((p) => p.name), ["Delete: all", "Delete: only the empty ones"]);
 });
@@ -77,5 +90,5 @@ test("requests that share their opening are told apart by their point", () => {
 test("works with what readAsks really returns", () => {
   const s = demoSessions().find((x) => x.nativeId === "limits"), asks = readAsks(s);
   assert.equal(composeReply(asks.map((a) => ({ ask: a, answer: a.kind === "choice" ? { option: 1 } : a.kind === "yesno" ? { yes: true } : { text: "100" } })), langOf(s.lastText)),
-    "1. Which algorithm do you prefer: Token bucket\n2. Should I send the remaining quota in a response header: Yes\n3. What limit should the free plan get: 100");
+    "1. Which algorithm do you prefer: Token bucket: fairer, costs one more query\n2. Should I send the remaining quota in a response header: Yes\n3. What limit should the free plan get: 100");
 });

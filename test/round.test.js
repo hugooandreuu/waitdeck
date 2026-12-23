@@ -1,0 +1,211 @@
+// The round and the reply box of a card, on the real page scripts. What matters here: nothing goes out twice, nor to
+// another agent, nor on top of something the agent has just said, and what the person wrote is not lost.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { openPage, settle, storage } from "./helpers/page.js";
+import { buildState } from "../src/state.js";
+import { demoSessions } from "../src/demo.js";
+
+const now = Date.now(), iso = (min) => new Date(now - min * 60_000).toISOString();
+const base = demoSessions(now).find((s) => s.harness === "t3");
+const make = (id, lastText, more = {}) => ({
+  ...base, id: `t3:${id}`, nativeId: id, title: id, state: "done", stateReason: null, closed: false, queued: false, parentId: null, reply: "now", since: iso(5), lastActivityAt: iso(5),
+  turns: [{ asked: "go", startedAt: iso(9), endedAt: iso(5), state: "done", answer: lastText }], tasks: [], edits: [], lastText, ...more,
+});
+const stateOf = (sessions, more = {}) => buildState({ sessions, adapters: [{ id: "t3", name: "T3 Code", found: true, detail: null, error: null }], version: "0", demo: false, repliesEnabled: true, now, ...more });
+
+/** A server whose sessions and way of answering a send can be changed halfway. */
+function world(...sessions) {
+  const w = { sessions, onSend: async () => ({ json: { result: "delivered", detail: null } }) };
+  w.server = (path, body) => (path === "api/state" ? { json: stateOf(w.sessions) } : w.onSend(body));
+  w.open = async (more) => { const p = openPage({ server: w.server, ...more }); await settle(); return p; };
+  return w;
+}
+/** Answers the yes/no question on screen and gets to the reply. */
+async function toReply(p, id, yes = "yes") {
+  assert.ok(p.press("round", id));
+  p.press("pick", yes); p.press("confirm");
+  assert.ok(p.find(".reply2"), "the reply is on screen");
+  p.wait(1000);
+}
+const gate = () => { let free; const wait = new Promise((ok) => { free = ok; }); return { wait, free }; };
+const A = () => make("alpha", "Ready. Should I deploy alpha?"), B = () => make("beta", "Ready. Should I deploy beta?");
+
+test("copying and sending never overlap", async () => {
+  const w = world(A(), B()), g = gate(), p = await w.open({ clipboard: () => g.wait });
+  await toReply(p, "t3:alpha");
+  p.press("copy");
+  assert.equal(p.press("deliver"), false);
+  p.key("Enter", { ctrlKey: true });
+  g.free(); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.equal(JSON.parse(p.session.getItem("waitdeck.round"))["t3:beta"]?.how, undefined);
+  assert.equal(JSON.parse(p.session.getItem("waitdeck.round"))["t3:alpha"].how, "copied");
+});
+
+test("the reply carries the moment it answers, and a refusal is not a send", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => { w.sessions = [{ ...A(), state: "working" }]; return { status: 409, json: { error: "changed" } }; };
+  p.press("deliver"); await settle();
+  assert.equal(p.sent()[0].rev, stateOf([A()]).sessions[0].rev);
+  assert.match(p.text(), /Not sent: the session has just changed/);
+  assert.match(p.text(), /working again/);
+  assert.equal(p.act("deliver"), undefined);
+});
+
+test("an answer lost on the way is asked again with the same number and the same text", async () => {
+  for (const lost of [() => ({ status: 200 }), () => { throw new Error("dropped"); }]) {
+    const w = world(A()), p = await w.open();
+    await toReply(p, "t3:alpha");
+    w.onSend = async () => lost();
+    p.press("deliver"); await settle();
+    assert.equal(p.type(".q textarea", "something else"), false, "the text is frozen while in doubt");
+    w.onSend = async () => ({ json: { result: "delivered", detail: null } });
+    w.sessions = [{ ...A(), state: "working" }]; await p.poll(); // it did arrive, and the agent is on it
+    p.press("deliver"); await settle();
+    const [one, two] = p.sent();
+    assert.deepEqual(two, one);
+    assert.match(p.text(), /Sent to “alpha”/);
+  }
+});
+
+test("a reload in the middle of a send leaves it in doubt, not forgotten", async () => {
+  const w = world(A()), session = storage(), p = await w.open({ session });
+  await toReply(p, "t3:alpha");
+  w.onSend = () => new Promise(() => {});
+  p.press("deliver"); await settle();
+  const again = await w.open({ session });
+  w.onSend = async () => ({ json: { result: "delivered", detail: null } });
+  again.press("round", "t3:alpha"); again.wait(1000);
+  again.press("deliver"); await settle();
+  assert.equal(again.sent()[0].attempt, p.sent()[0].attempt);
+});
+
+test("when only the person can tell, nothing goes out again until they say it did not arrive", async () => {
+  for (const answer of [{ json: { result: "failed", detail: "check_thread_before_retry" } }, { status: 409, json: { error: "attempt_reused" } }]) {
+    const w = world(A()), p = await w.open();
+    await toReply(p, "t3:alpha");
+    w.onSend = async () => answer;
+    p.press("deliver"); await settle();
+    assert.match(p.text(), /may or may not have arrived/);
+    assert.equal(p.press("deliver"), false);
+    p.key("Enter", { ctrlKey: true }); await settle();
+    assert.equal(p.sent().length, 1);
+    p.press("absent"); p.wait(1000);
+    p.press("deliver"); await settle();
+    assert.equal(p.sent().length, 2);
+    assert.notEqual(p.sent()[1].attempt, p.sent()[0].attempt);
+  }
+});
+
+test("the box of a card keeps the same promise", async () => {
+  const w = world(A()), p = await w.open();
+  p.press("toggle", "t3:alpha");
+  p.type(".reply textarea", "yes");
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.submit(".reply"); await settle();
+  assert.equal(p.type(".reply textarea", "yes!"), false);
+  p.submit(".reply"); await settle();
+  assert.deepEqual(p.sent()[1], p.sent()[0]);
+  assert.ok(p.sent()[0].rev);
+  p.press("cardAbsent");
+  assert.ok(p.type(".reply textarea", "yes!"));
+  p.submit(".reply"); await settle();
+  assert.notEqual(p.sent()[2].attempt, p.sent()[0].attempt);
+});
+
+test("a double click, or a double tap, sends one reply and not the next one too", async () => {
+  const w = world(A(), B()), p = await w.open();
+  await toReply(p, "t3:beta");
+  p.press("later"); p.press("pick", "yes"); p.press("confirm"); p.press("leave"); // both agents have a reply ready
+  p.press("round", "t3:alpha"); p.wait(1000);
+  assert.ok(p.press("deliver")); await settle();
+  assert.match(p.find(".reply2").textContent, /beta/);
+  p.press("deliver", undefined, 2); await settle();
+  p.press("deliver", undefined, 1); await settle(); // a touch screen may count each tap as the first
+  assert.deepEqual(p.sent().map((s) => s.id), ["t3:alpha"]);
+  p.wait(1000);
+  p.press("deliver"); await settle();
+  assert.deepEqual(p.sent().map((s) => s.id), ["t3:alpha", "t3:beta"]);
+});
+
+test("what is written survives a reload, in the demo too", async () => {
+  const s = make("alpha", "Ready. What name do you want?");
+  for (const demo of [undefined, stateOf([s], { demo: true, repliesEnabled: false })]) {
+    const w = world(s), session = storage(), p = await w.open({ session, demo });
+    p.press("round", "t3:alpha"); p.type(".q textarea", "call it Lumen");
+    const again = await w.open({ session, demo });
+    again.press("round", "t3:alpha");
+    assert.equal(again.find(".q textarea").value, "call it Lumen");
+  }
+});
+
+test("if the browser will not keep it, the page says so", async () => {
+  const w = world(make("alpha", "Ready. What name do you want?")), p = await w.open({ session: storage(60) });
+  p.press("round", "t3:alpha");
+  assert.doesNotMatch(p.text(), /will not keep/);
+  p.type(".q textarea", "x".repeat(80));
+  assert.match(p.text(), /will not keep what you write/);
+});
+
+test("broken storage does not blank the page", async () => {
+  const session = storage();
+  for (const k of ["drafts", "round", "attempts"]) session.setItem(`waitdeck.${k}`, "{oops");
+  assert.match((await world(A()).open({ session })).text(), /alpha/);
+});
+
+test("a reply edited by hand survives a change of language, of answer and of question", async () => {
+  const mine = "Yes, only to staging";
+  const w = world(make("alpha", "Should I deploy?")), p = await w.open();
+  await toReply(p, "t3:alpha");
+  p.type(".q textarea", mine); p.press("leave");
+  p.press("lang", "es"); p.press("round", "t3:alpha");
+  assert.equal(p.find(".q textarea").value, mine);
+  p.press("back"); p.press("pick", "no"); p.press("confirm"); p.wait(1000);
+  assert.equal(p.find(".q textarea").value, "No");
+  assert.ok(p.press("mine"));
+  assert.equal(p.find(".q textarea").value, mine);
+
+  w.sessions = [make("alpha", "Fixed a typo.\n\nShould I deploy?", { turns: [{ asked: "x", startedAt: iso(3), endedAt: iso(2), state: "done", answer: "" }] })]; await p.poll();
+  assert.ok(p.press("resync"));
+  assert.ok(p.find(".q") && !p.find(".reply2"), "the question has to be confirmed again");
+  p.wait(1000); p.press("confirm"); p.wait(1000);
+  assert.ok(p.press("mine"));
+  assert.equal(p.find(".q textarea").value, mine);
+});
+
+test("the box always shows exactly what would go out", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  const shown = () => p.find(".q textarea").value;
+  assert.equal(shown(), "Yes");
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
+  p.press("deliver"); await settle();
+  p.press("back"); p.press("pick", "no"); p.press("confirm"); p.wait(1000);
+  assert.equal(shown(), "Yes", "frozen while in doubt");
+  p.press("absent"); p.wait(1000);
+  const last = shown();
+  p.press("deliver"); await settle();
+  assert.equal(last, "No");
+  assert.equal(p.sent().at(-1).text, last);
+});
+
+test("Enter that belongs to an input method, or is held down, sends nothing", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  p.find(".q textarea").focus();
+  p.key("Enter", { ctrlKey: true, isComposing: true });
+  p.key("Enter", { ctrlKey: true, keyCode: 229 }); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.equal(p.key("Enter", { repeat: true }).prevented, false); // it still writes new lines
+
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.act("deliver").focus();
+  p.key("Enter"); await settle();
+  assert.equal(p.sent().length, 1);
+  p.key("Enter", { repeat: true }); await settle();
+  p.act("deliver").focus();
+  p.key("Enter", { repeat: true }); await settle();
+  assert.equal(p.sent().length, 1);
+});

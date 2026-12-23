@@ -27,7 +27,8 @@
   /** "To close them I need you to tell me: the price" -> the opening it shares with other requests, and its own point. */
   function splitLead(ask, asks) {
     const i = ask.text.indexOf(": "), lead = i > 0 ? ask.text.slice(0, i + 1) : "";
-    const shared = lead && asks.filter((a) => a.text.startsWith(`${lead} `)).length > 1;
+    const shared = lead && asks.filter((a) => a.text.startsWith(`${lead} `)).length > 1
+      && asks.filter((a) => a.text.endsWith(ask.text.slice(i))).length === 1; // "Staging: Deploy?" and "Production: Deploy?" need theirs
     return shared ? { lead, point: ask.text.slice(i + 2) } : { lead: "", point: ask.text };
   }
 
@@ -36,7 +37,7 @@
     if (!answer) return "";
     const W = WORDS[lang] ?? WORDS.en, note = String(answer.text ?? "").replace(/\r\n?/g, "\n").trim();
     let pick = "";
-    if (ask.kind === "choice" && ask.options[answer.option]) pick = splitOptions(ask.options)[answer.option].name;
+    if (ask.kind === "choice" && ask.options[answer.option]) pick = ask.options[answer.option].text; // whole: "Yes: in staging only" is not "Yes"
     else if (ask.kind === "yesno" && typeof answer.yes === "boolean") pick = answer.yes ? W.yes : W.no;
     else if (ask.kind === "todo" && answer.done) pick = W.done;
     if (!pick || !note) return pick || note;
@@ -54,13 +55,15 @@
    * items = every question of the agent, in its order: [{ ask, answer }], with answer null when it was skipped.
    * A lone question gets just its answer. With more, each answer goes next to its question and keeps the number the
    * question had: after a skip, "3." still means the agent's third, and a bare "Yes" never looks for its question.
+   * If the agent numbered its own list, its numbers are the ones that count; what had none, or shares it, gets a dash.
    */
   function composeReply(items, lang = "en") {
-    const asks = items.map((i) => i.ask);
-    const said = items.map(({ ask, answer }, i) => ({ ask, n: i + 1, text: answerText(ask, answer, lang) })).filter((x) => x.text);
+    const asks = items.map((i) => i.ask), own = asks.map((a) => a.number ?? null), numbered = own.some((n) => n !== null);
+    const mark = (i) => (!numbered ? `${i + 1}. ` : own[i] !== null && own.indexOf(own[i]) === own.lastIndexOf(own[i]) ? `${own[i]}. ` : "- ");
+    const said = items.map(({ ask, answer }, i) => ({ ask, n: mark(i), text: answerText(ask, answer, lang) })).filter((x) => x.text);
     if (items.length === 1) return said[0]?.text ?? "";
     return said.map(({ ask, n, text }) => {
-      const head = `${n}. ${shortQuestion(splitLead(ask, asks).point)}:`, pad = " ".repeat(`${n}. `.length);
+      const head = `${n}${shortQuestion(splitLead(ask, asks).point)}:`, pad = " ".repeat(n.length);
       // Several lines start below the question, all with the same indent, so that lists and code keep their shape.
       return text.includes("\n") ? `${head}\n${text.split("\n").map((l) => (l.trim() ? pad + l : "")).join("\n")}` : `${head} ${text}`;
     }).join("\n");

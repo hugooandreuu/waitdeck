@@ -40,10 +40,10 @@ const TAGGED = / ?[([](?:recommended|recomendad[oa]|my (?:pick|recommendation)|i
 const ORDINALS = [/\b(?:first|primer[oa]?)\b/, /\b(?:second|segund[oa])\b/, /\b(?:third|tercer[oa]?)\b/, /\b(?:fourth|cuart[oa])\b/, /\b(?:fifth|quint[oa])\b/, /\b(?:sixth|sext[oa])\b/];
 const SMALL_WORDS = new Set(["the", "and", "with", "for", "this", "that", "one", "option", "opcion", "los", "las", "una", "con", "por", "para", "que", "del", "would", "recommend", "recomiendo"]);
 
-/** The answer as paragraphs and lists. Code, quotes, tables and headings are left out. */
+/** The answer as paragraphs and lists. Code, quotes, tables and headings are left out; `under` = the heading or short label above. */
 function blocks(text) {
   const out = [];
-  let fenced = false, open = null, list = null;
+  let fenced = false, open = null, list = null, under = "";
   for (const line of proseLines(text.slice(-MAX_TEXT))) {
     const trimmed = line.trim();
     if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
@@ -53,11 +53,15 @@ function blocks(text) {
     }
     if (fenced) continue;
     if (!trimmed) { open = null; continue; } // a list goes on across blank lines
-    if (trimmed.startsWith(">") || trimmed.startsWith("|") || /^#{1,6} /.test(trimmed)) { open = list = null; continue; }
+    if (trimmed.startsWith(">") || trimmed.startsWith("|") || /^#{1,6} /.test(trimmed)) {
+      if (trimmed.startsWith("#")) under = label(trimmed.replace(/^#{1,6} /, ""));
+      open = list = null;
+      continue;
+    }
     const marker = ITEM.exec(line) ?? OPTION_LINE.exec(line);
     if (marker) {
-      const item = { text: line.slice(marker[0].length).trim(), indent: marker[1].length, numbered: marker[3] !== undefined, kids: [] };
-      if (!list) out.push(list = { items: [] });
+      const item = { text: line.slice(marker[0].length).trim(), indent: marker[1].length, numbered: marker[3] !== undefined, number: marker[3] === undefined ? null : Number(marker[3]), kids: [] };
+      if (!list) out.push(list = { items: [], under });
       const last = list.items.at(-1);
       // Deeper items, and bullets under a numbered question, are the options of the item above.
       if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:]\**$/.test(last.text)))) last.kids.push(item);
@@ -65,13 +69,19 @@ function blocks(text) {
       open = item;
     } else if (list && open && /^[ \t]{2}/.test(line)) open.text += ` ${trimmed}`;
     else if (!list && open) open.text += ` ${trimmed}`;
-    else { list = null; out.push(open = { text: trimmed }); }
+    else {
+      list = null;
+      if (trimmed.length <= 80 && /^(?:[^?]{1,80}:\**|\*\*[^?*]{1,80}\*\*)$/.test(trimmed)) under = label(trimmed);
+      out.push(open = { text: trimmed, under });
+    }
   }
   return out;
 }
 
 // A final mark closes the sentence around the link, unless it is clearly part of the address.
 const hideUrl = (m) => (/[^=&/?][?.!]$/.test(m) ? "x".repeat(m.length - 1) + m.at(-1) : "x".repeat(m.length));
+
+const label = (t) => cut(clean(t.slice(0, 500)).replace(/[\s:.]{1,20}$/, ""), 80);
 
 /** Sentences with their original words and a same-length copy where code, quotes and links say nothing. */
 function sentences(text) {
@@ -159,17 +169,22 @@ function extract(text, written) {
   const spanish = isSpanish(fold(text.slice(-MAX_TEXT)));
   const all = blocks(text);
   const found = [];
-  const seenText = new Set();
+  const seenText = new Map(); // what was asked -> where: { [context]: ask }
   let dismissed = false;
 
-  const add = (kind, s, options = []) => {
+  const add = (kind, s, options = [], { number = null, context = "" } = {}) => {
     // Told apart by the whole text and its options, not by the part that is shown.
     const whole = [clean(s.raw), ...options.map((o) => o.full)].join("\n");
-    if (found.length >= MAX_ASKS || seenText.has(whole)) return;
-    seenText.add(whole);
+    if (found.length >= MAX_ASKS) return;
+    const places = seenText.get(whole) ?? new Map();
+    // The same words again are the same question, unless each one is about something else: then both say about what.
+    if (places.size && (!context || places.has(context))) return;
     const due = deadline(s.low, written, spanish);
-    const id = createHash("sha1").update(whole).digest("hex").slice(0, 8);
-    found.push({ id, kind, text: cut(clean(s.raw)), options: options.map(({ full, ...o }) => o), due: due === null ? null : isoDay(due) });
+    const id = createHash("sha1").update(places.size ? `${whole}\n${context}` : whole).digest("hex").slice(0, 8);
+    const ask = { id, kind, text: cut(clean(s.raw)), number, options: options.map(({ full, ...o }) => o), due: due === null ? null : isoDay(due) };
+    found.push(ask);
+    seenText.set(whole, places.set(context, ask));
+    if (places.size > 1) for (const [where, a] of places) if (where) a.text = cut(`${where}: ${clean(s.raw)}`);
   };
 
   /** One paragraph or list item. Returns true if it used the list that follows it. */
@@ -207,16 +222,17 @@ function extract(text, written) {
       if (!options && position === 0 && POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) options = asOptions(around.before);
       const inline = !options && kind === "question" ? eitherOr(s) : null;
       options ??= inline;
+      const at = { number: around.number ?? null, context: position > 0 ? label(list[position - 1].raw) : around.under ?? "" };
       if (options) {
         recommend(options, [...list, ...(around.next ?? []), ...(inline ? [] : around.previous ?? [])]);
-        add("choice", s, options);
+        add("choice", s, options, at);
       } else if (kind === "todo" && around.kids && s.seen.endsWith(":") && position === list.length - 1) {
         // "I need you to tell me:" says nothing without its list: one request per point, unless the points ask by themselves.
         const points = around.kids.map((i) => sentences(i.text));
         if (points.some((p) => p.some(kindOfSentence))) return;
-        for (const i of around.kids) add("todo", { ...s, raw: `${s.raw} ${i.text}`, low: `${s.low} ${fold(clean(i.text))}` });
+        for (const i of around.kids) add("todo", { ...s, raw: `${s.raw} ${i.text}`, low: `${s.low} ${fold(clean(i.text))}` }, [], { ...at, number: i.number });
         used = true;
-      } else add(kind === "todo" ? "todo" : questionKind(s), s);
+      } else add(kind === "todo" ? "todo" : questionKind(s), s, [], at);
     });
     return used;
   };
@@ -229,8 +245,8 @@ function extract(text, written) {
     if (block.items) {
       if (taken.has(block) || pending.has(block)) return;
       for (const item of block.items) {
-        const used = read(sentences(item.text), { kids: item.kids.length ? item.kids : null, listed: true, fromEnd });
-        if (!used) for (const kid of item.kids) read(sentences(kid.text), { listed: true, fromEnd });
+        const used = read(sentences(item.text), { kids: item.kids.length ? item.kids : null, listed: true, fromEnd, number: item.number, under: block.under });
+        if (!used) for (const kid of item.kids) read(sentences(kid.text), { listed: true, fromEnd, under: label(item.text) });
       }
       return;
     }
@@ -239,6 +255,7 @@ function extract(text, written) {
     // Items that are options (not questions of their own) belong to the paragraph above, or else below.
     const used = read(list, {
       fromEnd,
+      under: block.under,
       kids: nextItems,
       labelled: nextItems?.every((i) => /^\**(?:option|opcion|opción)\b/i.test(i.text)),
       before: prev?.items && !taken.has(prev) ? prev.items : null,
@@ -268,5 +285,5 @@ export function readAsks(session, now = Date.now()) {
   const prose = text.split("\n").filter((l) => !/^\s{0,20}(?:\||#{1,6} )/.test(l)).join("\n").replace(URL_TEXT, hideUrl);
   const rest = readUrgency({ ...session, lastText: prose }, now);
   if (!ASKED.has(rest.code) || !rest.quote) return [];
-  return [{ id: createHash("sha1").update(rest.quote).digest("hex").slice(0, 8), kind: "todo", text: rest.quote, options: [], due: rest.due }];
+  return [{ id: createHash("sha1").update(rest.quote).digest("hex").slice(0, 8), kind: "todo", text: rest.quote, number: null, options: [], due: rest.due }];
 }

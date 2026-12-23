@@ -1,10 +1,20 @@
 // Joins what the adapters found into the one object the page draws.
+import { createHash } from "node:crypto";
 import { readUrgency } from "./core/urgency.js";
 import { readAsks } from "./core/asks.js";
 import { readAdvice } from "./core/advice.js";
 
 const LAST_TEXT = 4000;
 const BLOCKED = new Set(["waiting_permission", "waiting_input"]);
+
+/**
+ * Names the exact moment of a session that a reply answers: if the agent moves on, it changes. The whole text counts, not
+ * the part that is sent to the page. The demo moves its dates on every reading, so there the turn does not count.
+ */
+export function revisionOf(s, demo = false) {
+  const turn = demo ? null : s.turns?.at(-1)?.startedAt ?? null;
+  return createHash("sha256").update(JSON.stringify([s.state, Boolean(s.closed), turn, s.lastText])).digest("base64url").slice(0, 16);
+}
 
 /** Topmost ancestor that is in the list. A loop in the data cannot hang it. */
 function rootOf(session, byId) {
@@ -38,6 +48,7 @@ export function buildState({ sessions, adapters, version, demo, repliesEnabled, 
       const helped = Boolean(stuck) && own.level !== 3; // what waits is the helper, not this answer
       return {
         ...s,
+        rev: revisionOf(s, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id } : own,
         asks: readAsks({ ...s, edits }, now), // read before lastText is cut

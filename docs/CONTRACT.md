@@ -73,11 +73,13 @@ What makes Waitdeck different: it does not stop at "this one waits", it takes th
 { id,            // stable while lastText does not change: short hash of the text, unique inside the session
   kind: "choice"|"yesno"|"open"|"todo",   // todo = asks for something without a question ("send me the logo")
   text,          // one question or request, clean text (no Markdown), max 280 chars
+  number,        // the one it has in the agent's own numbered list, or null
   options: [{ text, recommended: boolean }],   // choice only, 2 to 6, max 120 chars each; [] otherwise
   due: "YYYY-MM-DD"|null }
 ```
 - In the order they appear, at most 12. `[]` when working, closed, blocked on a permission or an input, or level 0 or null.
 - If the urgency says something is asked and no question can be isolated, one `todo` with the urgency's `quote`.
+- The same words twice are one question, unless each one is about something else (another heading, label or sentence before it): then both come out, with that in front ("Production: Should I deploy?").
 - Never invents: every `text` and option comes from the agent's own words. A doubtful list of options is `open`, not `choice`.
 - `recommended` only when the agent says so itself, and at most one per question.
 - Rhetorical questions, the ones the agent answers itself, and those inside code, quotes or tables do not count.
@@ -102,7 +104,9 @@ The server adds `asks` to each session in `/api/state`. The page builds the repl
 
 - `GET /` and the five `ui/` files: no token, no private data in them.
 - `GET /api/state` -> `{ version, generatedAt, demo, repliesEnabled, adapters: [{ id, name, found, detail, error: null|code }], sessions: [...], advice: [...] }`
-  - each session: the fields above **minus** `edits`, with `lastText` cut to 4000, plus `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
-- `POST /api/send` `{ id, text, attempt? }` -> `{ result, detail }`. The same `attempt` twice is sent once; with another `id` or `text` it is a 409, and one that surely did not go out can be tried again. 403 unless started with `--allow-replies`.
+  - each session: the fields above **minus** `edits`, with `lastText` cut to 4000, plus `rev`, `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
+  - `rev` names the moment of the session a reply answers (state, last turn and whole last text). It changes when the agent moves on.
+- `POST /api/send` `{ id, text, attempt?, rev? }` -> `{ result, detail }`. With a `rev` that is no longer the one on disk, read again for the occasion, it is a 409 `changed` and nothing goes out. The page sends it always, except from the card of a session that is working, where the message just waits its turn. The same `attempt` twice is sent once; with another `id` or `text` it is a 409, and one that surely did not go out can be tried again. 403 unless started with `--allow-replies`.
+- A try without a clear answer stays in doubt, with its number and its text frozen, until the server says what became of it or the person does.
 - The page gets the token from the URL fragment (`/#t=…`), keeps it in `sessionStorage` and clears the fragment.
 - Static preview: if `globalThis.WAITDECK_DEMO` holds a state object, the page uses it and never calls the network.

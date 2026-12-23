@@ -35,7 +35,7 @@ a { color: inherit; text-underline-offset: 3px; }
 code, pre { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: .93em; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.nomatch button, .more button, .closed button, .then > button, .acts button, .reply p button { text-decoration: underline; text-underline-offset: 3px; }
+.nomatch button, .more button, .closed button, .then > button, .acts button, .reply p button, .reply > div > button:not(.send) { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Header: the counts are the filters */
 .demo { margin: 0 calc(var(--side) * -1); padding: 6px var(--side); background: var(--ink); color: var(--bay); font-weight: 600; font-size: 13px; }

@@ -142,6 +142,38 @@ test("the same try asked twice is sent once; a new try is sent again", async () 
   assert.equal(sent.length, before + 2);
 });
 
+test("a reply to something the agent no longer says does not go out", async () => {
+  let list = demoSessions().filter((s) => s.harness === "t3"), got = 0;
+  const deck = createWaitdeck({ adapters: [{ ...adapter, list: async () => list, send: async () => { got++; return { result: "delivered", detail: null }; } }], env, allowReplies: true });
+  await deck.listen(0);
+  try {
+    const find = async () => (await call(deck, "/api/state", { headers: auth(deck) })).json().sessions.find((s) => s.id === "t3:checkout");
+    const { id, rev } = await find();
+    assert.equal((await post(deck, { id, text: "yes", rev, attempt: "one" })).json().result, "delivered");
+    list = list.map((s) => (s.id === id ? { ...s, lastText: "Something else. Should I delete it?" } : s)); // the page has not read it yet
+    const late = await post(deck, { id, text: "yes", rev, attempt: "two" });
+    assert.deepEqual([late.status, late.json()], [409, { error: "changed" }]);
+    assert.equal(got, 1);
+    assert.equal((await post(deck, { id, text: "yes", rev, attempt: "one" })).json().result, "delivered"); // what became of the first try
+    assert.equal(got, 1);
+    const now = await find();
+    assert.notEqual(now.rev, rev);
+    await post(deck, { id, text: "no", rev: now.rev, attempt: "three" });
+    assert.equal(got, 2);
+    assert.equal((await post(deck, { id, text: "no", rev: 7 })).status, 400);
+  } finally { deck.server.close(); }
+});
+
+test("an adapter that breaks halfway may have sent it: it is not tried again", async () => {
+  let got = 0;
+  const deck = createWaitdeck({ adapters: [{ ...adapter, send: async () => { got++; throw new Error("cut"); } }], env, allowReplies: true });
+  await deck.listen(0);
+  try {
+    for (let i = 0; i < 2; i++) assert.equal((await post(deck, { id: "t3:checkout", text: "go", attempt: "x" })).json().detail, "check_thread_before_retry");
+    assert.equal(got, 1);
+  } finally { deck.server.close(); }
+});
+
 test("a try cannot be reused, forgotten while it is on its way, nor stuck after a sure failure", async () => {
   const got = [];
   let answer = async () => ({ result: "delivered", detail: null }), free;
