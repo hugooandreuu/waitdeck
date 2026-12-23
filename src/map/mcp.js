@@ -1,0 +1,59 @@
+// The connector T3 Code starts with each agent session. One tool: it puts the map in the thread. The page then lives on its own.
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const URI = "ui://waitdeck/map.html";
+const MIME = "text/html;profile=mcp-app";
+const TOOL = {
+  name: "open_map",
+  title: "Thread map",
+  description: "Shows the live map of the user's open T3 Code threads in this thread. Call it only when the user asks to open the map (\"abre el mapa\"). It updates by itself: never call it again to refresh.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  _meta: { ui: { resourceUri: URI } },
+};
+
+export const mapPage = ({ port, token }) => readFileSync(new URL("../../ui/map.html", import.meta.url), "utf8")
+  .replace("__WAITDECK_URL__", `http://127.0.0.1:${port}/map/v1/state`).replace("__WAITDECK_KEY__", token);
+
+/** `config` is read every time: this process can live for days and the key may change meanwhile. */
+export function createMcp({ config, version, ensure }) {
+  const methods = {
+    initialize: ({ protocolVersion } = {}) => ({
+      protocolVersion: typeof protocolVersion === "string" ? protocolVersion : "2025-06-18",
+      capabilities: { tools: {}, resources: {} }, serverInfo: { name: "waitdeck-map", title: "Waitdeck map", version },
+    }),
+    ping: () => ({}),
+    "tools/list": () => ({ tools: [TOOL] }),
+    "tools/call": async ({ name } = {}) => {
+      if (name !== TOOL.name) throw Object.assign(new Error("Unknown tool"), { code: -32602 });
+      const alive = await ensure();
+      return { content: [{ type: "text", text: alive ? "The map is on screen and updates by itself. Nothing else to do: do not describe it." : "The map is on screen but its local service did not start; another program may be using its port. Running `node bin/waitdeck-map.js serve` tells why." }], isError: !alive };
+    },
+    "resources/list": () => ({ resources: [{ uri: URI, name: "Thread map", mimeType: MIME }] }),
+    "resources/templates/list": () => ({ resourceTemplates: [] }),
+    "resources/read": ({ uri } = {}) => {
+      if (uri !== URI) throw Object.assign(new Error("Unknown resource"), { code: -32002 });
+      const now = config();
+      return { contents: [{ uri: URI, mimeType: MIME, text: mapPage(now), _meta: { ui: { csp: { connectDomains: [`http://127.0.0.1:${now.port}`] }, prefersBorder: false } } }] };
+    },
+  };
+  /** The answer to one message, or null if it needs none. */
+  return async function handle(message) {
+    const id = message?.id;
+    if (id === undefined || id === null || typeof message.method !== "string") return null;
+    const fail = (code, text) => ({ jsonrpc: "2.0", id, error: { code, message: text } });
+    if (!Object.hasOwn(methods, message.method)) return fail(-32601, "Method not found");
+    try { return { jsonrpc: "2.0", id, result: await methods[message.method](message.params) }; } catch (e) { return fail(Number.isInteger(e.code) ? e.code : -32603, Number.isInteger(e.code) ? e.message : "Internal error"); }
+  };
+}
+
+export function serveStdio(handle, input, output) {
+  const send = (message) => message && output.write(JSON.stringify(message) + "\n");
+  createInterface({ input }).on("line", async (line) => {
+    if (!line.trim()) return;
+    let message;
+    try { message = JSON.parse(line); } catch { return send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
+    send(await handle(message));
+  });
+}

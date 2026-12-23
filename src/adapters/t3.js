@@ -77,7 +77,7 @@ function statements(db) {
     threads: db.prepare("SELECT thread_id, project_id, title, created_at, updated_at, archived_at, payload_json FROM " +
       P + "threads WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     projects: db.prepare("SELECT project_id, title, workspace_root FROM projection_projects"),
-    runs: db.prepare("SELECT run_id, status, requested_at, completed_at, json_extract(payload_json, '$.userMessageId') message_id " +
+    runs: db.prepare("SELECT run_id, status, requested_at, completed_at, json_extract(payload_json, '$.providerInstanceId') instance, json_extract(payload_json, '$.userMessageId') message_id " +
       "FROM " + P + "runs WHERE thread_id = ? ORDER BY ordinal"),
     messages: db.prepare("SELECT message_id, run_id, role, created_at, json_extract(payload_json, '$.createdBy') author, " +
       "substr(json_extract(payload_json, '$.text'), 1, 20001) text FROM " + P + "messages WHERE thread_id = ? ORDER BY created_at"),
@@ -88,12 +88,16 @@ function statements(db) {
       "subagents WHERE thread_id = ? AND status IN ('running','starting','waiting')"),
     pending: db.prepare("SELECT kind, created_at FROM " + P +
       "runtime_requests WHERE thread_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1"),
+    // Cards that ask for a password or a sign-in are kept apart from the other requests.
+    cards: db.prepare("SELECT type, run_id, coalesce(json_extract(payload_json, '$.startedAt'), updated_at) created_at FROM " + P +
+      "turn_items WHERE thread_id = ? AND type IN ('secret_request','link_request') AND status = 'waiting' ORDER BY updated_at DESC"),
     plan: db.prepare("SELECT run_id, json_extract(payload_json, '$.steps') steps FROM " + P + "plans WHERE thread_id = ? ORDER BY rowid DESC"),
     items: db.prepare("SELECT type, run_id, updated_at, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.fileName') END path, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.diffStr') END diff, " +
       "CASE WHEN type = 'dynamic_tool' THEN json_extract(payload_json, '$.toolName') END tool, " +
-      "CASE WHEN type = 'error' THEN json_extract(payload_json, '$.failure.class') END failure FROM " + P +
+      "CASE WHEN type = 'error' THEN json_extract(payload_json, '$.failure.class') END failure, " +
+      "CASE WHEN type = 'error' THEN json_extract(payload_json, '$.failure.resetAt') END reset FROM " + P +
       "turn_items WHERE thread_id = ? AND type NOT IN ('user_message','checkpoint','notification','system_notice') ORDER BY updated_at"),
   };
 }
@@ -101,9 +105,11 @@ function statements(db) {
 function readThread(row, p, project, group, { runs, waiting, activeSubs, silent, gone }, queries, environment, canReply) {
   const tid = row.thread_id;
   const messages = new Map(), answers = new Map();
+  const undone = new Set(runs.filter((entry) => entry.status === "rolled_back").map((entry) => entry.run_id));
   const said = [];
   let lastMessageAt = null;
   for (const message of queries.messages.iterate(tid)) {
+    if (undone.has(message.run_id)) continue;
     if (message.role === "user") messages.set(message.message_id, message);
     if (message.role === "assistant" && message.text) {
       said.push(message);
@@ -116,7 +122,7 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
   const turns = [], runTurns = new Map(), order = new Map();
   let latest, request;
   for (const entry of runs) {
-    if (entry.status === "queued") continue;
+    if (entry.status === "queued" || undone.has(entry.run_id)) continue;
     latest = entry;
     const message = messages.get(entry.message_id);
     const asked = cleanRequest(message?.text);
@@ -149,9 +155,14 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
   const counts = { commands: 0, files: 0, searches: 0, subagents: 0 };
   const files = new Set(), edits = [];
   let latestItem, failure, compactions = 0;
+  // For each account, its last good turn and the last time it ran out of quota here. A thread can change accounts.
+  const accounts = {}, account = new Map(runs.map((entry) => [entry.run_id, entry.instance ?? p.providerInstanceId]));
+  const note = (id, fields) => { if (id) accounts[id] = { ...accounts[id], ...fields }; };
+  for (const entry of runs) if (entry.status === "completed") note(account.get(entry.run_id), { goodAt: iso(entry.completed_at) });
   for (const item of queries.items.iterate(tid)) {
     if (item.type === "compaction") compactions++;
     if (item.type === "error" && item.run_id === latest?.run_id) failure = item.failure;
+    if (item.failure === "usage_limit") note(account.get(item.run_id), { cutAt: iso(item.updated_at), resetAt: iso(item.reset) });
     if (currentRuns.has(item.run_id)) {
       latestItem = item;
       if (item.type === "command_execution") counts.commands++;
@@ -190,6 +201,12 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     closed, queued, reply: canReply && !closed && UUID.test(tid) ? (working || waiting ? "queued" : "now") : "none",
     turns: recentTurns, activity: state === "working" ? (latestItem ? activityFor(latestItem) : { code: "starting", detail: null }) : null,
     counts, tasks, edits, compactions,
+    // Where T3 Code keeps it. Only the map uses this; the deck does not send it.
+    place: {
+      environmentId: environment || null, projectId: row.project_id ?? null, projectName: project?.title ?? null,
+      groupId: p.group?.id ?? null, groupName: p.group?.name ?? null, accounts,
+      visitedAt: iso(p.lastVisitedAt), snoozedUntil: iso(p.snoozedUntil), pinned: Boolean(p.pinnedAt), endedAt: iso(latest?.completed_at),
+    },
   });
 }
 
@@ -198,8 +215,14 @@ const projectOf = (row, p, projects) => {
   const project = projects.get(row.project_id ?? p.projectId);
   return { project, name: p.group?.name || project?.title || pathName(p.worktreePath || project?.workspace_root) || "No project" };
 };
-const statusOf = (row, q, now, gone) => ({ runs: q.runs.all(row.thread_id), waiting: q.pending.get(row.thread_id),
-  activeSubs: q.activeSubs.get(row.thread_id), silent: gone || now - Date.parse(row.updated_at) > QUIET, gone });
+/** A password is asked for while its turn waits. A sign-in is asked for without waiting, until a later turn moves past it. */
+function cardOf(cards, runs) {
+  const card = cards.find((c) => c.type === "secret_request" ? runs.some((r) => r.run_id === c.run_id && ACTIVE.has(r.status))
+    : !runs.some((r) => r.status !== "rolled_back" && iso(r.requested_at) > iso(c.created_at)));
+  return card && { kind: "user_input", created_at: card.created_at };
+}
+const statusOf = (row, q, now, gone, runs = q.runs.all(row.thread_id)) => ({ runs,
+  waiting: q.pending.get(row.thread_id) ?? cardOf(q.cards.all(row.thread_id), runs), activeSubs: q.activeSubs.get(row.thread_id), silent: gone || now - Date.parse(row.updated_at) > QUIET, gone });
 function asAdapterError(error) {
   if (error.code === "not_running") return error;
   const changed = error instanceof SyntaxError || error instanceof TypeError || /no such (?:table|column)|malformed JSON/i.test(error.message);

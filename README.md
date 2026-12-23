@@ -31,6 +31,16 @@ There is nothing to install and nothing to configure: it finds the agents you al
 - Advice when something is off: two agents editing the same file, one waiting for you for a long time, a quota about to run out, a large change nobody reviewed, a conversation compacted several times.
 - English and Spanish, light and dark.
 
+## The map, inside T3 Code
+
+If you use T3 Code you can have your open threads as a live map in one of its own threads: project, group, thread, and one line with how each one ended. The path to the ones that need you is lit, and a click takes you to the thread.
+
+1. In T3 Code, add an MCP server with the command `node` and the arguments `/path/to/waitdeck/bin/waitdeck-map.js` and `mcp`.
+2. Start a thread called "Map" and write "open the map". Pin it. You only do this once: the map updates by itself, with no agent running.
+3. On Windows, `node bin/waitdeck-map.js autostart` keeps it working after a restart. `no-autostart` undoes it.
+
+Do not share or export that thread: it holds the key that lets the page read your thread titles from this computer. The map is an early version, tried only on Windows.
+
 ## What works with each agent
 
 | | See sessions | Knows when it waits for a permission | Answer from Waitdeck |

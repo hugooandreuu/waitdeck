@@ -31,6 +31,16 @@ No hay nada que instalar ni que configurar: encuentra los agentes que ya usas.
 - Consejos cuando algo no va bien: dos agentes con el mismo archivo, uno que lleva mucho esperándote, una cuota a punto de acabarse, un cambio grande que nadie ha revisado, una conversación resumida varias veces.
 - Español e inglés, claro y oscuro.
 
+## El mapa, dentro de T3 Code
+
+Si usas T3 Code puedes tener tus hilos abiertos como un mapa vivo en uno de sus propios hilos: proyecto, grupo, hilo y una línea con cómo acabó cada uno. El camino hasta los que te necesitan va encendido, y un clic te lleva al hilo.
+
+1. En T3 Code, añade un servidor MCP con la orden `node` y los argumentos `/ruta/a/waitdeck/bin/waitdeck-map.js` y `mcp`.
+2. Abre un hilo llamado «Mapa» y escribe «abre el mapa». Fíjalo. Solo se hace una vez: el mapa se actualiza solo, sin ningún agente en marcha.
+3. En Windows, `node bin/waitdeck-map.js autostart` hace que siga funcionando al reiniciar. `no-autostart` lo deshace.
+
+No compartas ni exportes ese hilo: guarda la clave con la que la página lee los títulos de tus hilos en este ordenador. El mapa es una primera versión, probada solo en Windows.
+
 ## Qué funciona con cada agente
 
 | | Ver las sesiones | Sabe si espera un permiso | Contestar desde Waitdeck |

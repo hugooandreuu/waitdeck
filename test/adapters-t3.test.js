@@ -34,7 +34,7 @@ function database(env) {
     [P + "subagents", "thread_id,status,started_at"],
     [P + "runtime_requests", "thread_id,kind,status,created_at"],
     [P + "plans", "thread_id,run_id,payload_json"],
-    [P + "turn_items", "thread_id,run_id,type,updated_at,payload_json"],
+    [P + "turn_items", "thread_id,run_id,type,updated_at,payload_json,status GENERATED ALWAYS AS (json_extract(payload_json, '$.status'))"],
   ].map(([table, columns]) => "CREATE TABLE " + table + " (" + columns + ")").join(";\n"));
   const insert = (table, ...values) =>
     db.prepare("INSERT INTO " + table + " VALUES (" + values.map(() => "?").join(",") + ")").run(...values);
@@ -261,4 +261,34 @@ test("T3 files left by a bad close are not touched", async (t) => {
   await assert.rejects(t3.list(copy), { code: "not_running" });
   await assert.rejects(t3.read(copy, ROOT), { code: "not_running" });
   assert.deepEqual(readdirSync(there), ["statev2.sqlite", "statev2.sqlite-wal"]);
+});
+
+test("T3 cards that ask the user, turns that were undone and the quota of each account", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  const later = "2026-02-02T10:30:00.000Z", first = "2026-02-02T10:00:00.000Z";
+  env.now = () => Date.parse(later) + 60_000;
+  insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+  insert(P + "threads", ROOT, "demo", "Fixture", first, later, null, null, "{}");
+  insert(P + "runs", ROOT, "run-1", 1, "running", first, null, '{"providerInstanceId":"one"}');
+  insert(P + "turn_items", ROOT, "run-1", "secret_request", later, '{"status":"waiting","label":"Key"}');
+  const now = () => t3.read(env, ROOT);
+  assert.equal((await now()).state, "waiting_input");
+  db.exec(`UPDATE ${P}runs SET status = 'completed', completed_at = '${later}'`);
+  assert.equal((await now()).state, "done", "the password was asked for by a turn that is over");
+  db.exec(`UPDATE ${P}turn_items SET type = 'link_request'`);
+  assert.equal((await now()).state, "waiting_input", "a sign-in outlives its turn");
+
+  const last = "2026-02-02T10:30:30.000Z";
+  insert(P + "messages", ROOT, "good", "run-1", "assistant", later, '{"text":"It works."}');
+  insert(P + "runs", ROOT, "run-2", 2, "rolled_back", last, last, '{"providerInstanceId":"one"}');
+  insert(P + "messages", ROOT, "bad", "run-2", "assistant", last, '{"text":"Undone."}');
+  assert.equal((await now()).state, "waiting_input", "an undone turn does not move past it");
+  db.exec(`DELETE FROM ${P}turn_items`);
+  assert.deepEqual([(await now()).state, (await now()).lastText], ["done", "It works."]);
+
+  insert(P + "runs", ROOT, "run-3", 3, "failed", last, last, '{"providerInstanceId":"two"}');
+  insert(P + "turn_items", ROOT, "run-3", "error", last, JSON.stringify({ failure: { class: "usage_limit", resetAt: "2026-02-02T15:00:00.000Z" } }));
+  insert(P + "runs", ROOT, "run-4", 4, "running", last, null, '{"providerInstanceId":"two"}');
+  assert.deepEqual((await now()).place.accounts, { one: { goodAt: later }, two: { cutAt: last, resetAt: "2026-02-02T15:00:00.000Z" } });
+  db.close();
 });

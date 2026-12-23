@@ -42,7 +42,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
   return {
     version, run, demo, repliesEnabled, adapters,
     generatedAt: new Date(now).toISOString(),
-    sessions: tops.map(({ edits, moment, ...s }) => {
+    sessions: tops.map(({ edits, moment, place, ...s }) => {
       const mine = helpers.get(s.id) ?? [];
       // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
       const stuck = mine.find((c) => BLOCKED.has(c.state));
