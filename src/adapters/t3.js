@@ -77,8 +77,8 @@ function statements(db) {
     threads: db.prepare("SELECT thread_id, project_id, title, created_at, updated_at, archived_at, payload_json FROM " +
       P + "threads WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     projects: db.prepare("SELECT project_id, title, workspace_root FROM projection_projects"),
-    runs: db.prepare("SELECT run_id, status, requested_at, completed_at, json_extract(payload_json, '$.providerInstanceId') instance, json_extract(payload_json, '$.userMessageId') message_id " +
-      "FROM " + P + "runs WHERE thread_id = ? ORDER BY ordinal"),
+    runs: db.prepare("SELECT run_id, status, requested_at, completed_at, json_extract(payload_json, '$.providerInstanceId') instance, json_extract(payload_json, '$.userMessageId') message_id, " +
+      "json_extract(payload_json, '$.startedAt') started_at FROM " + P + "runs WHERE thread_id = ? ORDER BY ordinal"),
     messages: db.prepare("SELECT message_id, run_id, role, created_at, json_extract(payload_json, '$.createdBy') author, " +
       "substr(json_extract(payload_json, '$.text'), 1, 20001) text FROM " + P + "messages WHERE thread_id = ? ORDER BY created_at"),
     whole: db.prepare("SELECT json_extract(payload_json, '$.text') text FROM " + P + "messages WHERE thread_id = ? AND message_id = ?"),
@@ -91,6 +91,11 @@ function statements(db) {
     // Cards that ask for a password or a sign-in are kept apart from the other requests.
     cards: db.prepare("SELECT type, run_id, coalesce(json_extract(payload_json, '$.startedAt'), updated_at) created_at FROM " + P +
       "turn_items WHERE thread_id = ? AND type IN ('secret_request','link_request') AND status = 'waiting' ORDER BY updated_at DESC"),
+    // The last thing that leaves a sign-in card behind: the user wrote, or a turn ended well. T3 Code's own "/compact" is neither.
+    moved: db.prepare("SELECT max(at) at FROM (SELECT max(created_at) at FROM " + P + "messages WHERE thread_id = ?1 AND role = 'user' " +
+      "AND json_extract(payload_json, '$.createdBy') = 'user' AND json_extract(payload_json, '$.scheduledTaskId') IS NULL " +
+      "UNION ALL SELECT max(r.requested_at) FROM " + P + "runs r WHERE r.thread_id = ?1 AND r.status = 'completed' AND NOT EXISTS (SELECT 1 FROM " +
+      P + "messages m WHERE m.message_id = json_extract(r.payload_json, '$.userMessageId') AND lower(trim(json_extract(m.payload_json, '$.text'))) = '/compact'))"),
     plan: db.prepare("SELECT run_id, json_extract(payload_json, '$.steps') steps FROM " + P + "plans WHERE thread_id = ? ORDER BY rowid DESC"),
     items: db.prepare("SELECT type, run_id, updated_at, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.fileName') END path, " +
@@ -101,6 +106,10 @@ function statements(db) {
       "turn_items WHERE thread_id = ? AND type NOT IN ('user_message','checkpoint','notification','system_notice') ORDER BY updated_at"),
   };
 }
+
+/** A message sent into a turn already at work leaves behind a turn of its own, cancelled before it started. It says nothing of how the thread went. */
+const handedOver = (entry, i, runs) => entry.status === "cancelled" && !entry.started_at && Boolean(entry.completed_at) &&
+  runs.slice(0, i).some((r) => r.status !== "queued" && (!r.completed_at || iso(r.completed_at) >= iso(entry.completed_at)));
 
 function readThread(row, p, project, group, { runs, waiting, activeSubs, silent, gone }, queries, environment, canReply) {
   const tid = row.thread_id;
@@ -121,8 +130,8 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
   const lastActivityAt = iso(row.updated_at) ?? lastMessageAt ?? createdAt;
   const turns = [], runTurns = new Map(), order = new Map();
   let latest, request;
-  for (const entry of runs) {
-    if (entry.status === "queued" || undone.has(entry.run_id)) continue;
+  for (const [i, entry] of runs.entries()) {
+    if (entry.status === "queued" || undone.has(entry.run_id) || handedOver(entry, i, runs)) continue;
     latest = entry;
     const message = messages.get(entry.message_id);
     const asked = cleanRequest(message?.text);
@@ -215,14 +224,14 @@ const projectOf = (row, p, projects) => {
   const project = projects.get(row.project_id ?? p.projectId);
   return { project, name: p.group?.name || project?.title || pathName(p.worktreePath || project?.workspace_root) || "No project" };
 };
-/** A password is asked for while its turn waits. A sign-in is asked for without waiting, until a later turn moves past it. */
-function cardOf(cards, runs) {
+/** A password is asked for while its turn waits. A sign-in is asked for without waiting, until something moves past it. */
+function cardOf(cards, runs, q, tid) {
   const card = cards.find((c) => c.type === "secret_request" ? runs.some((r) => r.run_id === c.run_id && ACTIVE.has(r.status))
-    : !runs.some((r) => r.status !== "rolled_back" && iso(r.requested_at) > iso(c.created_at)));
+    : !(iso(q.moved.get(tid).at) > iso(c.created_at)));
   return card && { kind: "user_input", created_at: card.created_at };
 }
 const statusOf = (row, q, now, gone, runs = q.runs.all(row.thread_id)) => ({ runs,
-  waiting: q.pending.get(row.thread_id) ?? cardOf(q.cards.all(row.thread_id), runs), activeSubs: q.activeSubs.get(row.thread_id), silent: gone || now - Date.parse(row.updated_at) > QUIET, gone });
+  waiting: q.pending.get(row.thread_id) ?? cardOf(q.cards.all(row.thread_id), runs, q, row.thread_id), activeSubs: q.activeSubs.get(row.thread_id), silent: gone || now - Date.parse(row.updated_at) > QUIET, gone });
 function asAdapterError(error) {
   if (error.code === "not_running") return error;
   const changed = error instanceof SyntaxError || error instanceof TypeError || /no such (?:table|column)|malformed JSON/i.test(error.message);

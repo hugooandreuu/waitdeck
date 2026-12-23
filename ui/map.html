@@ -59,13 +59,13 @@ const WORDS = {
   es: { permission: "espera tu permiso", input: "espera tu respuesta", asks: "te pregunta", quota: "sin cuota, a medias", cut: "se quedó a medias", unseen: "terminado, sin ver", working: "trabajando", done: "terminado", unknown: "no se sabe", new: "sin empezar",
     yours: (n) => n === 1 ? "1 te toca" : `${n} te tocan`, none: "Nada te espera", going: (n) => `${n} trabajando`, open: (n) => n === 1 ? "1 abierto" : `${n} abiertos`,
     agents: (n) => n === 1 ? "1 subagente" : `${n} subagentes`, review: "revisión cortada, sin repetir", ungrouped: "Sin grupo", close: (n) => `+${n} para cerrar`, less: "Plegar",
-    out: (a, t) => `${a} sin cuota hasta ${t}.`, full: "Ampliar", inline: "Reducir", empty: "No hay hilos abiertos.", loading: "Leyendo tus hilos…",
+    out: (a, t) => t ? `${a} sin cuota hasta ${t}.` : `${a} sin cuota, sin hora de vuelta.`, full: "Ampliar", inline: "Reducir", empty: "No hay hilos abiertos.", loading: "Leyendo tus hilos…",
     down: "El servicio del mapa no responde. Pide «abre el mapa» en un hilo y se enciende.", old: "Sin conexión con el servicio: lo que ves puede ser antiguo.", key: "Este mapa es de una instalación anterior. Pide «abre el mapa» otra vez.",
     not_found: "No encuentro T3 Code en este ordenador.", format_changed: "T3 Code ha cambiado su forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer los hilos de T3 Code.", timeout: "Leer los hilos está tardando demasiado.", now: "ahora", tree: "Mapa de hilos" },
   en: { permission: "needs your permission", input: "needs your answer", asks: "asks you", quota: "out of quota, unfinished", cut: "left unfinished", unseen: "finished, not seen", working: "working", done: "finished", unknown: "unknown", new: "not started",
     yours: (n) => `${n} waiting for you`, none: "Nothing waits for you", going: (n) => `${n} working`, open: (n) => `${n} open`,
     agents: (n) => n === 1 ? "1 subagent" : `${n} subagents`, review: "review cut, not repeated", ungrouped: "No group", close: (n) => `+${n} to close`, less: "Fold",
-    out: (a, t) => `${a} is out of quota until ${t}.`, full: "Expand", inline: "Shrink", empty: "No open threads.", loading: "Reading your threads…",
+    out: (a, t) => t ? `${a} is out of quota until ${t}.` : `${a} is out of quota, with no return time.`, full: "Expand", inline: "Shrink", empty: "No open threads.", loading: "Reading your threads…",
     down: "The map's service does not answer. Ask “open the map” in a thread to start it.", old: "No connection to the service: what you see may be old.", key: "This map belongs to an earlier installation. Ask “open the map” again.",
     not_found: "T3 Code is not on this computer.", format_changed: "T3 Code changed how it stores threads and this map does not understand it yet.", unreadable: "The threads of T3 Code cannot be read right now.", timeout: "Reading the threads is taking too long.", now: "now", tree: "Thread map" },
 };
@@ -132,7 +132,7 @@ function draw(force) {
   head.append(el("span", "", w().open(totals.open)));
   if (modes.includes("fullscreen")) { const b = el("button", "", mode === "fullscreen" ? w().inline : w().full); b.dataset.key = "mode"; head.append(b); }
   if (data.error) notes.append(el("p", "note bad", w()[data.error] ?? w().unreadable));
-  if (data.quota.length) notes.append(el("p", "note", data.quota.map((q) => w().out(q.account, clock(q.until))).join(" ")));
+  if (data.quota.length) notes.append(el("p", "note", data.quota.map((q) => w().out(q.account, q.until && clock(q.until))).join(" ")));
   tree.className = trouble ? "stale" : ""; tree.setAttribute("aria-label", w().tree);
   const kids = [];
   for (const p of data.projects) {

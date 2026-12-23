@@ -120,6 +120,13 @@ test("helpers hang from the session that launched them, whatever the depth", () 
   assert.ok(sessions.every((s) => !("edits" in s)));
 });
 
+test("a closed helper that was left asking does not hold its parent, and one that ended well is still listed", () => {
+  const all = demoSessions().map((s) => (s.id === "t3:load" ? { ...s, state: "waiting_input", closed: true } : s.id === "t3:backfill" ? { ...s, state: "done", closed: true } : s));
+  const parent = state(all).sessions.find((s) => s.id === "t3:sessions");
+  assert.deepEqual(parent.children.map((c) => c.id), ["t3:backfill"]);
+  assert.equal(parent.urgency.childId, undefined);
+});
+
 test("a helper stuck on a permission makes its parent urgent", () => {
   const all = demoSessions().map((s) => (s.id === "t3:load" ? { ...s, state: "waiting_permission" } : s));
   const parent = state(all).sessions.find((s) => s.id === "t3:sessions");

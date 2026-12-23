@@ -263,6 +263,40 @@ test("T3 files left by a bad close are not touched", async (t) => {
   assert.deepEqual(readdirSync(there), ["statev2.sqlite", "statev2.sqlite-wal"]);
 });
 
+test("a T3 sign-in waits until the user writes or a turn ends well, and a message handed to the turn at work cuts nothing", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  const at = (minute) => `2026-02-02T10:${minute}:00.000Z`;
+  env.now = () => Date.parse(at(50));
+  insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+  insert(P + "threads", ROOT, "demo", "Fixture", at(10), at(40), null, null, "{}");
+  insert(P + "runs", ROOT, "run-1", 1, "running", at(10), null, JSON.stringify({ startedAt: at(10) }));
+  insert(P + "turn_items", ROOT, "run-1", "link_request", at(20), '{"status":"waiting"}');
+  const state = async () => (await t3.read(env, ROOT)).state;
+
+  insert(P + "messages", ROOT, "wake", "run-2", "user", at(25), '{"createdBy":"agent","text":"A command finished."}');
+  insert(P + "runs", ROOT, "run-2", 2, "running", at(25), null, '{"userMessageId":"wake"}');
+  assert.equal(await state(), "waiting_input", "a turn that starts by itself does not answer it");
+  insert(P + "messages", ROOT, "task", "run-2", "user", at(26), '{"createdBy":"user","scheduledTaskId":"daily","text":"Daily."}');
+  assert.equal(await state(), "waiting_input", "nor does a scheduled message");
+  db.exec(`UPDATE ${P}runs SET status = 'completed', completed_at = '${at(30)}' WHERE run_id = 'run-2'`);
+  assert.equal(await state(), "done", "a later turn that ends well does");
+  db.exec(`UPDATE ${P}messages SET payload_json = '{"createdBy":"agent","text":"/compact"}' WHERE message_id = 'wake'`);
+  assert.equal(await state(), "waiting_input", "but not one that only compacts");
+  db.exec(`DELETE FROM ${P}runs WHERE run_id = 'run-2'`);
+  insert(P + "messages", ROOT, "reply", "run-1", "user", at(35), '{"createdBy":"user","text":"Signed in."}');
+  assert.equal(await state(), "working", "the user answers in the same turn");
+
+  insert(P + "runs", ROOT, "run-3", 3, "cancelled", at(35), at(36), '{"startedAt":null}');
+  assert.equal(await state(), "working", "its message went into the turn at work");
+  db.exec(`UPDATE ${P}runs SET status = 'completed', completed_at = '${at(38)}' WHERE run_id = 'run-1'`);
+  assert.equal(await state(), "done");
+  db.exec(`UPDATE ${P}runs SET payload_json = '{"startedAt":"${at(35)}"}' WHERE run_id = 'run-3'`);
+  assert.equal(await state(), "error", "one that did start was cut");
+  db.exec(`UPDATE ${P}runs SET payload_json = '{}', completed_at = '${at(39)}' WHERE run_id = 'run-3'`);
+  assert.equal(await state(), "error", "and so was one that nobody took over");
+  db.close();
+});
+
 test("T3 cards that ask the user, turns that were undone and the quota of each account", async (t) => {
   const env = fixture(t), { db, insert } = database(env);
   const later = "2026-02-02T10:30:00.000Z", first = "2026-02-02T10:00:00.000Z";

@@ -79,6 +79,10 @@ test("an account is out of quota until its next good turn or its reset", () => {
   assert.equal(quota(cut, ran("b", {}, { state: "error", stateReason: "interrupted" })).length, 1); // a turn that was stopped proves nothing
   assert.equal(quota({ ...cut, state: "working" }).length, 1); // trying again proves nothing either, until it ends well
   assert.deepEqual(quota(ran("a", { cutAt: back(70), resetAt: back(1) })), []);
+  const unsaid = ran("a", { cutAt: back(300), resetAt: null });
+  assert.deepEqual(quota(unsaid), [{ account: "Mine", until: null }], "no hour is made up");
+  assert.deepEqual(quota(unsaid, ran("b", { goodAt: back(2) })), []);
+  assert.deepEqual(quota(ran("a", { cutAt: back(8 * 1440), resetAt: null })), [], "no window lasts longer than a week");
 });
 
 test("a cut review is told until another one replaces it", () => {

@@ -4,6 +4,7 @@ import { readAsks } from "../core/asks.js";
 
 export const SCHEMA = 1;
 const HOUR = 3_600_000;
+const WEEK = 168 * HOUR; // no quota window is longer
 const LINE = 140;
 const OLD = 8 * HOUR; // a finished thread seen this long ago is only waiting to be closed
 const REVIEW = /\b(?:review(?:er|ing)?|audit(?:or|ing)?|revisa(?:r)?|revisi[oó]n|revisor|auditor[ií]a|audita(?:r)?)(?![\p{L}])/iu;
@@ -57,7 +58,7 @@ function standing(s, helpers, now) {
   return { state: seen ? "done" : "unseen", yours: false, since: s.since, line: lineOf(s.lastText) };
 }
 
-/** Accounts that ran out of quota and have had no good turn since. It goes off with that turn, or when the window resets. */
+/** Accounts that ran out of quota and have had no good turn since. It goes off with that turn, or when the window resets: `until` is null if nobody said when. */
 function quotas(sessions, names, now) {
   const all = new Map();
   for (const s of sessions) for (const [id, seen] of Object.entries(s.place?.accounts ?? {})) {
@@ -67,8 +68,8 @@ function quotas(sessions, names, now) {
     all.set(id, a);
   }
   return [...all].filter(([, a]) => a.cutAt && !(ms(a.goodAt) > ms(a.cutAt)))
-    .map(([id, a]) => ({ account: names[id] ?? id.replace(/^[a-z]/, (c) => c.toUpperCase()), until: a.resetAt ?? new Date(ms(a.cutAt) + HOUR).toISOString() }))
-    .filter((q) => ms(q.until) > now).sort((a, b) => ms(a.until) - ms(b.until));
+    .map(([id, a]) => ({ account: names[id] ?? id.replace(/^[a-z]/, (c) => c.toUpperCase()), until: a.resetAt ?? null, end: a.resetAt ? ms(a.resetAt) : ms(a.cutAt) + WEEK }))
+    .filter((q) => q.end > now).sort((a, b) => !a.until - !b.until || a.end - b.end).map(({ account, until }) => ({ account, until }));
 }
 
 /** A review that was cut and that no later one of the same parent replaced. */
