@@ -1,0 +1,125 @@
+// Local web server. It only listens on this computer, every read needs the token and it never talks to the internet.
+import { createServer } from "node:http";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { buildState, collect } from "./state.js";
+
+const UI = new URL("../ui/", import.meta.url);
+const FILES = {
+  "/": ["index.html", "text/html"],
+  "/style.css": ["style.css", "text/css"],
+  "/app.js": ["app.js", "text/javascript"],
+  "/i18n.js": ["i18n.js", "text/javascript"],
+};
+const HEADERS = {
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "Cache-Control": "no-store",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+};
+const MAX_BODY = 100_000;
+const MAX_TEXT = 20_000;
+const FRESH_MS = 1_000;
+
+export const newToken = () => randomBytes(32).toString("base64url");
+const digest = (s) => createHash("sha256").update(s).digest();
+
+export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, demo = null }) {
+  let cache = null, pending = null;
+
+  /** Several tabs, or a slow disk, share one reading. */
+  function read() {
+    if (cache && env.now() - cache.at < FRESH_MS) return Promise.resolve(cache);
+    pending ??= (async () => {
+      const found = demo ? { adapters: demo.adapters, sessions: demo.sessions(env.now()) } : await collect(adapters, env);
+      const now = env.now();
+      cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
+      return cache;
+    })().finally(() => { pending = null; });
+    return pending;
+  }
+
+  async function send(body) {
+    const { id, text } = body ?? {};
+    if (typeof id !== "string" || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) return [400, { error: "bad_request" }];
+    // Only sessions the page is showing: an id made up by the caller never reaches an adapter.
+    const session = (await read()).sessions.find((s) => s.id === id);
+    if (!session) return [404, { error: "unknown_session" }];
+    if (session.reply === "none") return [200, { result: "unsupported", detail: null }];
+    if (demo) return [200, { result: "delivered", detail: null }];
+    const adapter = adapters.find((a) => a.id === session.harness);
+    const answer = await adapter.send(env, session.nativeId, text);
+    cache = null;
+    return [200, { result: answer.result, detail: answer.detail ?? null }];
+  }
+
+  const server = createServer((req, res) => {
+    const reply = (code, type, body) => {
+      res.writeHead(code, { ...HEADERS, "Content-Type": `${type}; charset=utf-8` });
+      res.end(body);
+    };
+    const json = (code, data) => reply(code, "application/json", JSON.stringify(data));
+    handle(req, reply, json).catch(() => { if (!res.headersSent) json(500, { error: "internal" }); else res.destroy(); });
+  });
+
+  async function handle(req, reply, json) {
+    // Host: stops another website from reaching this port through its own domain name (DNS rebinding).
+    const { port } = server.address();
+    const host = req.headers.host;
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return json(403, { error: "forbidden" });
+    const origin = req.headers.origin;
+    if (origin !== undefined && origin !== `http://${host}`) return json(403, { error: "forbidden" });
+
+    const path = req.url.split("?")[0];
+    if (req.method === "GET" && Object.hasOwn(FILES, path)) {
+      const [name, type] = FILES[path];
+      return reply(200, type, await readFile(new URL(name, UI)));
+    }
+    if (!path.startsWith("/api/")) return json(404, { error: "not_found" });
+
+    const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
+    if (!timingSafeEqual(digest(given), digest(token))) return json(401, { error: "token" });
+
+    if (req.method === "GET" && path === "/api/state") return json(200, (await read()).state);
+    if (req.method === "POST" && path === "/api/send") {
+      if (!allowReplies) return json(403, { error: "replies_off" });
+      if (origin === undefined || req.headers["content-type"] !== "application/json") return json(403, { error: "forbidden" });
+      const body = await readBody(req);
+      if (body === null) return json(413, { error: "too_large" });
+      let data;
+      try { data = JSON.parse(body); } catch { return json(400, { error: "bad_request" }); }
+      return json(...(await send(data)));
+    }
+    return json(404, { error: "not_found" });
+  }
+
+  return {
+    server, token,
+    /** Tries the port and, if it is taken, the next ones. Port 0 lets the system choose. */
+    async listen(port, tries = 10) {
+      for (let p = port; ; p++) {
+        try {
+          await new Promise((ok, fail) => {
+            server.once("error", fail);
+            server.listen(p, "127.0.0.1", () => { server.off("error", fail); ok(); });
+          });
+          return `http://127.0.0.1:${server.address().port}/`;
+        } catch (e) {
+          if (e.code !== "EADDRINUSE" || p >= port + tries - 1) throw e;
+        }
+      }
+    },
+  };
+}
+
+async function readBody(req) {
+  const parts = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size <= MAX_BODY) parts.push(part); // the rest is read and dropped, so that the 413 gets back
+  }
+  return size > MAX_BODY ? null : Buffer.concat(parts).toString("utf8");
+}

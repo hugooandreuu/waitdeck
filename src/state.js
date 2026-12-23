@@ -1,0 +1,72 @@
+// Joins what the adapters found into the one object the page draws.
+import { readUrgency } from "./core/urgency.js";
+import { readAdvice } from "./core/advice.js";
+
+const LAST_TEXT = 4000;
+const BLOCKED = new Set(["waiting_permission", "waiting_input"]);
+
+/** Topmost ancestor that is in the list. A loop in the data cannot hang it. */
+function rootOf(session, byId) {
+  const seen = new Set([session.id]);
+  let top = session;
+  while (top.parentId && byId.has(top.parentId) && !seen.has(top.parentId)) {
+    top = byId.get(top.parentId);
+    seen.add(top.id);
+  }
+  return top;
+}
+
+export function buildState({ sessions, adapters, version, demo, repliesEnabled, now }) {
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const helpers = new Map();
+  const tops = [];
+  for (const s of sessions) {
+    const root = rootOf(s, byId);
+    // Two sessions that claim to be each other's parent: show both rather than none.
+    if (root === s || rootOf(root, byId) !== root) tops.push(s);
+    else helpers.set(root.id, [...(helpers.get(root.id) ?? []), s]);
+  }
+  return {
+    version, demo, repliesEnabled, adapters,
+    generatedAt: new Date(now).toISOString(),
+    sessions: tops.map(({ edits, ...s }) => {
+      const mine = helpers.get(s.id) ?? [];
+      // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
+      const stuck = mine.find((c) => BLOCKED.has(c.state));
+      const own = readUrgency({ ...s, edits }, now);
+      return {
+        ...s,
+        lastText: s.lastText.slice(0, LAST_TEXT),
+        urgency: stuck && own.level !== 3 ? { ...readUrgency(stuck, now), childId: stuck.id } : own,
+        children: mine.map(({ id, title, state, model, since }) => ({ id, title, state, model, since })),
+      };
+    }),
+    advice: readAdvice(sessions, now),
+  };
+}
+
+/** Asks every adapter at once. One that fails is reported and does not take the others down. */
+export async function collect(adapters, env, timeoutMs = 15_000) {
+  const results = await Promise.all(adapters.map(async (a) => {
+    const info = { id: a.id, name: a.name, found: false, detail: null, error: null };
+    let timer;
+    try {
+      const work = (async () => {
+        Object.assign(info, await a.detect(env));
+        return info.found ? await a.list(env) : [];
+      })();
+      work.catch(() => {}); // it may still fail after the timeout has won
+      const late = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "timeout" })), timeoutMs);
+      });
+      return { info, sessions: await Promise.race([work, late]) };
+    } catch (e) {
+      // Only the code travels to the page: the message could carry a path or a piece of a conversation.
+      info.error = ["format_changed", "not_running", "unreadable", "timeout"].includes(e?.code) ? e.code : "unreadable";
+      return { info, sessions: [] };
+    } finally {
+      clearTimeout(timer);
+    }
+  }));
+  return { adapters: results.map((r) => r.info), sessions: results.flatMap((r) => r.sessions) };
+}

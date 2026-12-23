@@ -1,0 +1,170 @@
+// What the last answer of an agent needs from you, and by when. A reading aid: it never triggers anything.
+// Session state wins; the text is only read when the agent is done. English and Spanish rules run together,
+// on lowercased, accent-free sentences. Every repetition is bounded: agent output can be long and hostile.
+
+const MAX_TEXT = 20000;
+const DAY = 86_400_000;
+
+// First match wins.
+const REQUESTS = [
+  ["confirm", /(?:^|¿|[,:] |\by |\band |\bplease |\bcan you |\bcould you )confirm\b|\bconfirma(?:me|melo|mela|lo|la|los|las)\b|(?:^|[,:] |\by )confirma\b|¿(?:me )?confirmas\b|\bnecesito que (?:me )?confirmes\b|\bneed(?: you to|s you to)? confirm(?:ation)?\b|\bneed your confirmation\b/],
+  ["approval", /\bno (?:puedo|sigo|continuo|avanzo)\b.{0,120}\b(?:sin tu|hasta que)\b|\bsin tu\b.{0,120}\bno (?:puedo|sigo|continuo|avanzo)\b|\bdame (?:el|tu) (?:ok|visto bueno|permiso)\b|\bnecesito (?:tu|el) (?:ok|visto bueno|permiso|aprobacion)\b|\b(?:can't|cannot|won't|will not) (?:\w+ ){0,4}(?:without your|until you)\b|\b(?:need|needs|waiting for|waiting on|await(?:ing)?) your (?:approval|ok|okay|permission|sign-?off|go-?ahead)\b|\bgive me (?:the|your) (?:ok|okay|go-?ahead|approval)\b|(?:^|\bplease |\bcan you |\bcould you )(?:approve|sign off on)\b/],
+  ["decide", /\bnecesito que (?:me digas|decidas|elijas)\b|\bnecesito saber\b|\btu decides\b|\bdecides tu\b|\bdepende de ti\b|(?:^|[,:] |\by )(?:please )?(?:elige|decide|choose|pick)\b|¿[^?]{0,80}\bprefieres\b|\bwhich (?:\w+ ){0,3}(?:do|would) you\b|\byou (?:decide|choose|pick)\b|\byour call\b|\bup to you\b|\blet me know which\b/],
+  ["needs_something", /\b(?:pasa|manda|envia)me(?:lo|la|los|las)?\b|\bnecesito (?:tu|tus|el|la|los|las|un|una)\b|(?:^|[,:] |\bplease |\bcan you |\bcould you |\band )(?:send|paste|share|give|email|forward) me\b|\bi(?: still)? need (?:the|your|a|an|some)\b/],
+  ["your_step", /\byour turn\b|\byou(?:'ll| will)? (?:need|have) to\b|\bi need you to\b|\bte toca\b|\bfalta que (?:tu|me)\b|\bpendiente (?:de )?que \w+es\b|\b(?:waiting (?:on|for)|blocked on) you\b|\bpendiente:|\bnecesito que\b|\b(?:can|could) you\b|\bplease (?:add|sign|renew|check|review|upload|send|share|paste|run|log in|update|create)\b|^(?:revisa|firma|sube|renueva|anade|entra|comprueba)\b/],
+  // Offers: nothing is blocked, so they are never urgent without a date.
+  ["offer", /(?:\bwant me to\b|\bshould i\b|\bshall i\b|\bwould you like\b)[^?]{0,200}\?|¿(?:quieres que|borro|limpio|te parece|lo tienes claro|lo hago|sigo con)\b/],
+  ["tell", /\bdime(?:lo|la)?\b|\btell me\b|\blet me know\b/],
+  ["question", /¿|\?["')\]]{0,3}$/],
+];
+
+const CONDITIONAL = /^(?:[-–—] ?)?(?:(?:y|o|pero|and|or|but|also|so) )?(?:si(?![\p{L}])|if\b|in case\b|should you\b)/u;
+const AGREEMENT = /\bsi (?:estas de acuerdo|te parece|lo ves bien|te encaja|te vale|te va bien)\b|\bif (?:you agree|you're (?:happy|ok|okay|fine)|that works|that sounds|it looks good)\b/;
+const POLITE = /\b(?:if|in case) you(?:'ve| have)?(?: got)? (?:any )?(?:other |more )?(?:questions?|doubts|concerns)\b|\bsi (?:te )?(?:tienes|surge) (?:alguna|cualquier) (?:duda|pregunta)\b|\b(?:let me know|tell me|avisame|dime|dimelo) (?:if|si) (?:anything|something|it breaks|it fails|algo)\b/;
+const NEGATED = /\b(?:no longer|not|never|don't|doesn't|won't|didn't) (?:\w+ )?(?:need|needs|require|requires)\b|\bno need\b|\bnothing (?:else )?(?:is )?(?:needed|required|for you)\b|\b(?:ya )?no (?:te )?(?:necesito|necesitamos|hace falta|tienes que|tienes nada)\b/;
+const NO_RUSH = /\b(?:cuando|en cuanto) (?:(?:lo|la|los|las|me|te) )?\w+(?:es|as)\b|\bcuando (?:quieras|puedas)\b|\bsin prisa\b|\bno es urgente\b|\bno (?:rush|hurry)\b|\bnot urgent\b|\bwhen(?:ever)? you (?:can|have|get|want)\b|\bat your leisure\b/;
+const RHETORICAL = /^(?:why|how did|por que)\b|^¿por que\b/;
+
+const WEEKDAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
+const MONTHS = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
+const EN_MONTH = "(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\b\\.?";
+const ES_MONTH = "(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|abr|ago|dic)\\b";
+const LIMIT = /\b(?:before|by|until|no later than|due(?: on)?|deadline(?: is)?|antes del?|para el|hasta el|como tarde|a mas tardar)\b/g;
+const ISO = /^(\d{4})-(\d{2})-(\d{2})\b/;
+const NUMERIC = /^(\d{1,2})(?:\/(\d{1,2})(?:\/(\d{4}|\d{2}))?|-(\d{1,2})-(\d{4}|\d{2}))(?![\d/])/;
+const MONTH_DAY = new RegExp(`^${EN_MONTH} (\\d{1,2})(?:st|nd|rd|th)?\\b(?:,? (\\d{4}))?`);
+const DAY_MONTH = new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)? (?:of )?${EN_MONTH}(?:,? (\\d{4}))?`);
+const DIA_MES = new RegExp(`^(\\d{1,2}) de ${ES_MONTH}(?: del? (\\d{4}))?`);
+const BARE_DAY = /^(\d{1,2})(?:(?:st|nd|rd|th)\b|(?![\d/.:-]| ?(?:%|€|\w)))/;
+
+const fold = (t) => t.toLowerCase().replaceAll("’", "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const clean = (t) => t.replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1").replace(/[*`#>]+/g, "").replace(/\s+/g, " ").trim();
+const cut = (t, n = 280) => (t.length <= n ? t : `${t.slice(0, n - 1).trimEnd()}…`);
+// Calendar days as integers, so that daylight saving never shifts a date.
+const dayNumber = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
+const isoDay = (n) => new Date(n * DAY).toISOString().slice(0, 10);
+
+/** Paragraphs the agent wrote itself: no fenced code, no quoted lines. */
+function paragraphs(text) {
+  const kept = [];
+  let fenced = false;
+  for (const line of text.slice(-MAX_TEXT).split("\n")) {
+    const trimmed = line.trimStart();
+    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+      if (trimmed.indexOf(trimmed.slice(0, 3), 3) === -1) fenced = !fenced;
+      continue;
+    }
+    if (!fenced && !trimmed.startsWith(">")) kept.push(line);
+  }
+  return kept.join("\n").split(/\n[ \t\r]*\n/).filter((p) => p.trim());
+}
+
+function sentences(paragraph) {
+  const own = paragraph.replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|"[^"\n]{0,300}"/g, "…");
+  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+/);
+}
+
+/** Day number of a calendar date, or null if it does not exist. Without a year, the next one that makes sense. */
+function calendar(day, month, year, written) {
+  const make = (y) => {
+    const d = new Date(Date.UTC(y, month - 1, day));
+    return d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? d.getTime() / DAY : null;
+  };
+  if (year) return make(Number(year) % 100 + 2000);
+  const thisYear = new Date(written * DAY).getUTCFullYear();
+  const found = make(thisYear);
+  return found !== null && written - found < 180 ? found : make(thisYear + 1);
+}
+
+/** The date written right after "before", "antes del" and friends. */
+function dateAt(rest, written, spanish) {
+  const text = rest.replace(/^ ?(?:(?:the|el|del|dia|day|this|next|este|proximo) ){0,3}/, "").trimStart();
+  const weekday = /^([a-z]+)\b,? ?/.exec(text);
+  if (weekday && Object.hasOwn(WEEKDAYS, weekday[1])) {
+    const exact = dateAt(text.slice(weekday[0].length), written, spanish);
+    return exact ?? written + (((WEEKDAYS[weekday[1]] - new Date(written * DAY).getUTCDay() + 7) % 7) || 7);
+  }
+  let m;
+  if ((m = ISO.exec(text))) return calendar(+m[3], +m[2], m[1], written);
+  if ((m = NUMERIC.exec(text))) {
+    const a = +m[1], b = +(m[2] ?? m[4]), year = m[3] ?? m[5];
+    if (a > 12 || a === b) return calendar(a, b, year, written);
+    if (b > 12) return calendar(b, a, year, written);
+    return spanish ? calendar(a, b, year, written) : null; // ambiguous: better no date than a wrong one
+  }
+  if ((m = MONTH_DAY.exec(text))) return calendar(+m[2], MONTHS[m[1].slice(0, 3)], m[3], written);
+  if ((m = DAY_MONTH.exec(text))) return calendar(+m[1], MONTHS[m[2].slice(0, 3)], m[3], written);
+  if ((m = DIA_MES.exec(text))) return calendar(+m[1], MONTHS[m[2].slice(0, 3)], m[3], written);
+  // "by the 28th", "antes del 18": only with an article in front.
+  if (/^ ?(?:the|el) /.test(rest) && (m = BARE_DAY.exec(text))) {
+    const base = new Date(written * DAY);
+    return calendar(+m[1], base.getUTCMonth() + 1 + (+m[1] < base.getUTCDate() ? 1 : 0), base.getUTCFullYear(), written);
+  }
+  return null;
+}
+
+function deadline(sentence, written, spanish) {
+  if (/(?<!\bde )(?<!\bpor )\bhoy\b|\besta (?:tarde|noche)\b|\b(?:today(?!'s)|tonight|eod|end of (?:the )?day)\b/.test(sentence)) return written;
+  if (/\bpasado manana\b|\bday after tomorrow\b/.test(sentence)) return written + 2;
+  if (/\btomorrow(?!'s)\b|(?<!\bla )(?<!\besta )(?<!\bcada )\bmanana\b/.test(sentence)) return written + 1;
+  for (const m of sentence.matchAll(LIMIT)) {
+    const start = m.index + m[0].length;
+    // "antes del 29" and "para el 29" keep their article for the bare-day case.
+    const article = /(?:\bdel|\bel)$/.test(m[0]) ? " el" : "";
+    const found = dateAt(article + sentence.slice(start, start + 60), written, spanish);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/** The strongest request in the text, or null. Ties go to the later one. */
+function ask(text, written, today) {
+  const all = paragraphs(text);
+  const folded = fold(text.slice(-MAX_TEXT));
+  const spanish = (folded.match(/\b(?:el|la|de|que|los|para|antes|por)\b/g)?.length ?? 0) > (folded.match(/\b(?:the|you|and|to|is|of|before)\b/g)?.length ?? 0);
+  let best = null;
+  all.forEach((paragraph, index) => {
+    const list = sentences(paragraph);
+    list.forEach((raw, position) => {
+      const sentence = fold(raw);
+      // "if it fails, tell me" asks for nothing; "if you agree, confirm" does.
+      if (CONDITIONAL.test(raw.toLowerCase()) && !raw.includes("?") && !AGREEMENT.test(sentence)) return;
+      if (POLITE.test(sentence)) return;
+      // "I don't need the logo, but I need the fonts": only what follows the "but" still counts.
+      const wanted = NEGATED.test(sentence) ? (sentence.split(/, (?:but|pero) /)[1] ?? "") : sentence;
+      let code = REQUESTS.find(([, pattern]) => pattern.test(wanted))?.[0];
+      if (!code) return;
+      // Early questions are usually rhetorical ones that the answer itself resolves.
+      if (code === "question" && (index < all.length - 3 || (RHETORICAL.test(sentence) && position < list.length - 1))) return;
+      const due = deadline(sentence, written, spanish);
+      let level = 2;
+      if (due !== null) level = due - today <= 2 ? 3 : 2;
+      else if (code === "offer" || NO_RUSH.test(sentence)) level = 1;
+      if (code === "offer") code = "question";
+      if (due !== null) code = due < today ? "overdue" : due === today ? "due_today" : due === today + 1 ? "due_tomorrow" : "due_on";
+      if (!best || level >= best.level) best = { level, code, due: due === null ? null : isoDay(due), quote: cut(clean(paragraph)) };
+    });
+  });
+  return best;
+}
+
+const urgency = (level, code, quote = "") => ({ level, code, due: null, quote });
+const lastParagraph = (text) => cut(clean(paragraphs(text).at(-1) ?? ""));
+
+export function readUrgency(session, now = Date.now()) {
+  const text = session.lastText ?? "";
+  const { state, stateReason } = session;
+  if (state === "waiting_permission") return urgency(3, "permission", lastParagraph(text));
+  if (state === "waiting_input") return urgency(3, "input", lastParagraph(text));
+  if (state === "error") {
+    const code = stateReason === "quota" ? "cut_quota" : stateReason === "connection" ? "cut_connection" : "cut";
+    return urgency(2, code, lastParagraph(text));
+  }
+  if (state === "working") return urgency(null, "working"); // a queued message goes out by itself when it finishes
+  if (session.queued) return urgency(2, "queued_unsent", lastParagraph(text));
+  if (state !== "done") return urgency(null, "unknown");
+
+  const written = new Date(session.lastActivityAt ?? now);
+  const today = dayNumber(new Date(now));
+  return ask(text, Number.isNaN(written.getTime()) ? today : dayNumber(written), today) ?? urgency(0, "none");
+}

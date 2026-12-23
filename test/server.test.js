@@ -1,0 +1,127 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { request } from "node:http";
+import { createWaitdeck } from "../src/server.js";
+import { buildState, collect } from "../src/state.js";
+import { demoSessions } from "../src/demo.js";
+
+const sent = [];
+const adapter = {
+  id: "t3", name: "T3 Code",
+  detect: async () => ({ found: true, detail: null }),
+  list: async () => demoSessions().filter((s) => s.harness === "t3"),
+  send: async (env, id, text) => { sent.push([id, text]); return { result: "delivered", detail: null }; },
+};
+const env = { home: "/nowhere", platform: "linux", now: () => Date.now(), run: () => assert.fail("must not run anything") };
+const open = createWaitdeck({ adapters: [adapter], env, allowReplies: true });
+const readOnly = createWaitdeck({ adapters: [adapter], env });
+
+before(async () => { await open.listen(0); await readOnly.listen(0); });
+after(() => { open.server.close(); readOnly.server.close(); });
+
+/** node:http instead of fetch, because fetch does not let a test lie about Host. */
+function call(deck, path, { method = "GET", headers = {}, body } = {}) {
+  const { port } = deck.server.address();
+  return new Promise((ok, fail) => {
+    const req = request({ host: "127.0.0.1", port, path, method, headers: { Host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+      let text = "";
+      res.on("data", (d) => (text += d)).on("end", () => ok({ status: res.statusCode, headers: res.headers, text, json: () => JSON.parse(text) }));
+    });
+    req.on("error", fail);
+    req.end(body);
+  });
+}
+const auth = (deck) => ({ Authorization: `Bearer ${deck.token}` });
+const post = (deck, data, extra = {}) => call(deck, "/api/send", {
+  method: "POST", body: typeof data === "string" ? data : JSON.stringify(data),
+  headers: { ...auth(deck), Origin: `http://127.0.0.1:${deck.server.address().port}`, "Content-Type": "application/json", ...extra },
+});
+
+test("listens on this computer only", () => assert.equal(open.server.address().address, "127.0.0.1"));
+
+test("reading needs the token", async () => {
+  assert.equal((await call(open, "/api/state")).status, 401);
+  assert.equal((await call(open, "/api/state", { headers: { Authorization: "Bearer nope" } })).status, 401);
+  assert.equal((await call(open, `/api/state?t=${open.token}`)).status, 401);
+  assert.equal((await call(open, "/api/state", { headers: auth(readOnly) })).status, 401);
+  assert.equal((await call(open, "/api/state", { headers: auth(open) })).status, 200);
+});
+
+test("another host name or another website is turned away even with the token", async () => {
+  assert.equal((await call(open, "/api/state", { headers: { ...auth(open), Host: "evil.example" } })).status, 403);
+  assert.equal((await call(open, "/", { headers: { Host: "evil.example" } })).status, 403);
+  assert.equal((await call(open, "/api/state", { headers: { ...auth(open), Origin: "https://evil.example" } })).status, 403);
+  assert.equal((await call(open, "/api/state", { headers: { ...auth(open), Origin: "null" } })).status, 403);
+});
+
+test("only the listed files are served", async () => {
+  for (const path of ["/../package.json", "/%2e%2e/package.json", "/src/server.js", "/__proto__", "/constructor"]) {
+    assert.equal((await call(open, path)).status, 404, path);
+  }
+});
+
+test("every answer carries the strict policy", async () => {
+  const { headers } = await call(open, "/api/state", { headers: auth(open) });
+  assert.match(headers["content-security-policy"], /default-src 'none'/);
+  assert.doesNotMatch(headers["content-security-policy"], /unsafe/);
+  assert.equal(headers["access-control-allow-origin"], undefined);
+  assert.equal(headers["cache-control"], "no-store");
+});
+
+test("replies are off unless asked for", async () => {
+  const r = await post(readOnly, { id: "t3:checkout", text: "ok" });
+  assert.equal(r.status, 403);
+  assert.equal((await call(readOnly, "/api/state", { headers: auth(readOnly) })).json().repliesEnabled, false);
+  assert.equal(sent.length, 0);
+});
+
+test("a reply reaches the adapter exactly as written", async () => {
+  const text = `yes "$(rm -rf /)" & echo %PATH% \n línea ñ`;
+  assert.deepEqual((await post(open, { id: "t3:checkout", text })).json(), { result: "delivered", detail: null });
+  assert.deepEqual(sent.pop(), ["checkout", text]);
+});
+
+test("bad replies never reach the adapter", async () => {
+  assert.equal((await post(open, { id: "t3:invented", text: "hi" })).status, 404);
+  assert.equal((await post(open, { id: "t3:checkout", text: "  " })).status, 400);
+  assert.equal((await post(open, { id: ["t3:checkout"], text: "hi" })).status, 400);
+  assert.equal((await post(open, "null")).status, 400);
+  assert.equal((await post(open, "{")).status, 400);
+  assert.equal((await post(open, { id: "t3:checkout", text: "x".repeat(120_000) })).status, 413);
+  assert.equal((await post(open, { id: "t3:checkout", text: "hi" }, { "Content-Type": "text/plain" })).status, 403);
+  assert.equal((await post(open, { id: "t3:checkout", text: "hi" }, { Origin: "http://localhost:1" })).status, 403);
+  assert.equal(sent.length, 0);
+});
+
+test("one broken adapter does not take the others down, and its message stays here", async () => {
+  const broken = { ...adapter, id: "x", name: "X", list: async () => { throw new Error("secret path"); } };
+  const slow = { ...adapter, id: "y", name: "Y", list: () => new Promise(() => {}) };
+  const r = await collect([broken, slow, adapter], env, 50);
+  assert.deepEqual(r.adapters.map((a) => a.error), ["unreadable", "timeout", null]);
+  assert.ok(r.sessions.length > 0);
+  assert.doesNotMatch(JSON.stringify(r.adapters), /secret/);
+});
+
+const state = (sessions) => buildState({ sessions, adapters: [], version: "0", demo: false, repliesEnabled: false, now: Date.now() });
+
+test("helpers hang from the session that launched them, whatever the depth", () => {
+  const all = demoSessions();
+  const grandchild = { ...all.find((s) => s.id === "t3:load"), id: "t3:deep", nativeId: "deep", parentId: "t3:backfill" };
+  const { sessions } = state([...all, grandchild]);
+  assert.deepEqual(sessions.find((s) => s.id === "t3:sessions").children.map((c) => c.id), ["t3:backfill", "t3:load", "t3:deep"]);
+  assert.ok(!sessions.some((s) => s.id === "t3:deep"));
+  assert.ok(sessions.every((s) => !("edits" in s)));
+});
+
+test("a helper stuck on a permission makes its parent urgent", () => {
+  const all = demoSessions().map((s) => (s.id === "t3:load" ? { ...s, state: "waiting_permission" } : s));
+  const parent = state(all).sessions.find((s) => s.id === "t3:sessions");
+  assert.equal(parent.urgency.level, 3);
+  assert.equal(parent.urgency.childId, "t3:load");
+});
+
+test("a loop of parents hangs nothing and hides nobody", () => {
+  const [a, b] = demoSessions();
+  const { sessions } = state([{ ...a, parentId: b.id }, { ...b, parentId: a.id }]);
+  assert.equal(sessions.length, 2);
+});
