@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import t3 from "../src/adapters/t3.js";
+
+const ROOT = "11111111-2222-4333-8444-555555555555";
+const CHILD = "22222222-3333-4444-8555-666666666666";
+const SIDE = "33333333-4444-4555-8666-777777777777";
+const CLOSED = "44444444-5555-4666-8777-888888888888";
+const AT = "2026-03-10T12:00:00.000Z";
+const END = "2026-03-10T12:05:00.000Z";
+const P = "orchestration_v2_projection_";
+
+function fixture(t) {
+  const home = mkdtempSync(join(tmpdir(), "waitdeck-t3-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  return { home, platform: "win32", now: () => Date.parse(END) };
+}
+
+test("projects T3 runs, children, activity and requests from a read-only snapshot", async (t) => {
+  const env = fixture(t);
+  assert.deepEqual(await t3.detect(env), { found: false, detail: null });
+  assert.deepEqual(await t3.list(env), []);
+  const root = join(env.home, ".t3");
+  mkdirSync(join(root, "userdata"), { recursive: true });
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin", "t3.cmd"), "@rem test fixture");
+  writeFileSync(join(root, "userdata", "environment-id"), "local env\n");
+  const db = new DatabaseSync(join(root, "userdata", "statev2.sqlite"));
+  db.exec("PRAGMA journal_mode = WAL");
+  db.exec([
+    ["projection_projects", "project_id,title,workspace_root"],
+    [P + "threads", "thread_id,project_id,title,created_at,updated_at,archived_at,deleted_at,payload_json"],
+    [P + "runs", "thread_id,run_id,ordinal,status,requested_at,completed_at,payload_json"],
+    [P + "messages", "thread_id,message_id,run_id,role,created_at,payload_json"],
+    [P + "subagents", "thread_id,status,started_at"],
+    [P + "runtime_requests", "thread_id,kind,status,created_at"],
+    [P + "plans", "thread_id,run_id,payload_json"],
+    [P + "turn_items", "thread_id,run_id,type,updated_at,payload_json"],
+  ].map(([table, columns]) => "CREATE TABLE " + table + " (" + columns + ")").join(";\n"));
+  const insert = (table, ...values) =>
+    db.prepare("INSERT INTO " + table + " VALUES (" + values.map(() => "?").join(",") + ")").run(...values);
+  insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+  for (const [id, payload, archived] of [
+    [ROOT, { modelSelection: { model: "gpt-6.2-sol" }, branch: "sample" }, null],
+    [CHILD, { lineage: { relationshipToParent: "subagent", parentThreadId: ROOT } }, null],
+    [SIDE, { lineage: { relationshipToParent: "side_chat", parentThreadId: ROOT } }, null],
+    [CLOSED, {}, END],
+  ]) insert(P + "threads", id, "demo", "Fixture", AT, END, archived, null, JSON.stringify(payload));
+
+  insert(P + "runs", ROOT, "run-1", 1, "completed", AT, END, '{"userMessageId":"ask-1"}');
+  insert(P + "runs", ROOT, "run-2", 2, "running", END, null, '{"userMessageId":"ask-2"}');
+  insert(P + "runs", ROOT, "run-3", 3, "queued", END, null, '{}');
+  insert(P + "messages", ROOT, "ask-1", "run-1", "user", AT,
+    JSON.stringify({ text: "<environment_context>Noise</environment_context>\nBuild a small calculator", createdBy: "user" }));
+  insert(P + "messages", ROOT, "answer", "run-1", "assistant", END, '{"text":"**Calculator ready.**"}');
+  insert(P + "messages", ROOT, "ask-2", "run-2", "user", END, '{"text":"sigue","createdBy":"user"}');
+  insert(P + "subagents", ROOT, "running", END);
+  insert(P + "runtime_requests", ROOT, "user_input", "pending", END);
+  insert(P + "plans", ROOT, "run-2", '{"steps":[{"status":"running","text":"Check keys"}]}');
+  insert(P + "turn_items", ROOT, "run-1", "compaction", AT, "{}");
+  insert(P + "turn_items", ROOT, "run-2", "file_change", AT,
+    JSON.stringify({ fileName: "src/key.js", diffStr: "@@ -1 +1,2 @@\n-old\n+new\n+extra" }));
+  insert(P + "turn_items", ROOT, "run-2", "command_execution", END, '{"input":"secret command"}');
+
+  try {
+    const rows = await t3.list(env);
+    const parent = rows.find((row) => row.nativeId === ROOT);
+    assert.equal(rows.length, 3);
+    assert.equal(parent.project, "Demo");
+    assert.equal(parent.state, "waiting_input");
+    assert.equal(parent.since, END);
+    assert.equal(parent.queued, true);
+    assert.equal(parent.reply, "queued");
+    assert.equal(parent.model, "Sol 6.2");
+    assert.equal(parent.openUrl, "t3code://threads/local%20env/" + ROOT);
+    assert.equal(parent.lastText, "**Calculator ready.**");
+    assert.deepEqual(parent.turns, [{ asked: "Build a small calculator", startedAt: AT, endedAt: null,
+      state: "working", answer: "**Calculator ready.**" }]);
+    assert.deepEqual(parent.tasks, [{ status: "in_progress", text: "Check keys" }]);
+    assert.equal(parent.compactions, 1);
+    assert.deepEqual(parent.counts, { commands: 1, files: 1, searches: 0, subagents: 1 });
+    assert.deepEqual(parent.edits, [{ path: "C:\\work\\demo\\src\\key.js", at: AT, added: 2, removed: 1 }]);
+    assert.equal(rows.find((row) => row.nativeId === CHILD).parentId, parent.id);
+    assert.equal(rows.find((row) => row.nativeId === CLOSED).closed, true);
+    assert.equal(rows.find((row) => row.nativeId === CLOSED).reply, "none");
+
+    db.exec("UPDATE " + P + "runtime_requests SET status = 'resolved'");
+    const refreshed = (await t3.list(env)).find((row) => row.nativeId === ROOT);
+    assert.equal(refreshed.state, "working");
+    assert.deepEqual(refreshed.activity, { code: "command", detail: null });
+  } finally {
+    db.exec("ALTER TABLE " + P + "threads RENAME COLUMN title TO renamed_title");
+    await assert.rejects(t3.list(env), { code: "format_changed" });
+    db.close();
+  }
+});
+
+test("T3 send validates the UUID and uses stdin through a fixed Windows command", async () => {
+  const text = 'Hello "world" & %PATH%\nSecond line';
+  const calls = [];
+  const env = { home: "C:\\Fixture Home", platform: "win32", run: async (...args) => {
+    calls.push(args);
+    return { code: 0, timedOut: false };
+  } };
+  assert.equal((await t3.send(env, ROOT + "\n", text)).result, "failed");
+  assert.equal((await t3.send(env, ROOT, "  ")).result, "failed");
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await t3.send(env, ROOT, text), { result: "delivered", detail: null });
+  assert.deepEqual(calls, [["cmd.exe", ["/d", "/s", "/c", '"".\\t3.cmd" thread send ' + ROOT + ' -"'], {
+    input: text, timeoutMs: 60_000, cwd: join(env.home, ".t3", "bin"), windowsVerbatimArguments: true,
+  }]]);
+  env.run = async () => ({ code: null, timedOut: true });
+  assert.deepEqual(await t3.send(env, ROOT, text), { result: "failed", detail: "check_thread_before_retry" });
+});

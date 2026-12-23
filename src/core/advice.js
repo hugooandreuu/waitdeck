@@ -80,6 +80,7 @@ export function readAdvice(sessions, now = Date.now()) {
     ...waitingLong(live, now),
     ...quota(live, now),
     ...noReview(live, sessions),
-    ...live.filter((s) => s.compactions >= 2).map((s) => advice(`compacted:${s.id}`, "compacted", "watch", [s.id], { times: s.compactions })),
+    ...live.filter((s) => s.compactions >= 2 && now - Date.parse(s.lastActivityAt) < 86_400_000)
+      .sort((a, b) => b.compactions - a.compactions).slice(0, 3).map((s) => advice(`compacted:${s.id}`, "compacted", "watch", [s.id], { times: s.compactions })),
   ];
 }

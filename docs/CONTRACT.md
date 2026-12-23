@@ -42,7 +42,7 @@ export default {
   model,                         // "Opus 5.6" | null
   parentId,                      // id of the session that launched it, or null
   openUrl,                       // link that opens it in its app, or null
-  closed,                        // the user already archived/settled it in its app
+  closed,                        // archived/settled in its app; for Claude Code and Codex also: not open and untouched for 2 days
   queued,                        // there is an unsent queued message
   reply: "now"|"queued"|"none",
   turns: [{ asked, startedAt, endedAt, state: "working"|"done"|"cut", answer }],   // oldest first, last 12, asked/answer max 1500 chars
@@ -77,7 +77,7 @@ Urgency is a reading aid: it never triggers an action.
 | `waiting_long` | level >= 2 and more than 5 min since `since` | `{ minutes }` ; only the longest one, plus `others: n` |
 | `quota_out` / `quota_near` | cut by quota / usedPercent >= 80 | `{ usedPercent, resetsAt }` one per harness |
 | `no_review` | done, more than 50 changed lines in total and no child or sibling session started later in the same cwd that reads as a review | `{ lines, files }` |
-| `compacted` | compactions >= 2 | `{ times }` |
+| `compacted` | compactions >= 2 and active in the last 24 h; the three with most | `{ times }` |
 
 ## HTTP (127.0.0.1 only, token in `Authorization: Bearer`)
 
