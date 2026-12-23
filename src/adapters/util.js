@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { posix, win32 } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 export const WEEK = 7 * 86_400_000;
@@ -35,6 +36,9 @@ export function run(cmd, args, { input, timeoutMs = 5_000, cwd, windowsVerbatimA
   });
 }
 
+/** No -wal and no -journal next to it: nobody has the database open, so its file cannot change under us. */
+export const atRest = (file) => !existsSync(file + "-wal") && !existsSync(file + "-journal");
+
 export function openDatabase(file) {
   // Node 22 may emit an experimental warning when this built-in is first loaded.
   const emit = process.emitWarning;
@@ -49,7 +53,8 @@ export function openDatabase(file) {
   } finally {
     process.emitWarning = emit;
   }
-  const db = new DatabaseSync(file, { readOnly: true });
+  // Reading a WAL database at rest would leave -wal and -shm files in somebody else's folder. "immutable" does not.
+  const db = new DatabaseSync(atRest(file) ? pathToFileURL(file).href + "?immutable=1" : file, { readOnly: true });
   try { db.exec("PRAGMA busy_timeout = 100"); }
   catch (error) { db.close(); throw error; }
   return db;
@@ -119,7 +124,8 @@ export function readRecentLog(file, since, cache, parse, tailBytes = 2 * 1024 * 
     // Include the preceding byte so a line aligned with the cutoff is preserved.
     const tailOffset = tailStart > 0 ? tailStart - 1 : 0;
     const tail = readSegment(fd, tailOffset, size - tailOffset, tailStart > 0, false);
-    const value = { mtimeMs, size, ino, data: parse(head, tail) };
+    const value = { mtimeMs, size, ino, data: null };
+    try { value.data = parse(head, tail, tailStart > 0); } catch { value.data = undefined; }
     cache.set(file, value);
     return value;
   } catch (error) {
@@ -130,7 +136,34 @@ export function readRecentLog(file, since, cache, parse, tailBytes = 2 * 1024 * 
   }
 }
 
-export function pruneLogs(cache, seen) {
+/**
+ * Reads many logs so that a bad one costs only itself. `parse` returns null for a session that does not belong here and
+ * undefined for a file it cannot make sense of. If nothing at all could be read, that is reported instead of "no sessions".
+ */
+export function logReader(since, cache, parse, tailBytes) {
+  const seen = new Set();
+  let known = 0, strange = 0, failure;
+  return {
+    read(file) {
+      let log;
+      try { log = readRecentLog(file, since, cache, parse, tailBytes); }
+      catch (error) { failure ??= error; return null; }
+      if (!log) return null;
+      seen.add(file);
+      if (log.data !== undefined) known++;
+      else if (log.size > 4096) strange++; // smaller ones are sessions opened and left without a word
+      return log.data ? log : null;
+    },
+    finish() {
+      pruneLogs(cache, seen);
+      if (known) return;
+      if (failure) throw failure;
+      if (strange) throw adapterError("format_changed");
+    },
+  };
+}
+
+function pruneLogs(cache, seen) {
   for (const file of cache.keys()) if (!seen.has(file)) cache.delete(file);
 }
 
@@ -155,7 +188,21 @@ export function requestText(text) {
   let value = typeof text === "string" ? text.trim() : "";
   let match;
   while ((match = initialContext.exec(value))) value = value.slice(match[0].length);
-  return value.trim();
+  // Wrappers the apps put around what the person wrote, chose or scheduled. The limits keep hostile text fast.
+  const task = /^<scheduled-task\b[^<>]{0,500}>/.exec(value)?.[0];
+  if (task) return /\bname="([^"]*)"/.exec(task)?.[1] ?? "";
+  const [first, ...replies] = value.replace(/<\/?pasted_content\b[^<>]{0,100}>/g, "").split("<send_user_message_question_reply>");
+  return (first + replies.map((part) => {
+    const [json, ...rest] = part.split("</send_user_message_question_reply>"), answers = parseJson(json);
+    return (Array.isArray(answers) ? answers.map((item) => [item?.question, item?.answer]
+      .filter((text) => typeof text === "string").join(" ")).join("\n") : "") + rest.join("");
+  }).join("")).trim();
+}
+
+/** The turns to show. One that began before the part that is read has no request, so it only counts while it is the latest. */
+export function shownTurns(turns, fallback) {
+  return turns.filter((turn) => !turn.partial || turn === turns.at(-1)).map(({ partial, asked, startedAt, endedAt, state, answer }) =>
+    ({ asked: asked || (partial && fallback.asked) || "", startedAt: startedAt ?? fallback.at, endedAt, state, answer }));
 }
 
 export function messageText(content) {

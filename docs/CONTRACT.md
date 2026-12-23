@@ -1,6 +1,6 @@
 # Waitdeck: contract between the pieces
 
-Node >= 22.13, plain JavaScript (ESM on the server, classic scripts in `ui/`), **no runtime dependencies**, no build step to run it.
+Node >= 22.15, plain JavaScript (ESM on the server, classic scripts in `ui/`), **no runtime dependencies**, no build step to run it.
 Everything the server sends is data and codes; every visible sentence lives in `ui/i18n.js` (English and Spanish).
 If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 
@@ -25,7 +25,7 @@ export default {
   async send(env, nativeId, text) {} // -> { result: "delivered"|"queued"|"unsupported"|"failed", detail: string|null }
 }
 ```
-`env = { home, platform, now: () => number, run(cmd, args, {input, timeoutMs}) }`. Tests inject it. `run` never uses a shell with user text.
+`env = { home, platform, now: () => number, run(cmd, args, {input, timeoutMs}), claudeHome?, codexHome? }`, the last two from `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. Tests inject it. One file or thread that cannot be read is skipped; `list` throws only when nothing could be read. `run` never uses a shell with user text.
 
 ## Session (what an adapter returns)
 

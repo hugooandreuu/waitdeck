@@ -1,12 +1,20 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { cleanToolName, cut, detectPath, editPath, entries, iso, jsonLines, lineChanges, messageText, modelName,
-  openDatabase, pathName, pruneLogs, readRecentLog, requestText, session, STALE, unsupported, WEEK } from "./util.js";
+import { cleanToolName, cut, detectPath, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
+  openDatabase, pathName, requestText, session, shownTurns, STALE, unsupported, WEEK } from "./util.js";
 
 const logs = new Map();
 const RELEVANT = /"type"\s*:\s*"(?:session_meta|response_item|event_msg|turn_context|compacted|token_usage_record)"/;
 const ENDED = { done: "done", cut: "error" }; // a turn left open and silent stays unknown
 const DONE = new Set(["task_complete", "turn_complete", "turn_aborted"]);
+const WORK = new Set(["function_call", "custom_tool_call", "function_call_output", "custom_tool_call_output", "reasoning"]);
+
+/** "quota", "connection" or null. The code is a word, or an object with a single key when it carries details. */
+function failureReason(error) {
+  const info = error?.codex_error_info, code = typeof info === "string" ? info : Object.keys(info ?? {})[0] ?? "";
+  if (code === "usage_limit_exceeded") return "quota";
+  return /connection|stream|overloaded|internal_server|too_many_failed/.test(code) ? "connection" : null;
+}
 
 function quotaFrom(limits) {
   if (!limits) return null;
@@ -25,12 +33,12 @@ function fileEdits(changes, cwd, at) {
   for (const [file, change] of records) {
     const path = editPath(change?.move_path || file, cwd);
     if (!path) continue;
-    const lines = typeof change.content === "string" && change.content.length ?
+    const lines = typeof change?.content === "string" && change.content.length ?
       change.content.replace(/\r?\n$/, "").split("\n").length : 0;
-    const kind = typeof change.type === "string" ? change.type.toLowerCase() : "";
+    const kind = typeof change?.type === "string" ? change.type.toLowerCase() : "";
     const counts = kind === "add" ? { added: lines, removed: 0 } : kind === "delete" ?
-      { added: 0, removed: lines } : lineChanges(change.unified_diff ?? change.diff);
-    if (typeof change.content !== "string" && ["add", "delete"].includes(kind)) {
+      { added: 0, removed: lines } : lineChanges(change?.unified_diff ?? change?.diff);
+    if (typeof change?.content !== "string" && ["add", "delete"].includes(kind)) {
       if (kind === "add") counts.added = null;
       else counts.removed = null;
     }
@@ -39,14 +47,21 @@ function fileEdits(changes, cwd, at) {
   return edits;
 }
 
-function parseLog(head, tail) {
+function parseLog(head, tail, partial) {
   const data = { turns: [], firstRequest: "", lastText: "", compactions: 0, quota: null };
-  let turn, pending;
+  let turn, pending, talked = false;
+  const open = (id, asked, startedAt, partial = false) => {
+    turn = { id, asked, partial, startedAt, endedAt: null, state: "working", answer: "", commands: 0, searches: 0, subagents: 0, edits: [],
+      questions: new Set(), failure: null };
+    data.turns.push(turn);
+    if (data.turns.length > 12) data.turns.shift();
+  };
   for (const [text, historyOnly] of [[head, Boolean(head)], [tail, false]]) {
     for (const row of jsonLines(text, RELEVANT)) {
       const p = row.payload;
       if (!p || typeof p !== "object") continue;
       if (row.type === "session_meta") {
+        if (data.meta) continue; // a helper may carry a copy of its parent's
         if (p.originator === "T3 Code") return null;
         const { id, timestamp, git, source } = p;
         data.meta = { id, timestamp, branch: git?.branch, parent: source?.subagent?.thread_spawn?.parent_thread_id };
@@ -62,6 +77,8 @@ function parseLog(head, tail) {
       const asked = event === "user_message" ? requestText(p.message) :
         message && p.role === "user" ? requestText(messageText(p.content)) : "";
       if (asked) data.firstRequest ||= cut(asked, 1500);
+      if (asked || partial || (message && p.role === "user" && Array.isArray(p.content) &&
+        p.content.some((block) => block?.type === "input_image"))) talked = true;
       if (row.type === "compacted" || event === "context_compacted") data.compactions++;
       if (row.type === "turn_context") {
         data.cwd = p.cwd ?? data.cwd;
@@ -77,14 +94,14 @@ function parseLog(head, tail) {
           turn.endedAt = startedAt;
           turn.state = "cut";
         }
-        turn = { id: p.turn_id, asked: pending ?? "", startedAt, endedAt: null, state: "working", answer: "",
-          commands: 0, searches: 0, subagents: 0, edits: [] };
-        data.turns.push(turn);
-        if (data.turns.length > 12) data.turns.shift();
+        open(p.turn_id, pending ?? "", startedAt);
         pending = null;
         data.activity = { code: "starting", detail: null };
         continue;
       }
+      if (partial && !turn && (DONE.has(event) || event === "item_completed" || event === "agent_message" ||
+        (row.type === "response_item" && (WORK.has(p.type) || (message && p.role === "assistant")))))
+        open(p.turn_id, "", at, true); // it began before the part that is read
       if (asked) {
         const prompt = cut(asked, 1500);
         if (turn?.state === "working") {
@@ -100,10 +117,21 @@ function parseLog(head, tail) {
         if (answer && (!finished || finished === turn)) data.lastText = answer;
         if (finished) {
           finished.endedAt = iso(p.completed_at) ?? at;
-          finished.state = event === "turn_aborted" || p.error ? "cut" : "done";
+          if (p.error) finished.failure = failureReason(p.error);
+          finished.state = event === "turn_aborted" || p.error || finished.failure ? "cut" : "done";
+          finished.questions.clear();
           if (answer) finished.answer = cut(answer, 1500);
         }
         continue;
+      }
+      // Some errors are only notices. One that explains a cut counts unless the turn goes on afterwards.
+      if (event === "error" && turn) turn.failure = failureReason(p);
+      else if (turn && (event === "item_completed" || event === "agent_message" || row.type === "response_item")) turn.failure = null;
+      if (turn && row.type === "response_item") {
+        if (p.type === "function_call" && /^request_user_input/.test(p.name ?? "")) {
+          turn.questions.add(p.call_id);
+          turn.questionAt = at;
+        } else if (p.type === "function_call_output") turn.questions.delete(p.call_id);
       }
       if ((message && p.role === "assistant") || event === "agent_message") {
         const answer = message ? messageText(p.content) : p.message;
@@ -140,7 +168,7 @@ function parseLog(head, tail) {
       }
     }
   }
-  return data.meta?.id && data.firstRequest ? data : null;
+  return data.meta?.id ? (talked ? data : null) : undefined;
 }
 
 function readTitles(file) {
@@ -159,18 +187,19 @@ function readTitles(file) {
 function fromLog(log, titles, now) {
   const { data, mtimeMs } = log, { meta } = data;
   const title = titles.get(meta.id), latest = data.turns.at(-1);
-  const working = latest?.state === "working" && now - mtimeMs < 10 * 60_000;
+  const asking = latest?.state === "working" && latest.questions.size > 0;
+  const working = !asking && latest?.state === "working" && now - mtimeMs < 10 * 60_000;
   const lastActivityAt = data.lastAt ?? new Date(mtimeMs).toISOString();
   const parent = meta.parent;
   return session("codex", meta.id, {
-    title: cut(title?.title || data.firstRequest, 160), cwd: data.cwd, branch: meta.branch ?? null,
+    title: cut(title?.title || data.firstRequest || "Untitled", 160), cwd: data.cwd, branch: meta.branch ?? null,
     createdAt: iso(meta.timestamp) ?? data.turns[0]?.startedAt ?? lastActivityAt, lastActivityAt,
-    since: (working ? latest.startedAt : latest?.endedAt) ?? lastActivityAt, state: working ? "working" : ENDED[latest?.state] ?? "unknown",
-    stateReason: !working && latest?.state === "cut" ? "interrupted" : null,
+    since: (asking ? latest.questionAt : working ? latest.startedAt : latest?.endedAt) ?? lastActivityAt,
+    state: asking ? "waiting_input" : working ? "working" : ENDED[latest?.state] ?? "unknown",
+    stateReason: latest?.state === "cut" ? latest.failure ?? "interrupted" : null,
     model: data.model ?? modelName(title?.model), parentId: typeof parent === "string" ? "codex:" + parent : null,
     lastText: data.lastText, closed: Boolean(title?.archived) || (!working && now - mtimeMs > STALE),
-    turns: data.turns.map(({ asked, startedAt, endedAt, state, answer }) =>
-      ({ asked, startedAt: startedAt ?? lastActivityAt, endedAt, state, answer })),
+    turns: shownTurns(data.turns, { at: lastActivityAt }),
     activity: working ? data.activity ?? { code: "starting", detail: null } : null,
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: latest?.subagents ?? 0 },
@@ -182,32 +211,32 @@ function calendarDirectories(root, pattern) {
   return entries(root).filter((entry) => entry.isDirectory() && pattern.test(entry.name)).map((entry) => join(root, entry.name));
 }
 
-const sessionsPath = (env) => join(env.home, ".codex", "sessions");
+const codexHome = (env) => env.codexHome || join(env.home, ".codex");
+const sessionsPath = (env) => join(codexHome(env), "sessions");
 
 export default {
   id: "codex",
   name: "Codex",
   async detect(env) { return detectPath(sessionsPath(env)); },
   async list(env) {
-    const root = sessionsPath(env), now = env.now(), found = new Map(), seen = new Set();
+    const root = sessionsPath(env), now = env.now(), found = new Map();
+    const reader = logReader(now - WEEK, logs, parseLog);
     for (const year of calendarDirectories(root, /^\d{4}$/)) {
       for (const month of calendarDirectories(year, /^(0[1-9]|1[0-2])$/)) {
         for (const day of calendarDirectories(month, /^(0[1-9]|[12]\d|3[01])$/)) {
           for (const entry of entries(day)) {
             if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
-            const file = join(day, entry.name), log = readRecentLog(file, now - WEEK, logs, parseLog);
+            const log = reader.read(join(day, entry.name));
             if (!log) continue;
-            seen.add(file);
-            if (!log.data) continue;
             const id = log.data.meta.id;
             if (!found.has(id) || found.get(id).mtimeMs < log.mtimeMs) found.set(id, log);
           }
         }
       }
     }
-    pruneLogs(logs, seen);
+    reader.finish();
     if (!found.size) return [];
-    const titles = readTitles(join(env.home, ".codex", "state_5.sqlite"));
+    const titles = readTitles(join(codexHome(env), "state_5.sqlite"));
     return [...found.values()].map((log) => fromLog(log, titles, now));
   },
   async send() { return unsupported(); },

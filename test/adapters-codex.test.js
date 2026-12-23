@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import codex from "../src/adapters/codex.js";
+import { requestText } from "../src/adapters/util.js";
 
 const AT = "2026-03-10T12:00:00.000Z";
 const END = "2026-03-10T12:05:00.000Z";
@@ -76,4 +77,79 @@ test("Codex reads first-line metadata, recent turn markers and the current quota
   assert.equal(ended.lastText, "**Ready.**");
   now += 5 * 86400_000;
   assert.deepEqual(await codex.list(env), []);
+});
+
+async function readAll(t, files, now = Date.parse(END)) {
+  const home = mkdtempSync(join(tmpdir(), "waitdeck-codex-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const day = join(home, ".codex", "sessions", "2026", "03", "10");
+  mkdirSync(day, { recursive: true });
+  for (const [name, text] of Object.entries(files)) {
+    writeFileSync(join(day, name + ".jsonl"), text);
+    utimesSync(join(day, name + ".jsonl"), new Date(END), new Date(END));
+  }
+  return codex.list({ home, now: () => now });
+}
+const output = (size) => line("response_item", { type: "function_call_output", call_id: "x", output: "z".repeat(size) });
+const BIG = 2 * 1024 * 1024 + 200 * 1024;
+
+test("Codex follows a turn that began before the part that is read", async (t) => {
+  const start = meta("big") + event("task_started", { turn_id: "one" }) + prompt + output(BIG) + output(10);
+  const [open] = await readAll(t, { big: start });
+  assert.equal(open.state, "working");
+  assert.equal(open.title, "Implement the calculator");
+  const [ended] = await readAll(t, { big: start + event("task_complete", { turn_id: "one", last_agent_message: "Ready. Shall I push?" }, END) });
+  assert.equal(ended.state, "done");
+  assert.equal(ended.lastText, "Ready. Shall I push?");
+  const picture = line("response_item", { type: "message", role: "user", content: [{ type: "input_image", image_url: "z".repeat(250 * 1024) }] });
+  const [untitled] = await readAll(t, { image: meta("image") + event("task_started") + picture + output(BIG) + output(10) });
+  assert.equal(untitled.title, "Untitled");
+});
+
+test("Codex tells running out of quota from being interrupted", async (t) => {
+  const start = (id) => meta(id) + event("task_started", { turn_id: "one" }) + prompt;
+  const limit = { message: "limit", codex_error_info: "usage_limit_exceeded" };
+  const end = (extra) => event("task_complete", { turn_id: "one", ...extra }, END);
+  const rows = await readAll(t, {
+    a: start("a") + end({ error: limit }),
+    b: start("b") + event("error", limit) + end(),
+    c: start("c") + end({ error: { codex_error_info: { response_stream_disconnected: { http_status_code: 502 } } } }),
+    d: start("d") + event("turn_aborted", { turn_id: "one", reason: "interrupted" }, END),
+    e: start("e") + event("error", limit) + event("agent_message", { message: "Back." }) + end(),
+  });
+  assert.deepEqual(rows.map((row) => [row.nativeId, row.state, row.stateReason]).sort(), [
+    ["a", "error", "quota"], ["b", "error", "quota"], ["c", "error", "connection"], ["d", "error", "interrupted"], ["e", "done", null]]);
+});
+
+test("Codex waits for you while its question has no answer", async (t) => {
+  const asking = meta("ask") + event("task_started", { turn_id: "one" }) + prompt +
+    line("response_item", { type: "function_call", name: "request_user_input", call_id: "q" });
+  const late = Date.parse(END) + 3_600_000;
+  assert.equal((await readAll(t, { ask: asking }, late))[0].state, "waiting_input");
+  const answered = asking + line("response_item", { type: "function_call_output", call_id: "q", output: "yes" });
+  assert.equal((await readAll(t, { ask: answered }))[0].state, "working");
+});
+
+test("an answer chosen in the Codex app reads as a person would say it", () => {
+  const wrap = (json) => "<send_user_message_question_reply>\n" + json + "\n</send_user_message_question_reply>";
+  assert.equal(requestText(wrap(JSON.stringify([{ questionItemId: "1", question: "Which city?", answer: "Valencia" }]))), "Which city? Valencia");
+  assert.equal(requestText(wrap("not json")), "");
+  for (const junk of ["<pasted_content ", "<send_user_message_question_reply>", '<scheduled-task name="']) {
+    const start = performance.now();
+    requestText(junk.repeat(20_000));
+    assert.ok(performance.now() - start < 500, junk);
+  }
+});
+
+test("one Codex file cannot hide or replace another", async (t) => {
+  const child = line("session_meta", { id: "child", cwd: "/work/demo", source: { subagent: { thread_spawn: { parent_thread_id: "parent" } } } });
+  const rows = await readAll(t, {
+    parent: meta("parent") + event("task_started") + prompt,
+    child: child + meta("parent") + event("task_started") + prompt +
+      event("item_completed", { item: { type: "FileChange", changes: { "a.js": null } } }),
+    broken: meta("broken") + event("task_started") + prompt + event("item_completed", { item: { type: "FileChange", changes: [null] } }),
+  });
+  assert.deepEqual(rows.map((row) => [row.id, row.parentId]).sort(),
+    [["codex:broken", null], ["codex:child", "codex:parent"], ["codex:parent", null]]);
+  await assert.rejects(readAll(t, { odd: line("session_header", { id: "odd", padding: "z".repeat(5000) }) }), { code: "format_changed" });
 });

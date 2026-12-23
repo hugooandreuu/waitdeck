@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -20,16 +20,10 @@ function fixture(t) {
   return { home, platform: "win32", now: () => Date.parse(END) };
 }
 
-test("projects T3 runs, children, activity and requests from a read-only snapshot", async (t) => {
-  const env = fixture(t);
-  assert.deepEqual(await t3.detect(env), { found: false, detail: null });
-  assert.deepEqual(await t3.list(env), []);
-  const root = join(env.home, ".t3");
-  mkdirSync(join(root, "userdata"), { recursive: true });
-  mkdirSync(join(root, "bin"));
-  writeFileSync(join(root, "bin", "t3.cmd"), "@rem test fixture");
-  writeFileSync(join(root, "userdata", "environment-id"), "local env\n");
-  const db = new DatabaseSync(join(root, "userdata", "statev2.sqlite"));
+function database(env) {
+  const folder = join(env.home, ".t3", "userdata");
+  mkdirSync(folder, { recursive: true });
+  const db = new DatabaseSync(join(folder, "statev2.sqlite"));
   db.exec("PRAGMA journal_mode = WAL");
   db.exec([
     ["projection_projects", "project_id,title,workspace_root"],
@@ -43,6 +37,19 @@ test("projects T3 runs, children, activity and requests from a read-only snapsho
   ].map(([table, columns]) => "CREATE TABLE " + table + " (" + columns + ")").join(";\n"));
   const insert = (table, ...values) =>
     db.prepare("INSERT INTO " + table + " VALUES (" + values.map(() => "?").join(",") + ")").run(...values);
+  return { db, insert, folder };
+}
+
+test("projects T3 runs, children, activity and requests from a read-only snapshot", async (t) => {
+  const env = fixture(t);
+  assert.deepEqual(await t3.detect(env), { found: false, detail: null });
+  assert.deepEqual(await t3.list(env), []);
+  const root = join(env.home, ".t3");
+  mkdirSync(join(root, "userdata"), { recursive: true });
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin", "t3.cmd"), "@rem test fixture");
+  writeFileSync(join(root, "userdata", "environment-id"), "local env\n");
+  const { db, insert } = database(env);
   insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
   for (const [id, payload, archived] of [
     [ROOT, { modelSelection: { model: "gpt-6.2-sol" }, branch: "sample" }, null],
@@ -117,4 +124,50 @@ test("T3 send validates the UUID and uses stdin through a fixed Windows command"
   assert.deepEqual(await t3.send(env, ROOT, text), { result: "queued", detail: null });
   env.run = async () => ({ code: null, timedOut: true });
   assert.deepEqual(await t3.send(env, ROOT, text), { result: "failed", detail: "check_thread_before_retry" });
+});
+
+test("T3 at rest is read without leaving files, and a dead run is not working", async (t) => {
+  const env = fixture(t), { db, insert, folder } = database(env);
+  insert("projection_projects", "demo", "Demo", "/work/demo");
+  insert(P + "threads", ROOT, "demo", "Fixture", AT, END, null, null, "{}");
+  insert(P + "threads", CHILD, "demo", "Cut", AT, END, null, null, "{}");
+  insert(P + "threads", SIDE, "demo", "Broken", AT, END, null, null, "{not json");
+  insert(P + "runs", ROOT, "run-1", 1, "running", AT, null, "{}");
+  insert(P + "plans", ROOT, "run-1", '{"steps":{"text":"not a list"}}');
+  insert(P + "runs", CHILD, "run-1", 1, "completed", AT, AT, "{}");
+  insert(P + "runs", CHILD, "run-2", 2, "failed", AT, END, "{}");
+  insert(P + "messages", CHILD, "answer", "run-1", "assistant", AT, '{"text":"Fixed the API Error notice."}');
+  db.close();
+  const before = readdirSync(folder), find = async (id) => (await t3.list(env)).find((row) => row.nativeId === id);
+  assert.equal((await t3.list(env)).length, 2);
+  assert.equal((await find(ROOT)).state, "working");
+  assert.deepEqual((await find(ROOT)).tasks, []);
+  assert.equal((await find(CHILD)).stateReason, null);
+  assert.deepEqual(readdirSync(folder), before);
+  env.now = () => Date.parse(END) + 9 * 86_400_000;
+  assert.equal((await find(ROOT)).state, "unknown");
+  env.now = () => Date.parse(END);
+  writeFileSync(join(folder, "server-runtime.json"), JSON.stringify({ pid: 2 ** 30 }));
+  assert.equal((await find(ROOT)).state, "unknown");
+});
+
+test("T3 reads again only the thread that moved", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  insert("projection_projects", "demo", "Demo", "/work/demo");
+  for (const id of [ROOT, CHILD]) {
+    insert(P + "threads", id, "demo", "Fixture", AT, AT, null, null, "{}");
+    insert(P + "runs", id, "run-1", 1, "completed", AT, AT, "{}");
+  }
+  try {
+    const first = await t3.list(env);
+    db.prepare("UPDATE " + P + "threads SET updated_at = ? WHERE thread_id = ?").run(END, ROOT);
+    insert(P + "messages", ROOT, "answer", "run-1", "assistant", END, '{"text":"New answer"}');
+    const second = await t3.list(env), of = (rows, id) => rows.find((row) => row.nativeId === id);
+    assert.equal(of(second, ROOT).lastText, "New answer");
+    assert.equal(of(second, CHILD), of(first, CHILD));
+  } finally {
+    db.exec("DROP TABLE projection_projects");
+    await assert.rejects(t3.list(env), { code: "format_changed" }); // and lets go of the file
+    db.close();
+  }
 });

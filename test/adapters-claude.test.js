@@ -26,7 +26,7 @@ test("Claude combines live status and bounded logs, excluding duplicates and emp
     { sessionId: ID, status: "waiting", waitingFor: "permission", startedAt: AT },
     { sessionId: DUPLICATE, status: "busy" },
   ];
-  const env = { home, platform: process.platform, now: () => now, run: async (_cmd, args) => {
+  const env = { home, platform: "linux", now: () => now, run: async (_cmd, args) => {
     assert.deepEqual(args, ["agents", "--json"]);
     calls++;
     return { code: 0, stdout: JSON.stringify(live) };
@@ -85,4 +85,93 @@ test("Claude combines live status and bounded logs, excluding duplicates and emp
   now += 3 * 86400_000;
   assert.equal((await claude.list(env)).find((row) => row.nativeId === ID).closed, true);
   assert.deepEqual(await claude.send(env, ID, "Reply"), { result: "unsupported", detail: null });
+});
+
+async function readOne(t, text, live = [], extra = {}) {
+  const home = mkdtempSync(join(tmpdir(), "waitdeck-claude-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const project = join(home, ".claude", "projects", "demo");
+  mkdirSync(project, { recursive: true });
+  const file = join(project, ID + ".jsonl");
+  writeFileSync(file, text);
+  utimesSync(file, new Date(END), new Date(END));
+  const env = { home, platform: "linux", now: () => Date.parse(END), run: async () => ({ code: 0, stdout: JSON.stringify(live) }), ...extra };
+  return (await claude.list(env))[0];
+}
+const say = (text, stop = "end_turn", extra) => line(assistant([{ type: "text", text }], stop, extra));
+
+test("Claude's own rows are not taken for requests", async (t) => {
+  const ended = line(user("Build it")) + say("Ready. Shall I ship it?");
+  const local = await readOne(t, ended + line(user("<command-name>/model</command-name>\n<command-args></command-args>")) +
+    line(user("<local-command-stdout>Set model</local-command-stdout>")));
+  assert.equal(local.state, "done");
+  assert.equal(local.turns.length, 1);
+  assert.equal(local.lastText, "Ready. Shall I ship it?");
+
+  const stopped = await readOne(t, ended + line(user("Now the docs")) + line(user([{ type: "text", text: "[Request interrupted by user]" }])));
+  assert.equal(stopped.state, "error");
+  assert.equal(stopped.stateReason, "interrupted");
+  assert.deepEqual(stopped.turns.map((turn) => [turn.asked, turn.state]), [["Build it", "done"], ["Now the docs", "cut"]]);
+
+  const notice = ended + line(user("<task-notification>\n<status>completed</status></task-notification>"));
+  assert.equal((await readOne(t, notice)).state, "unknown");
+  const carried = await readOne(t, notice + say("The helper is done too."));
+  assert.equal(carried.state, "done");
+  assert.deepEqual(carried.turns.map((turn) => turn.asked), ["Build it"]);
+
+  const reminded = await readOne(t, ended + line(user("<system-reminder>Internal</system-reminder>")) + say("Noted."));
+  assert.deepEqual([reminded.state, reminded.turns.length], ["done", 1]);
+
+  const skill = await readOne(t, line(user("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>src</command-args>")) + say("Fine."));
+  assert.equal(skill.turns[0].asked, "/review src");
+});
+
+test("Claude says why a turn was cut, until it goes on", async (t) => {
+  const failed = (error) => line(user("Build it")) + say("API Error", "stop_sequence", { isApiErrorMessage: true, error });
+  for (const [error, reason] of [["rate_limit", "quota"], ["server_error", "connection"], ["authentication_failed", null]]) {
+    const row = await readOne(t, failed(error));
+    assert.deepEqual([row.state, row.stateReason, row.turns[0].state], ["error", reason, "cut"]);
+  }
+  const back = await readOne(t, failed("rate_limit") + say("Done now."));
+  assert.deepEqual([back.state, back.stateReason, back.turns[0].state], ["done", null, "done"]);
+});
+
+test("Claude keeps a session whose request is outside the part that is read", async (t) => {
+  const picture = line(user([{ type: "image", source: { data: "z".repeat(250 * 1024) } }]));
+  const row = await readOne(t, picture + line({ type: "attachment", padding: "z".repeat(900 * 1024) }) + line(assistant([
+    { type: "tool_use", id: "edit-1", name: "Edit", input: { file_path: "/work/demo/a.js" } }], "tool_use")) +
+    line(user([{ type: "tool_result", tool_use_id: "edit-1", content: "ok" }])),
+  [{ sessionId: ID, status: "waiting", waitingFor: "permission" }]);
+  assert.equal(row.title, "Untitled");
+  assert.equal(row.state, "waiting_permission");
+  assert.equal(row.turns.length, 1);
+  assert.equal(row.edits.length, 1);
+});
+
+test("Claude shows what was asked when only its own record of it is read", async (t) => {
+  const gap = line({ type: "attachment", padding: "z".repeat(1000 * 1024) });
+  const typed = await readOne(t, line(user("First")) + gap + say("Going on.") + line({ type: "last-prompt", lastPrompt: "Now the second" }));
+  assert.deepEqual(typed.turns.map((turn) => turn.asked), ["Now the second"]);
+
+  const scheduled = await readOne(t, line(user('<scheduled-task name="nightly" file="/x/nightly.md">\nDo it\n</scheduled-task>')) + gap +
+    say("Going on.") + line({ type: "last-prompt" }));
+  assert.deepEqual([scheduled.title, scheduled.turns[0].asked], ["nightly", "nightly"]);
+
+  const older = await readOne(t, line(user("First")) + gap + say("The end of something.") + line(user('<pasted_content id="1f">\nThe log\n</pasted_content id="1f">\nFix it')));
+  assert.deepEqual(older.turns.map((turn) => turn.asked), ["The log\n\nFix it"]);
+});
+
+test("Claude installed with npm on Windows is started through cmd.exe", async (t) => {
+  let call;
+  const row = await readOne(t, line(user("Build it")), [], { platform: "win32", run: async (...args) => {
+    call = args;
+    return { code: 0, stdout: JSON.stringify([{ sessionId: ID, status: "busy" }]) };
+  } });
+  assert.deepEqual(call.slice(0, 2), ["cmd.exe", ["/d", "/s", "/c", "claude agents --json"]]);
+  assert.equal(row.state, "working");
+});
+
+test("Claude reports a format it does not know instead of an empty board", async (t) => {
+  await assert.rejects(readOne(t, line({ kind: "message", padding: "z".repeat(5000) })), { code: "format_changed" });
+  assert.equal(await readOne(t, line({ kind: "greeting" })), undefined);
 });

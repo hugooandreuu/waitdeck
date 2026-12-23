@@ -5,7 +5,7 @@
   "type": "module",
   "bin": { "waitdeck": "bin/waitdeck.js" },
   "files": ["bin", "src", "ui", "README.md", "README.es.md", "SECURITY.md", "LICENSE"],
-  "engines": { "node": ">=22.13" },
+  "engines": { "node": ">=22.15" },
   "scripts": {
     "start": "node bin/waitdeck.js",
     "demo": "node bin/waitdeck.js --demo",

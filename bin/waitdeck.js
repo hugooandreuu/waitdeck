@@ -24,7 +24,7 @@ Read-only unless you pass --allow-replies. Nothing leaves this computer.`;
 const fail = (text) => { console.error(text); process.exit(1); };
 
 const [major, minor] = process.versions.node.split(".").map(Number);
-if (major < 22 || (major === 22 && minor < 13)) fail(`Waitdeck needs Node 22.13 or newer. This is ${process.version}.`);
+if (major < 22 || (major === 22 && minor < 15)) fail(`Waitdeck needs Node 22.15 or newer. This is ${process.version}.`);
 
 let options;
 try {
@@ -49,7 +49,8 @@ const { adapters } = await import("../src/adapters/index.js");
 const { run } = await import("../src/adapters/util.js");
 const { demoSessions } = await import("../src/demo.js");
 
-const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run };
+const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run,
+  claudeHome: process.env.CLAUDE_CONFIG_DIR, codexHome: process.env.CODEX_HOME };
 const demo = options.demo && {
   adapters: adapters.map(({ id, name }) => ({ id, name, found: true, detail: null, error: null })),
   sessions: demoSessions,

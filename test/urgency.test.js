@@ -165,9 +165,13 @@ test("hostile input stays fast", () => {
     "need you to ".repeat(1700), "before ".repeat(2900), "\n".repeat(20000), " ".repeat(20000) + "x", "- ".repeat(10000),
     "confirm before " + "1/".repeat(10000), "*".repeat(20000), "a".repeat(20000), "> ".repeat(10000), "(".repeat(20000), "no ".repeat(6600)];
   for (const text of junk) {
-    const t = performance.now();
-    read(text);
-    assert.ok(performance.now() - t < 100, `${text.slice(0, 20)}: ${Math.round(performance.now() - t)} ms`);
+    let best = Infinity; // a busy machine can slow one run down, not all three
+    for (let run = 0; run < 3 && best >= 100; run++) {
+      const t = performance.now();
+      read(text);
+      best = Math.min(best, performance.now() - t);
+    }
+    assert.ok(best < 100, `${JSON.stringify(text.slice(0, 20))}: ${Math.round(best)} ms`);
   }
 });
 

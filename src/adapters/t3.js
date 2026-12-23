@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
-import { adapterError, cleanToolName, cut, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
+import { adapterError, atRest, cleanToolName, cut, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
   requestText, run, session, UUID } from "./util.js";
 
 const P = "orchestration_v2_projection_";
 const ACTIVE = new Set(["preparing", "starting", "running", "waiting"]);
 const CUT = new Set(["failed", "interrupted", "cancelled"]);
 const snapshots = new WeakMap();
+const QUIET = 6 * 3_600_000; // T3 Code writes to a running thread all the time: one this silent was left behind by a crash
 const ACTIVITY = {
   file_change: "edit", command_execution: "command", file_search: "search_files", web_search: "search_web",
   subagent: "subagent", reasoning: "thinking", compaction: "compacting", assistant_message: "writing", dynamic_tool: "tool",
@@ -43,6 +44,16 @@ function environmentId(file) {
   catch { return ""; }
 }
 
+/** True only when T3 Code left its process id behind and that process is gone: nothing can be running then. */
+function serverGone(file) {
+  try {
+    const { pid } = JSON.parse(readFileSync(join(dirname(file), "server-runtime.json"), "utf8"));
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0); // signal 0 only asks whether it exists
+    return false;
+  } catch (error) { return error.code === "ESRCH"; }
+}
+
 function executable(env) {
   const local = join(binPath(env), env.platform === "win32" ? "t3.cmd" : "t3");
   if (existsSync(local)) return local;
@@ -56,7 +67,7 @@ function releaseSnapshot(env) {
   if (!cached) return;
   snapshots.delete(env);
   clearTimeout(cached.timer);
-  cached.db.close();
+  cached.db?.close();
 }
 
 function statements(db) {
@@ -82,11 +93,8 @@ function statements(db) {
   };
 }
 
-function readThread(row, p, project, group, queries, environment, canReply) {
+function readThread(row, p, project, group, { runs, waiting, activeSubs, silent }, queries, environment, canReply) {
   const tid = row.thread_id;
-  const runs = queries.runs.all(tid);
-  const waiting = queries.pending.get(tid);
-  const activeSubs = queries.activeSubs.get(tid);
   const messages = new Map(), answers = new Map();
   let lastText = "", lastMessageAt = null;
   for (const message of queries.messages.iterate(tid)) {
@@ -119,7 +127,7 @@ function readThread(row, p, project, group, queries, environment, canReply) {
   const cwd = p.worktreePath || project?.workspace_root || null;
   const closed = Boolean(row.archived_at || p.archivedAt || p.settledOverride === "settled" ||
     (p.settledAt && p.settledOverride !== "active"));
-  const working = ACTIVE.has(latest?.status) || activeSubs.n > 0;
+  const working = !silent && (ACTIVE.has(latest?.status) || activeSubs.n > 0);
   const queued = runs.some((entry) => entry.status === "queued");
   const recentTurns = turns.slice(-12), recent = new Set(recentTurns);
   const currentRuns = new Set([...runTurns].filter(([, turn]) => turn === turns.at(-1)).slice(-300).map(([id]) => id));
@@ -145,8 +153,9 @@ function readThread(row, p, project, group, queries, environment, canReply) {
   counts.subagents = Math.max(counts.subagents, activeSubs.n);
   const plan = queries.plan.all(tid).find((row) => currentRuns.has(row.run_id));
   const statuses = { pending: "pending", running: "in_progress", in_progress: "in_progress", completed: "completed" };
-  const tasks = (plan ? JSON.parse(plan.steps ?? "[]") : [])
-    .filter((step) => Object.hasOwn(statuses, step.status) && typeof step.text === "string")
+  const steps = plan ? JSON.parse(plan.steps ?? "[]") : [];
+  const tasks = (Array.isArray(steps) ? steps : [])
+    .filter((step) => Object.hasOwn(statuses, step?.status) && typeof step.text === "string")
     .map((step) => ({ text: cut(cleanRequest(step.text), 140), status: statuses[step.status] }));
   const state = waiting ? (waiting.kind.includes("input") ? "waiting_input" : "waiting_permission") :
     working ? "working" : CUT.has(latest?.status) ? "error" : latest?.status === "completed" ? "done" : "unknown";
@@ -155,7 +164,7 @@ function readThread(row, p, project, group, queries, environment, canReply) {
   return session("t3", tid, {
     title: row.title || "Untitled", project: group, cwd, branch: p.branch || null,
     createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(lastText, 20000),
-    stateReason: state === "error" ? errorReason(latest.status, failure, lastText) : null,
+    stateReason: state === "error" ? errorReason(latest.status, failure, answers.get(latest.run_id)?.text ?? "") : null,
     model: modelName(p.modelSelection?.model),
     parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,
     openUrl: environment ? "t3code://threads/" + encodeURIComponent(environment) + "/" + encodeURIComponent(tid) : null,
@@ -173,39 +182,59 @@ export default {
     const file = dbPath(env);
     if (!existsSync(file)) { releaseSnapshot(env); return []; }
     try {
-      const { ino, dev, birthtimeMs } = statSync(file);
-      const identity = [file, ino, dev, birthtimeMs].join(":");
+      const { ino, dev, birthtimeMs, mtimeMs, size } = statSync(file), resting = atRest(file);
+      const identity = [file, ino, dev, birthtimeMs, resting].join(":");
       let cached = snapshots.get(env);
       if (cached?.identity !== identity) {
         releaseSnapshot(env);
-        cached = { identity, db: openDatabase(file) };
+        cached = { identity, db: resting ? null : openDatabase(file), threads: new Map() };
         snapshots.set(env, cached);
       }
       clearTimeout(cached.timer);
       cached.timer = setTimeout(() => releaseSnapshot(env), 5_000).unref();
-      const { db } = cached;
-      const version = db.prepare("PRAGMA data_version").get().data_version;
+      const now = env.now(), gone = serverGone(file);
       const environment = environmentId(file), canReply = Boolean(executable(env));
-      if (cached.version === version && cached.environment === environment && cached.canReply === canReply) return cached.sessions;
+      // The minutes are here because a silent thread stops counting as working without anything being written.
+      const version = [resting ? mtimeMs + "/" + size : cached.db.prepare("PRAGMA data_version").get().data_version,
+        environment, canReply, gone, Math.floor(now / 600_000)].join(":");
+      if (cached.version === version) return cached.sessions;
+      if (resting) cached.db = openDatabase(file); // closed again below: nobody else has it open
+      const { db } = cached;
       db.exec("BEGIN");
       const q = statements(db);
       const projects = new Map(q.projects.all().map((row) => [row.project_id, row]));
-      const groups = new Map(), sessions = [];
+      const groups = new Map(), sessions = [], threads = new Map();
+      let broken;
       for (const row of q.threads.iterate()) {
-        const p = JSON.parse(row.payload_json);
-        if (["side_chat", "side"].includes(p.lineage?.relationshipToParent)) continue;
-        const project = projects.get(row.project_id ?? p.projectId);
-        const group = p.group?.name || project?.title || pathName(p.worktreePath || project?.workspace_root) || "No project";
-        const key = group.toLowerCase();
-        if (!groups.has(key)) groups.set(key, group);
-        sessions.push(readThread(row, p, project, groups.get(key), q, environment, canReply));
+        try {
+          const p = JSON.parse(row.payload_json);
+          if (["side_chat", "side"].includes(p.lineage?.relationshipToParent)) continue;
+          const project = projects.get(row.project_id ?? p.projectId);
+          const name = p.group?.name || project?.title || pathName(p.worktreePath || project?.workspace_root) || "No project";
+          const key = name.toLowerCase();
+          if (!groups.has(key)) groups.set(key, name);
+          const group = groups.get(key), tid = row.thread_id;
+          const status = { runs: q.runs.all(tid), waiting: q.pending.get(tid), activeSubs: q.activeSubs.get(tid),
+            silent: gone || now - Date.parse(row.updated_at) > QUIET };
+          // T3 Code moves updated_at with every message and step, so an unchanged thread is not read again.
+          const print = JSON.stringify([row, group, project?.workspace_root, status, environment, canReply]);
+          const old = cached.threads.get(tid);
+          const value = old?.print === print ? old.value : readThread(row, p, project, group, status, q, environment, canReply);
+          threads.set(tid, { print, value });
+          sessions.push(value);
+        } catch (error) {
+          if (error.code === "ERR_SQLITE_ERROR") throw error;
+          broken ??= error; // one thread that cannot be understood does not hide the others
+        }
       }
       db.exec("COMMIT");
-      Object.assign(cached, { version, environment, canReply, sessions });
+      if (resting) { db.close(); cached.db = null; }
+      if (broken && !sessions.length) throw broken;
+      Object.assign(cached, { version, sessions, threads });
       return sessions;
     } catch (error) {
       releaseSnapshot(env);
-      const changed = error instanceof SyntaxError || /no such (?:table|column)|malformed JSON/i.test(error.message);
+      const changed = error instanceof SyntaxError || error instanceof TypeError || /no such (?:table|column)|malformed JSON/i.test(error.message);
       throw adapterError(changed ? "format_changed" : "unreadable", error);
     }
   },

@@ -1,24 +1,50 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cleanToolName, cut, detectPath, editPath, entries, iso, jsonLines, messageText, modelName, parseJson,
-  pathName, pruneLogs, readRecentLog, requestText, run, session, STALE, unsupported, UUID, WEEK } from "./util.js";
+import { cleanToolName, cut, detectPath, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
+  pathName, requestText, run, session, shownTurns, STALE, unsupported, UUID, WEEK } from "./util.js";
 
 const logs = new Map(), liveCache = new WeakMap();
-const RELEVANT = /"type"\s*:\s*"(?:user|assistant|system|custom-title|ai-title|agent-name|relocated)"/;
+const RELEVANT = /"type"\s*:\s*"(?:user|assistant|system|custom-title|ai-title|agent-name|relocated|last-prompt)"/;
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit"]);
 
-function isHuman(row) {
+const FAILURES = { rate_limit: "quota", server_error: "connection" };
+
+/** What a "user" row really is. Claude Code also writes its own notices, local commands and interruptions there. */
+function userRow(row) {
   const content = row.message?.content;
-  return row.type === "user" && !row.isMeta && !row.toolUseResult &&
-    (typeof content === "string" || (Array.isArray(content) && content.some((block) =>
-      ["text", "image", "document"].includes(block?.type))));
+  if (row.type !== "user" || row.isMeta || row.toolUseResult || row.isCompactSummary) return null;
+  if (typeof content !== "string" && !(Array.isArray(content) && content.some((block) =>
+    ["text", "image", "document"].includes(block?.type)))) return null;
+  const text = messageText(content).trimStart();
+  if (/^\[Request interrupted by user/.test(text)) return "interrupted";
+  if (/^<(?:command-name|local-command-[a-z]+|bash-(?:input|stdout|stderr))>/.test(text)) return "local"; // /model, /clear, !ls: the agent does not answer
+  const reminder = text && !requestText(text) && !(Array.isArray(content) && content.some((block) => ["image", "document"].includes(block?.type)));
+  return reminder || /^<task-notification>/.test(text) ? "notice" : "asked";
 }
 
-function parseLog(head, tail) {
-  const data = { turns: [], firstRequest: "", compactions: 0, lastText: "", sideAgents: new Set(), hasUser: false };
-  let turn, answerId;
+function askedText(row) {
+  const text = requestText(messageText(row.message?.content));
+  const command = /^<command-message>[\s\S]*?<command-name>([^<]*)<\/command-name>(?:\s*<command-args>([\s\S]*?)<\/command-args>)?/.exec(text);
+  return cut(command ? (command[1] + " " + (command[2] ?? "")).trim() : text, 1500);
+}
+
+function parseLog(head, tail, partial) {
+  const data = { turns: [], firstRequest: "", compactions: 0, lastText: "", sideAgents: new Set() };
+  let turn, answerId, known = false, talked = false;
+  const open = (asked, at, partial = false) => {
+    turn = { asked, partial, startedAt: at, state: "working", endedAt: null, answer: "", edits: [], commands: 0, searches: 0, subagents: 0 };
+    data.turns.push(turn);
+    if (data.turns.length > 12) data.turns.shift();
+  };
+  const resume = (at) => {
+    data.completed = false;
+    data.failure = null;
+    data.stateAt = at;
+    if (turn) { turn.state = "working"; turn.endedAt = null; }
+  };
   for (const [part, historyOnly] of [[head, Boolean(head)], [tail, false]]) {
     for (const row of jsonLines(part, RELEVANT)) {
+      known = true;
       if (row.entrypoint === "t3-code" || row.entrypointInherited === "t3-code") return null;
       if (/^sdk-/.test(row.entrypoint ?? "")) return null; // `claude -p` and SDK scripts: nobody is in that conversation
       if (row.isSidechain) {
@@ -28,14 +54,16 @@ function parseLog(head, tail) {
       if (row.type === "custom-title" && row.customTitle) data.customTitle = row.customTitle;
       if (row.type === "ai-title" && row.aiTitle) data.aiTitle = row.aiTitle;
       if (row.type === "agent-name" && row.agentName) data.agentName = row.agentName;
+      // Without a text, nobody has typed anything: the session still follows the request that opened it (a scheduled task).
+      if (row.type === "last-prompt") data.lastPrompt = cut(requestText(row.lastPrompt), 1500) || data.lastPrompt || data.firstRequest;
       if (row.type === "relocated" && row.relocatedCwd) data.cwd = row.relocatedCwd;
-      const human = isHuman(row);
+      const kind = userRow(row), human = kind === "asked";
       if (human) {
-        const asked = requestText(messageText(row.message?.content));
-        if (asked) data.firstRequest ||= cut(asked, 1500);
-        data.hasUser = true;
+        data.firstRequest ||= askedText(row);
+        talked = true;
       }
       if (row.type === "user" || row.type === "assistant") {
+        if (partial) talked = true; // the request may be in the part that is not read
         data.cwd = row.cwd || data.cwd;
         data.branch = row.gitBranch || data.branch;
       }
@@ -52,19 +80,23 @@ function parseLog(head, tail) {
           turn.state = "cut";
           turn.endedAt = at;
         }
-        turn = { asked: cut(requestText(messageText(row.message?.content)), 1500), startedAt: at,
-          state: "working", endedAt: null, answer: "", edits: [], commands: 0, searches: 0, subagents: 0 };
-        data.turns.push(turn);
-        if (data.turns.length > 12) data.turns.shift();
+        open(askedText(row), at);
+        resume(at);
         data.activity = { code: "starting", detail: null };
-        data.stateAt = at;
-        data.completed = false;
         answerId = null;
+      }
+      if (kind === "notice") resume(at); // a helper finished: the agent carries on with the same request
+      if (kind === "interrupted") {
+        data.completed = false;
+        data.failure = { reason: "interrupted" };
+        data.stateAt = at;
+        if (turn) { turn.state = "cut"; turn.endedAt = at; }
       }
       if (row.type === "system" && row.subtype === "compact_boundary") {
         data.activity = { code: "compacting", detail: null };
       }
-      if (row.type === "user" && !human) {
+      if (partial && !turn && (row.type === "assistant" || (row.type === "user" && !kind && !row.isMeta))) open("", at, true); // it began before the part that is read
+      if (row.type === "user" && !kind) {
         const blocks = row.message?.content;
         if (turn && Array.isArray(blocks)) {
           const errors = new Set(blocks.filter((block) => block?.type === "tool_result" && block.is_error)
@@ -74,6 +106,8 @@ function parseLog(head, tail) {
       }
       if (row.type !== "assistant") continue;
       const message = row.message ?? {};
+      const failed = row.isApiErrorMessage || row.error;
+      if (!failed && (data.completed || data.failure)) resume(at);
       data.model = modelName(message.model) ?? data.model;
       const answer = messageText(message.content);
       if (answer.trim()) {
@@ -106,23 +140,31 @@ function parseLog(head, tail) {
         }
         data.activity = activity;
       }
-      if (["end_turn", "stop_sequence"].includes(message.stop_reason) && !row.isApiErrorMessage && !row.error) {
+      if (failed) {
+        data.completed = false;
+        data.failure = { reason: FAILURES[row.error] ?? null };
+        data.stateAt = at;
+        if (turn) { turn.state = "cut"; turn.endedAt = at; }
+      } else if (["end_turn", "stop_sequence"].includes(message.stop_reason)) {
         data.completed = true;
         data.stateAt = at;
         if (turn) { turn.state = "done"; turn.endedAt = at; }
       }
     }
   }
-  return data.hasUser ? data : null;
+  return known ? (talked ? data : null) : undefined;
 }
 
 async function liveAgents(env, now) {
   const old = liveCache.get(env);
   if (old && now >= old.at && now - old.at < 2_000) return old.promise;
   const promise = (async () => {
-    const executable = join(env.home, ".local", "bin", env.platform === "win32" ? "claude.exe" : "claude");
+    const windows = env.platform === "win32", local = join(env.home, ".local", "bin", windows ? "claude.exe" : "claude");
+    // Installed with npm, on Windows it is a claude.cmd, and only cmd.exe can start one.
+    const [cmd, args, options] = existsSync(local) ? [local, ["agents", "--json"], {}] : windows ?
+      ["cmd.exe", ["/d", "/s", "/c", "claude agents --json"], { cwd: env.home }] : ["claude", ["agents", "--json"], {}];
     try {
-      const result = await (env.run ?? run)(existsSync(executable) ? executable : "claude", ["agents", "--json"], { timeoutMs: 1_000 });
+      const result = await (env.run ?? run)(cmd, args, { ...options, timeoutMs: 3_000 });
       const rows = result.code === 0 && !result.timedOut ? parseJson(result.stdout) : null;
       return new Map(Array.isArray(rows) ? rows.filter((row) => UUID.test(row?.sessionId ?? ""))
         .map((row) => [row.sessionId.toLowerCase(), row]) : []);
@@ -140,7 +182,7 @@ function stateOf(live, data) {
     if (/input|question|response/i.test(reason ?? "")) return "waiting_input";
     return "unknown";
   }
-  return data.completed ? "done" : "unknown";
+  return data.failure ? "error" : data.completed ? "done" : "unknown";
 }
 
 function sessionFromLog(nativeId, file, log, live, now) {
@@ -156,9 +198,9 @@ function sessionFromLog(nativeId, file, log, live, now) {
   return session("claude", nativeId, {
     title: cut(data.customTitle || data.aiTitle || live?.name || data.agentName || data.firstRequest || "Untitled", 160),
     cwd, branch: data.branch || null, createdAt: iso(live?.startedAt) ?? data.createdAt ?? lastActivityAt,
-    lastActivityAt, since: stateAt ?? lastActivityAt, state, model: data.model ?? null, lastText: data.lastText,
-    turns: data.turns.map(({ asked, startedAt, endedAt, state, answer }) =>
-      ({ asked, startedAt: startedAt ?? lastActivityAt, endedAt, state, answer })),
+    lastActivityAt, since: stateAt ?? lastActivityAt, state,
+    stateReason: state === "error" ? data.failure.reason : null, model: data.model ?? null, lastText: data.lastText,
+    turns: shownTurns(data.turns, { asked: data.lastPrompt, at: lastActivityAt }),
     activity: state === "working" ? data.activity ?? { code: "starting", detail: null } : null,
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: Math.max(latest?.subagents ?? 0, childIds.size) },
@@ -167,7 +209,7 @@ function sessionFromLog(nativeId, file, log, live, now) {
   });
 }
 
-const projectsPath = (env) => join(env.home, ".claude", "projects");
+const projectsPath = (env) => join(env.claudeHome || join(env.home, ".claude"), "projects");
 
 export default {
   id: "claude",
@@ -177,7 +219,7 @@ export default {
     const root = projectsPath(env);
     if (!existsSync(root)) return [];
     const now = env.now(), active = liveAgents(env, now);
-    const found = new Map(), seen = new Set();
+    const found = new Map(), reader = logReader(now - WEEK, logs, parseLog, 768 * 1024);
     for (const project of entries(root)) {
       if (!project.isDirectory()) continue;
       const dir = join(root, project.name);
@@ -186,14 +228,11 @@ export default {
         const id = entry.name.slice(0, -6);
         if (!UUID.test(id)) continue;
         const file = join(dir, entry.name);
-        const log = readRecentLog(file, now - WEEK, logs, parseLog, 768 * 1024);
-        if (!log) continue;
-        seen.add(file);
-        const previous = found.get(id);
-        if (log.data && (!previous || previous.log.mtimeMs < log.mtimeMs)) found.set(id, { file, log });
+        const log = reader.read(file), previous = found.get(id);
+        if (log && (!previous || previous.log.mtimeMs < log.mtimeMs)) found.set(id, { file, log });
       }
     }
-    pruneLogs(logs, seen);
+    reader.finish();
     const live = await active;
     return [...found].map(([id, { file, log }]) => sessionFromLog(id, file, log, live.get(id.toLowerCase()), now));
   },
