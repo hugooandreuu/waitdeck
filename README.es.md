@@ -2,7 +2,7 @@
 
 **[Míralo con datos inventados](docs/preview/index.html)** · [English](README.md)
 
-![Waitdeck: una tarjeta por agente, primero los que te esperan](docs/waitdeck.png)
+![Waitdeck: arriba las preguntas que te esperan y debajo una tarjeta por agente](docs/waitdeck.png)
 
 Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de una hora han terminado tres, y cada uno ha dejado dos preguntas al final de una respuesta larga. Abres cada chat, bajas, contestas y te dejas una.
 
@@ -22,6 +22,8 @@ node bin/waitdeck.js --demo   # unos inventados, para echar un vistazo
 No hay nada que instalar ni que configurar: encuentra los agentes que ya usas.
 
 ## Qué te da
+
+![La ronda: una pregunta cada vez y debajo los agentes que vienen después](docs/round.png)
 
 - **La ronda.** Todas las preguntas pendientes de todos los agentes, una detrás de otra: opciones con la que recomienda el agente, sí o no, o texto libre. No se envía nada hasta que has leído la respuesta y pulsas enviar.
 - Una tarjeta por sesión, por proyectos, con la línea del tiempo de lo que pediste y los ayudantes que ha lanzado.

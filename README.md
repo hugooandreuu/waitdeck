@@ -2,7 +2,7 @@
 
 **[See it with invented data](docs/preview/index.html)** · [Español](README.es.md)
 
-![Waitdeck: one card per agent, the ones waiting for you first](docs/waitdeck.png)
+![Waitdeck: the questions waiting for you on top, one card per agent below](docs/waitdeck.png)
 
 You start five coding agents and look away. An hour later three of them have finished, and each one left two questions at the bottom of a long answer. You open every chat, scroll, answer, and miss one.
 
@@ -22,6 +22,8 @@ node bin/waitdeck.js --demo   # invented ones, to have a look
 There is nothing to install and nothing to configure: it finds the agents you already use.
 
 ## What you get
+
+![The round: one question at a time, with the agents that come next below](docs/round.png)
 
 - **The round.** Every open question from every agent, one after another: options with the one the agent recommends, yes or no, or free text. Nothing is sent until you have read the reply and pressed send.
 - One card per session, grouped by project, with a timeline of what you asked and the helpers it launched.
