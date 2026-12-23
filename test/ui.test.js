@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import "../ui/i18n.js";
+import "../ui/app.js";
+
+const { normalise, reading, bucket, byUrgency, matches, figure, dur, spanFor, place, ticks, safeUrl, markdown, gist, mark } = globalThis.WaitdeckUI;
+const { en, es } = globalThis.WAITDECK_I18N;
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const session = (over = {}) => normalise({ id: "t3:1", title: "A", project: "p", state: "done", since: "2026-01-01T10:00:00Z", urgency: { level: 2, code: "decide", due: null, quote: "" }, ...over });
+
+// The kind may differ: Spanish needs a plural where English does not.
+test("both languages have the same keys", () => {
+  const shape = (o, at = "") => Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" ? shape(v, `${at}${k}.`) : [at + k])).sort();
+  assert.deepEqual(shape(es), shape(en));
+});
+
+test("every code of the contract has a sentence", () => {
+  for (const T of [en, es]) {
+    for (const c of ["permission", "input", "cut_quota", "cut_connection", "cut", "queued_unsent", "confirm", "approval", "decide", "your_step", "needs_something", "tell", "question", "unknown"]) assert.ok(T.reason[c], c);
+    for (const c of ["edit", "command", "search_files", "search_web", "subagent", "thinking", "compacting", "writing", "tool", "starting"]) assert.ok(T.activity[c](null) && T.activity[c]("x"), c);
+    for (const c of ["same_file", "waiting_long", "quota_out", "quota_near", "no_review", "compacted"]) assert.ok(T.adv[c], c);
+    for (const c of ["format_changed", "not_running", "unreadable", "other"]) assert.ok(T.adapterError[c], c);
+  }
+});
+
+test("durations", () => {
+  assert.deepEqual(figure(12 * MIN, en), ["12", en.min(12)]);
+  assert.match(figure(96 * MIN, en).join(" "), /^1 .*36$/);
+  assert.match(figure(61 * MIN, en).join(" "), /01$/);
+  assert.equal(figure(25 * HOUR, en)[0], "1");
+  assert.match(dur(143 * MIN, en), /^2 h 23 min$/);
+  assert.equal(dur(NaN, en), "?");
+});
+
+test("the ruler: now is at the right, older is further left, marks never collide", () => {
+  assert.equal(place(0, DAY), 1);
+  assert.equal(place(DAY, DAY), 0);
+  assert.equal(place(9 * DAY, DAY), 0);
+  assert.ok(place(HOUR, DAY) > place(3 * HOUR, DAY));
+  assert.equal(spanFor(2 * HOUR), 3 * HOUR);
+  assert.equal(spanFor(400 * DAY), 30 * DAY);
+  for (const width of [330, 620]) for (const span of [3 * HOUR, DAY, 3 * DAY, 30 * DAY]) {
+    const xs = ticks(span, width).map((a) => place(a, span) * width);
+    xs.forEach((x, i) => i && assert.ok(xs[i - 1] - x >= 24));
+  }
+});
+
+test("order: level, then what is stopped mid-task, then the date, then the most recent", () => {
+  const x = (id, level, more = {}, since = "2026-01-01T10:00:00Z") => ({ s: { id, since }, r: { level, due: null, ...more } });
+  const list = [x("rush", 1), x("old", 2), x("new", 2, {}, "2026-01-01T12:00:00Z"), x("due", 3, { due: "2026-01-02" }), x("late", 3, { due: "2026-01-01" }), x("blocked", 3, { blocked: true })];
+  assert.deepEqual(list.sort(byUrgency).map((e) => e.s.id), ["blocked", "late", "due", "new", "old", "rush"]);
+});
+
+test("a permission is never hidden, neither by a mark by hand nor by being closed", () => {
+  const s = session({ state: "waiting_permission", closed: true, urgency: { level: 0, code: "permission" } });
+  const r = reading(s, { "t3:1": [mark(s), "done"] });
+  assert.equal(r.blocked, true);
+  assert.equal(bucket(s, r), "waiting");
+});
+
+test("a mark by hand lasts as long as the state it was made on", () => {
+  const s = session(), hand = { "t3:1": [mark(s), "done"] };
+  assert.equal(bucket(s, reading(s, hand)), "done");
+  const later = session({ since: "2026-01-01T11:00:00Z" });
+  assert.equal(bucket(later, reading(later, hand)), "waiting");
+});
+
+test("a helper that is stuck brings its parent up", () => {
+  const s = session({ state: "working", urgency: { level: null, code: "working" }, children: [{ id: "c", title: "Kid", state: "waiting_input", since: "2026-01-01T10:05:00Z" }] });
+  const r = reading(s, {});
+  assert.deepEqual([r.level, r.code, r.quote, bucket(s, r)], [3, "helper_input", "Kid", "waiting"]);
+});
+
+test("a session with missing fields does not break the page", () => {
+  const s = normalise({ id: 7 });
+  assert.equal(s.title, "7");
+  assert.equal(bucket(s, reading(s, {})), "unknown");
+});
+
+test("search ignores accents and case, and wants every word", () => {
+  const s = session({ title: "Página de pago", model: "Opus" });
+  assert.ok(matches(s, "PAGINA opus", "T3 Code"));
+  assert.ok(!matches(s, "pagina codex", "T3 Code"));
+});
+
+test("only http and https links", () => {
+  assert.equal(safeUrl("https://example.com/a"), "https://example.com/a");
+  for (const u of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "vscode://x", "nope", null]) assert.equal(safeUrl(u), null);
+  assert.deepEqual(markdown("[go](javascript:alert)")[0], ["p", null, ["span", null, "go"]]);
+});
+
+test("Markdown becomes a tree, and HTML stays text", () => {
+  assert.deepEqual(markdown("<b>x</b>"), [["p", null, "<b>x</b>"]]);
+  assert.deepEqual(markdown("**a** `b*c*`"), [["p", null, ["strong", null, "a"], " ", ["code", null, "b*c*"]]]);
+  assert.deepEqual(markdown("snake_case_name and 2*3*4"), [["p", null, "snake_case_name and 2*3*4"]]);
+  assert.deepEqual(markdown("## T\n- a\n- b").map((n) => n[0]), ["h5", "ul"]);
+  assert.deepEqual(markdown("```\n<x>\n**y**"), [["pre", null, ["code", null, "<x>\n**y**"]]]);
+  assert.equal(markdown("|a|b|\n|-|-|\n|1|2|")[0][0], "p");
+  assert.deepEqual(markdown("|a|b|\n|--|--|\n|1|2|")[0][1], { class: "table" });
+  assert.equal(gist("# Title\n\nFirst **thing**\nhere.\n\nSecond."), "First thing here.");
+});
+
+test("odd Markdown ends, and fast", () => {
+  const t0 = performance.now();
+  for (const c of ["*", "_", "`", "[", "|", "> ", "- ", "**a", "#", "\n"]) markdown(c.repeat(20000 / c.length));
+  assert.ok(performance.now() - t0 < 3000, `${performance.now() - t0} ms`);
+});
