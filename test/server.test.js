@@ -60,6 +60,13 @@ test("only the listed files are served", async () => {
   }
 });
 
+test("every file the page loads is served", async () => {
+  const page = (await call(open, "/")).text;
+  const files = [...page.matchAll(/(?:src|href)="\/?([\w-]+\.(?:js|css))"/g)].map((m) => m[1]);
+  assert.ok(files.includes("reply.js"));
+  for (const f of files) assert.equal((await call(open, `/${f}`)).status, 200, f);
+});
+
 test("every answer carries the strict policy", async () => {
   const { headers } = await call(open, "/api/state", { headers: auth(open) });
   assert.match(headers["content-security-policy"], /default-src 'none'/);

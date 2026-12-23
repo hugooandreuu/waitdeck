@@ -4,13 +4,15 @@
 
 ![Waitdeck: una tarjeta por agente, primero los que te esperan](docs/waitdeck.png)
 
-Pones en marcha cinco agentes de programación, miras a otro lado y al cabo de una hora no sabes cuál sigue trabajando, cuál ha terminado y cuál lleva desde las nueve y diez esperando un sí.
+Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de una hora han terminado tres, y cada uno ha dejado dos preguntas al final de una respuesta larga. Abres cada chat, bajas, contestas y te dejas una.
 
-Waitdeck los pone en una sola página. Lee lo último que ha dicho cada agente y te dice **qué necesita de ti, con qué urgencia y para cuándo**.
+**Waitdeck saca las preguntas de las respuestas y te las pone en una sola ronda**, de todos tus agentes, primero lo más urgente. Pulsas un botón o escribes una línea, y a cada agente le llega una única respuesta con todo contestado en orden.
+
+Funciona con las sesiones que ya tienes, también las terminadas. Sin complementos dentro de tus agentes, sin un modelo que lea tus chats y sin cuenta.
 
 ## Cómo se abre
 
-Hace falta [Node](https://nodejs.org) 22.13 o posterior. Funciona en Windows, macOS y Linux.
+Hace falta [Node](https://nodejs.org) 22.15 o posterior. Funciona en Windows, macOS y Linux.
 
 ```sh
 node bin/waitdeck.js          # tus agentes
@@ -21,6 +23,7 @@ No hay nada que instalar ni que configurar: encuentra los agentes que ya usas.
 
 ## Qué te da
 
+- **La ronda.** Todas las preguntas pendientes de todos los agentes, una detrás de otra: opciones con la que recomienda el agente, sí o no, o texto libre. No se envía nada hasta que has leído la respuesta y pulsas enviar.
 - Una tarjeta por sesión, por proyectos, con la línea del tiempo de lo que pediste y los ayudantes que ha lanzado.
 - La urgencia de cada una y la frase que la explica. «Urgente: te pide que confirmes el nombre del comercio, para hoy».
 - Consejos cuando algo no va bien: dos agentes con el mismo archivo, uno que lleva mucho esperándote, una cuota a punto de acabarse, un cambio grande que nadie ha revisado, una conversación resumida varias veces.
@@ -36,7 +39,13 @@ No hay nada que instalar ni que configurar: encuentra los agentes que ya usas.
 
 Si Waitdeck no puede saber el estado de una sesión, pone «no se sabe». No adivina.
 
-La urgencia sale de reglas, no de un modelo: por eso es gratis y privada, y a veces se equivoca. Si lee mal una frase, abre una incidencia con la frase (cambia antes los nombres).
+Donde no se puede contestar desde Waitdeck, te copia la respuesta ya montada para que la pegues en el agente.
+
+Las preguntas y la urgencia salen de reglas, no de un modelo. Por eso es gratis, privado e inmediato, y a veces se equivoca: puede dejarse una pregunta o tomar por pregunta una frase que no lo es. La respuesta completa está siempre a un clic. Si lee mal una frase, abre una incidencia con la frase (cambia antes los nombres).
+
+## ¿Hay algo parecido?
+
+Hay varias herramientas buenas que enseñan qué agente espera, y algunas permiten lanzarlos y controlarlos. La más cercana a la ronda es [Inbox](https://github.com/petekp/inbox), que también busca preguntas sin contestar: va como complemento dentro del agente y usa un modelo para leer cada respuesta. Waitdeck lee desde fuera, con reglas, y junta a todos tus agentes en la misma ronda. Si quieres más acierto y no te importan las llamadas a un modelo, prueba Inbox.
 
 ## Privacidad
 

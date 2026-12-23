@@ -13,7 +13,7 @@ const state = buildState({
 });
 
 await mkdir(out, { recursive: true });
-for (const f of ["style.css", "app.js", "i18n.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
+for (const f of ["style.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
 const html = await readFile(new URL("ui/index.html", root), "utf8");
 const withData = html.replace(/<script[^>]*src="\/?i18n\.js"/, '<script src="demo-state.js"></script>\n$&');
 if (withData === html) throw new Error("ui/index.html no longer loads i18n.js the way this script expects");

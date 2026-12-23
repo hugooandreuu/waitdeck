@@ -10,6 +10,7 @@ const FILES = {
   "/style.css": ["style.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
   "/i18n.js": ["i18n.js", "text/javascript"],
+  "/reply.js": ["reply.js", "text/javascript"],
 };
 const HEADERS = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",

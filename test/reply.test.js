@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import "../ui/reply.js";
+import { demoSessions } from "../src/demo.js";
+import { readAsks } from "../src/core/asks.js";
+
+const { composeReply, answerText, langOf, splitOptions, splitLead, shortQuestion } = globalThis.WaitdeckReply;
+const ask = (kind, text, options = []) => ({ id: text, kind, text, options: options.map((t) => ({ text: t, recommended: false })), due: null });
+const which = ask("choice", "Which algorithm do you prefer?", ["Fixed window: simpler, but allows bursts", "Token bucket: fairer, costs one more query"]);
+const header = ask("yesno", "Should I send the remaining quota in a header?");
+const limit = ask("open", "What limit should the free plan get?");
+const logo = ask("todo", "Send me the logo.");
+
+test("a lone question gets only its answer", () => {
+  assert.equal(composeReply([{ ask: which, answer: { option: 1 } }]), "Token bucket");
+  assert.equal(composeReply([{ ask: header, answer: { yes: true } }]), "Yes");
+  assert.equal(composeReply([{ ask: header, answer: { yes: false, text: "too noisy" } }], "es"), "No. too noisy");
+  assert.equal(composeReply([{ ask: logo, answer: { done: true } }], "es"), "Hecho");
+  assert.equal(composeReply([{ ask: limit, answer: { text: "  100 an hour\n" } }]), "100 an hour");
+});
+
+test("several answers: one line each, next to its question", () => {
+  assert.equal(composeReply([{ ask: which, answer: { option: 1 } }, { ask: header, answer: { yes: true, text: "but only with a key" } }, { ask: limit, answer: { text: "100 an hour" } }]),
+    "1. Which algorithm do you prefer: Token bucket\n2. Should I send the remaining quota in a header: Yes. but only with a key\n3. What limit should the free plan get: 100 an hour");
+});
+
+test("a skipped question is left out and the others keep their number", () => {
+  assert.equal(composeReply([{ ask: which, answer: { option: 0 } }, { ask: header, answer: null }, { ask: limit, answer: { text: "50" } }]),
+    "1. Which algorithm do you prefer: Fixed window\n3. What limit should the free plan get: 50");
+  // One answered out of three: a bare "Yes" would not say to what.
+  assert.equal(composeReply([{ ask: which, answer: null }, { ask: header, answer: { yes: true } }, { ask: limit, answer: { text: "  " } }]),
+    "2. Should I send the remaining quota in a header: Yes");
+});
+
+test("nothing answered, no reply", () => {
+  assert.equal(composeReply([]), "");
+  assert.equal(composeReply([{ ask: which, answer: null }]), "");
+  assert.equal(composeReply([{ ask: which, answer: {} }, { ask: limit, answer: { text: " \n " } }]), "");
+  assert.equal(answerText(which, { option: 7 }, "en"), "");
+});
+
+test("answers of several lines are indented under their question", () => {
+  assert.equal(composeReply([{ ask: limit, answer: { text: "Two:\r\n- 50 free\n\n- 500 paid" } }, { ask: header, answer: { yes: true } }]),
+    "1. What limit should the free plan get:\n   Two:\n   - 50 free\n\n   - 500 paid\n2. Should I send the remaining quota in a header: Yes");
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ ask: ask("open", `Question ${i}?`), answer: i > 9 ? { text: "a\nb" } : null }));
+  assert.equal(composeReply(twelve), "11. Question 10:\n    a\n    b\n12. Question 11:\n    a\n    b");
+  assert.equal(composeReply([{ ask: limit, answer: { text: "a\nb" } }]), "a\nb");
+});
+
+test("Yes, No and Done speak the agent's language", () => {
+  assert.equal(langOf("La web está lista. ¿La publico?"), "es");
+  assert.equal(langOf("The site is ready. Should I publish it?"), "en");
+  assert.equal(langOf("¿Publico?"), "es");
+  assert.equal(langOf("He cambiado el archivo:\n```\n// the value of the header is the one you set for it\n```\n¿Sigo?"), "es");
+  for (const t of ["", null, "OK", "42"]) assert.equal(langOf(t), null);
+});
+
+test("a long question is cut at a word; its marks go away", () => {
+  assert.equal(shortQuestion("¿Qué límite pongo?"), "Qué límite pongo");
+  const cut = shortQuestion(`Would you ${"rather ".repeat(30)}go?`);
+  assert.ok(cut.length <= 80 && cut.endsWith("rather…"), cut);
+  assert.ok(shortQuestion("x".repeat(280)).length <= 80);
+});
+
+test("an option goes by its name, unless two share it", () => {
+  assert.deepEqual(splitOptions(which.options)[0], { name: "Fixed window", rest: "simpler, but allows bursts" });
+  assert.deepEqual(splitOptions([{ text: "Delete: all" }, { text: "Delete: only the empty ones" }]).map((p) => p.name), ["Delete: all", "Delete: only the empty ones"]);
+});
+
+test("requests that share their opening are told apart by their point", () => {
+  const a = ask("todo", "Para cerrarlos necesito que me digas: el precio final"), b = ask("todo", "Para cerrarlos necesito que me digas: la fecha");
+  assert.deepEqual(splitLead(a, [a, b]), { lead: "Para cerrarlos necesito que me digas:", point: "el precio final" });
+  assert.equal(composeReply([{ ask: a, answer: { text: "90 €" } }, { ask: b, answer: { done: true } }], "es"), "1. el precio final: 90 €\n2. la fecha: Hecho");
+  assert.equal(splitLead(a, [a]).point, a.text);
+});
+
+test("works with what readAsks really returns", () => {
+  const s = demoSessions().find((x) => x.nativeId === "limits"), asks = readAsks(s);
+  assert.equal(composeReply(asks.map((a) => ({ ask: a, answer: a.kind === "choice" ? { option: 1 } : a.kind === "yesno" ? { yes: true } : { text: "100" } })), langOf(s.lastText)),
+    "1. Which algorithm do you prefer: Token bucket\n2. Should I send the remaining quota in a response header: Yes\n3. What limit should the free plan get: 100");
+});

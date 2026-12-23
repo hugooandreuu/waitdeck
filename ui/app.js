@@ -21,6 +21,7 @@
     return {
       ...s, id: String(s.id), title: str(s.title).trim() || str(s.turns?.[0]?.asked).slice(0, 80) || String(s.id),
       project: str(s.project), lastText: str(s.lastText), turns: withKeys(arr(s.turns)), tasks: arr(s.tasks), children: arr(s.children),
+      asks: arr(s.asks).filter((a) => a && str(a.text)).map((a) => ({ ...a, options: arr(a.options) })),
       counts: { commands: 0, files: 0, searches: 0, subagents: 0, ...s.counts },
       urgency: { level: null, code: "unknown", due: null, quote: "", ...s.urgency },
     };
@@ -58,6 +59,13 @@
   function byUrgency(a, b) {
     return (b.r.level ?? 0) - (a.r.level ?? 0) || !!b.r.blocked - !!a.r.blocked
       || soon(a.r).localeCompare(soon(b.r)) || (ms(b.s.since) || 0) - (ms(a.s.since) || 0);
+  }
+
+  // Whose questions go in the round and in what order: by urgency, and inside each one as they were written.
+  // `first` is the session the person starts from; `skip` leaves out the ones already answered.
+  function roundOf(list, { first = null, skip = () => false } = {}) {
+    const Q = list.filter((x) => x.b === "waiting" && x.s.asks.length && !skip(x.s)).sort(byUrgency);
+    return [...Q.filter((x) => x.s.id === first), ...Q.filter((x) => x.s.id !== first)];
   }
 
   const fold = (t) => str(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -160,7 +168,8 @@
         for (; i < L.length && L[i].trim(); i++) {
           const li = L[i].match(/^(\s*)(?:[-*+]|(\d+)[.)])\s+(.*)$/);
           if (li && !li[1] && !!li[2] !== !!m[1]) break;
-          if (li) list.push(["li", li[1].length > 1 ? { class: "deep" } : null, ...inline(li[3].replace(/^\[([ xX])\]\s+/, ""))]);
+          const cls = li && [li[1].length > 1 && "deep", m[1] && !li[2] && "dot"].filter(Boolean).join(" "); // a bullet among numbers does not count
+          if (li) list.push(["li", cls ? { class: cls } : null, ...inline(li[3].replace(/^\[([ xX])\]\s+/, ""))]);
           else list.at(-1).push(" ", ...inline(L[i].trim()));
         }
         out.push(list);
@@ -181,7 +190,7 @@
   const cut = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
   const baseName = (p) => str(p).split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 
-  globalThis.WaitdeckUI = { normalise, reading, bucket, byUrgency, matches, big, figure, dur, spanFor, place, ticks, safeUrl, appUrl, tomorrow, markdown, gist, mark, baseName };
+  globalThis.WaitdeckUI = { normalise, reading, bucket, byUrgency, roundOf, matches, big, figure, dur, spanFor, place, ticks, safeUrl, appUrl, tomorrow, markdown, gist, mark, baseName };
   if (typeof document === "undefined") return;
 
   /* ---------- Building and updating nodes ---------- */
@@ -246,6 +255,7 @@
     filter: "all", project: "", agent: "", q: "",
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(Object.entries(JSON.parse(temp.get("drafts") || "{}"))), sending: new Set(), notes: new Map(), attempts: JSON.parse(temp.get("attempts") || "{}"),
+    round: null, said: JSON.parse(temp.get("round") || "{}"), // the round in progress, and what has been answered in it
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
   };
   let T = globalThis.WAITDECK_I18N[S.lang];
@@ -304,6 +314,8 @@
 
   // The answer to "what do I do now?": one sign with the first in line, and the queue behind it.
   function sign(v) {
+    const Q = pending(v);
+    if (Q.length) return invitation(v, Q);
     const W = v.all.filter((x) => x.b === "waiting"), k = v.all.filter((x) => x.b === "working").length;
     if (!W.length) return h("section.sign.calm", { k: "sign", "aria-label": T.first }, h("div.first", null, h("div.say", null, h("h2", null, T.calm), h("p", null, k ? T.calmWorking(k) : T.calmIdle))));
     const [{ s, r }, ...rest] = W, [n, u] = figure(now() - waitStart(s, r), T), quote = r.quote || gist(s.lastText);
@@ -426,7 +438,7 @@
           slim ? h("p.said", null, said)
             : [b === "waiting" ? h("p.why", null, reason(r, s)) : w ? h("p.why", null, act) : b === "unknown" ? h("p.why", null, T.reason.unknown) : null,
               said && h("p.said", null, said), w && steps(s)],
-          h("p.meta", null, [slim && s.project, appName(s.harness), s.model, ...(slim ? [] : facts(s))].filter(Boolean).map((f) => h("span", null, f)), draft && h("span.draft", null, T.draft))),
+          h("p.meta", null, [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length), ...(slim ? [] : facts(s))].filter(Boolean).map((f) => h("span", null, f)), draft && h("span.draft", null, T.draft))),
         timeline(x, span, slim)),
       open && detail(x));
   }
@@ -439,7 +451,7 @@
       return h("li", { k: `t${t.key}`, "data-turn": i, class: `${on ? "on" : ""} ${live ? "working" : t.state === "cut" ? "cut" : ""}` },
         button("turn", { "data-id": s.id, "data-v": t.key, "aria-expanded": String(on) },
           h("span.at", null, `${when(t.startedAt)}, ${t.state === "cut" ? T.cutAfter(d) : live ? T.runningFor(d) : T.took(d)}`, !on && h("u", null, T.showAnswer)),
-          h("span.asked", null, str(t.asked))),
+          h("span.asked", null, str(t.asked).trim() || T.noText)),
         on && h("div.answer", null, more ? markdown(more).map(node) : h("p", null, open ? T.noAnswerYet : T.noAnswer)));
     });
     const done = s.tasks.filter((t) => t.status === "completed").length, q = s.quota;
@@ -447,7 +459,7 @@
     const so = [...facts(s), s.compactions > 0 && T.compactions(s.compactions)].filter(Boolean);
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
     const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed";
-    return h("div.detail", { k: "detail" }, h("div.inner", null,
+    return h("div.detail", { k: "detail" }, h("div.inner", null, asksOfCard(x),
       h("section.convo", null, h("h4", null, T.conversation), convo.length ? h("ol", null, convo) : h("p", null, T.noTurns)),
       h("aside", null,
         mine.length > 0 && h("section.advice.in", { k: "adv" }, h("ul", null, mine.map((a) => adviceRow(a, true)))),
@@ -460,7 +472,8 @@
   }
 
   const MAX_REPLY = 20_000; // what the server takes
-  const canReply = (s) => !!S.data?.repliesEnabled && !!s.reply && s.reply !== "none";
+  // In the demo you can write to it too: it is only pretended, and it says so.
+  const canReply = (s) => (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
   function replyBox({ s, r }) {
     const app = appName(s.harness);
     if (!canReply(s)) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
@@ -514,6 +527,322 @@
     return E.length > 0 && h("ul.errors", { k: "errors", role: "status" }, E.map((a) => h("li", { k: a.id }, (T.adapterError[a.error] ?? T.adapterError.other)(a.name), E.length < S.data.adapters.length && ` ${T.othersFine}`)));
   }
 
+  /* ---------- The round: every question of every agent, one at a time ---------- */
+
+  const { composeReply, answerText, langOf, splitOptions, splitLead } = globalThis.WaitdeckReply;
+  const demoMode = () => !!(demo || S.data?.demo);
+  const hash = (t) => { let n = 5381; for (let i = 0; i < t.length; i++) n = (n * 33) ^ t.charCodeAt(i); return (n >>> 0).toString(36); };
+  // Names the exact answer the questions came from: if it changes, what was written is not sent blindly.
+  // The demo moves its dates on every reading, so there the turn does not count.
+  const sigOf = (s) => hash([...s.asks.map((a) => a.id), s.lastText].join("\n")) + (demoMode() ? "" : `@${s.turns.at(-1)?.startedAt ?? ""}`);
+  const recordOf = (s) => { const r = S.said[s.id]; return r?.sig === sigOf(s) ? r : null; };
+  const keepSaid = () => demoMode() || temp.set("round", JSON.stringify(S.said));
+  const pending = (v, first) => roundOf(v.all, { first, skip: (s) => s.id !== first && !!recordOf(s)?.how });
+  const countAsks = (list) => list.reduce((n, x) => n + (x.s ?? x).asks.length, 0);
+
+  function strip({ s, r }) {
+    return { id: s.id, sig: sigOf(s), asks: s.asks, text: s.lastText, lang: langOf(s.lastText), title: s.title, project: s.project, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
+  }
+  const liveOf = (e) => view().all.find((x) => x.s.id === e.id);
+  // null | "gone" | "working" | "new" | "moved"
+  function changed(e) {
+    const x = liveOf(e), s = x?.s;
+    if (!s || x.b === "closed") return "gone";
+    if (sigOf(s) === e.sig) return null;
+    return s.state === "working" ? "working" : s.asks.length ? "new" : "moved";
+  }
+  const record = (e) => (S.said[e.id]?.sig === e.sig ? S.said[e.id] : (S.said[e.id] = { sig: e.sig, a: {} }));
+  const answerOf = (e, ask) => (record(e).a[ask.id] ??= {});
+  const answered = (e, ask) => { const a = answerOf(e, ask); return a.ok && !a.skip && answerText(ask, a, e.lang) ? a : null; };
+  const anyAnswered = (e) => e.asks.some((ask) => answered(e, ask));
+  function finalText(e) {
+    const made = composeReply(e.asks.map((ask) => ({ ask, answer: answered(e, ask) })), e.lang ?? S.lang), rec = record(e);
+    return rec.base === made ? rec.text : made; // what you edited by hand lasts until you change an answer
+  }
+  const OVER = new Set(["sent", "queued", "demo", "gone"]); // nothing left to go back to
+  const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
+
+  function startRound(first) {
+    const list = pending(view(), first);
+    if (!list.length) return;
+    for (const { s } of list) {
+      const rec = recordOf(s);
+      if (!rec) continue;
+      delete rec.how;
+      for (const a of Object.values(rec.a)) delete a.skip; // a new round asks again what was skipped
+    }
+    S.round = { queue: list.map(strip), at: 0, pos: 0, dir: "on", full: false, note: null, hint: "", busy: false, from: first ?? null };
+    goTo(0, resumeAt(S.round.queue[0]));
+  }
+  // The first question without an answer; the reply, if they all have one.
+  function resumeAt(e) {
+    const i = e.asks.findIndex((ask) => { const a = answerOf(e, ask); return !a.skip && !answered(e, ask); });
+    return i >= 0 ? i : anyAnswered(e) ? e.asks.length : 0;
+  }
+  function goTo(at, pos, dir = "on", note = null) {
+    const R = S.round, e = R.queue[at];
+    if (at !== R.at) R.full = false;
+    if (e && !OVER.has(e.how) && e.how !== "copied") e.how = null;
+    Object.assign(R, { at, pos, dir, note, hint: "" });
+    render();
+    if (note) live.textContent = note.text;
+    scrollTo({ top: 0, behavior: "instant" });
+    focusRound();
+  }
+  function focusRound() {
+    const { ask } = here(), area = ask?.kind === "open" && !matchMedia("(pointer: coarse)").matches && root.querySelector(".q textarea");
+    (area || document.getElementById("rq"))?.focus({ preventScroll: true });
+    if (area) area.selectionStart = area.value.length;
+  }
+  function nextAgent(note) {
+    const R = S.round;
+    let at = R.at + 1;
+    for (; at < R.queue.length; at++) {
+      const e = R.queue[at], c = changed(e);
+      if (OVER.has(e.how)) continue;
+      if (!c || Object.values(record(e).a).some((a) => a.ok || a.text)) break;
+      if (c === "new") { R.queue[at] = strip(liveOf(e)); break; } // nothing written yet: just ask what it asks now
+      e.how = "gone";
+    }
+    goTo(at, R.queue[at] ? resumeAt(R.queue[at]) : 0, "on", note);
+  }
+  function forward() {
+    const { R, e } = here();
+    if (R.pos + 1 < e.asks.length) goTo(R.at, R.pos + 1);
+    else if (anyAnswered(e)) goTo(R.at, e.asks.length);
+    else { e.how = "skipped"; nextAgent(); }
+  }
+  const before = () => { const { R } = here(); return R.pos > 0 && R.queue[R.at] ? R.at : R.queue.findLastIndex((e, i) => i < R.at && !OVER.has(e.how)); };
+  function back() {
+    const { R } = here(), at = before();
+    if (R.busy || at < 0) return;
+    goTo(at, at === R.at ? R.pos - 1 : anyAnswered(R.queue[at]) ? R.queue[at].asks.length : R.queue[at].asks.length - 1, "back");
+  }
+  function say(text) { S.round.hint = text; render(); live.textContent = text; }
+  function choose(v) {
+    const { R, e, ask } = here();
+    if (!ask) return;
+    const a = answerOf(e, ask), k = { choice: "option", yesno: "yes", todo: "done" }[ask.kind], to = ask.kind === "choice" ? Number(v) : v === "yes" || v === "done";
+    if (a[k] === to) delete a[k]; else a[k] = to;
+    delete a.skip; R.hint = "";
+    keepSaid(); render();
+  }
+  function confirm() {
+    const { e, ask } = here();
+    if (!ask) return;
+    const a = answerOf(e, ask);
+    if (!answerText(ask, a, e.lang)) return say(T.round.nothing);
+    a.ok = true; delete a.skip;
+    keepSaid(); forward();
+  }
+  function skip() {
+    const { e, ask } = here();
+    if (!ask) return;
+    Object.assign(answerOf(e, ask), { skip: true, ok: false }); // what was written stays, in case you come back
+    keepSaid(); forward();
+  }
+  function leave() {
+    const { R } = here();
+    if (!R || R.busy) return;
+    S.round = null;
+    render();
+    if (R.from && cardEl(R.from)) { headOf(R.from).focus({ preventScroll: true }); cardEl(R.from).scrollIntoView({ block: "start", behavior: "instant" }); return; }
+    scrollTo({ top: 0, behavior: "instant" });
+    root.querySelector(".sign button")?.focus({ preventScroll: true });
+  }
+  function finish(how, text) {
+    const { e } = here();
+    e.how = record(e).how = how;
+    delete record(e).doubt;
+    keepSaid(); nextAgent({ text });
+  }
+
+  // The only place where a round sends anything, and only from the button (or Ctrl+Enter) of the screen that shows the text.
+  async function deliver() {
+    const { R, e, ask } = here();
+    if (!e || ask || R.busy) return;
+    const s = liveOf(e)?.s;
+    if (!s || changed(e)) return;
+    if (!canReply(s)) return copyReply(true);
+    const text = finalText(e), app = appName(e.harness), key = `round:${e.id}`;
+    if (!text.trim()) return say(T.round.emptyReply);
+    if (text.length > MAX_REPLY) return say(T.tooLong);
+    if (demoMode()) return finish("demo", T.round.demoSent);
+    // A try is tied to its text: after an edit it is a different message, and the server would refuse the old number.
+    if (record(e).tried !== text) { forgetAttempt(key); record(e).tried = text; }
+    R.busy = true; R.hint = ""; keepSaid(); render();
+    await load(); // a last look, so that it does not go out on top of something the agent has just said
+    let got = "";
+    if (!S.problem && !changed(e)) got = await post(e.id, text, key);
+    R.busy = false;
+    if (got === "sent" || got === "queued") { finish(got, got === "queued" ? T.round.queuedTo(e.title) : T.round.sentTo(e.title)); load(); return; }
+    // "dropped": the same try can be asked again without sending twice. "unknown": it may have arrived, so sending again is up to the person.
+    if (got === "dropped" || got === "unknown") { record(e).doubt = got; keepSaid(); }
+    say(got ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
+    root.querySelector(".q [data-act=deliver]")?.focus({ preventScroll: true });
+  }
+  async function copyReply(open) {
+    const { R, e } = here(), text = finalText(e), area = root.querySelector(".q textarea");
+    if (!text.trim()) return say(T.round.emptyReply);
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch { area?.focus(); area?.select(); try { ok = document.execCommand("copy"); } catch { /* told below */ } }
+    if (S.round !== R || R.queue[R.at] !== e) return;
+    if (!ok) return say(T.round.copyFailed);
+    const url = open && appUrl(e.openUrl);
+    if (url) h("a", { href: url, target: /^http/.test(url) ? "_blank" : null, rel: "noopener noreferrer" }).click();
+    finish("copied", T.round.copiedFor(appName(e.harness)));
+  }
+  function resync() {
+    const { R, e } = here(), x = liveOf(e), old = record(e).a;
+    if (!x?.s.asks.length) return;
+    const fresh = (R.queue[R.at] = strip(x));
+    // The same question may mean something else now: the text is kept, but it has to be confirmed again.
+    for (const ask of fresh.asks) if (old[ask.id]) record(fresh).a[ask.id] = { ...old[ask.id], ok: false };
+    keepSaid(); goTo(R.at, resumeAt(fresh));
+  }
+
+  const waitWords = (e) => (Number.isFinite(ms(e.since)) ? T.waitingSince(ago(e.since)) : "");
+  const ticksOf = (n) => h("span.ticks", { "aria-hidden": "true" }, Array.from({ length: n }, () => h("i")));
+
+  // The sign when there are questions: how many, from whom, and the first of each agent in its own words.
+  function invitation(v, Q) {
+    const inRound = new Set(Q.map((x) => x.s.id)), rest = v.all.filter((x) => x.b === "waiting" && (x.r.blocked || (!inRound.has(x.s.id) && !recordOf(x.s)?.how))); // answering its questions does not free a stuck helper
+    const n = countAsks(Q), some = Q.slice(0, 4), begun = Q.some(({ s }) => Object.values(recordOf(s)?.a ?? {}).some((a) => a.ok));
+    return h("section.sign.asks", { k: "sign", class: rest.length ? "" : "solo", "aria-label": T.first },
+      h("div.first", null,
+        h("div.lead", null, h("h2", null, T.round.count(n, Q.length)), button("round", { class: "go-round" }, begun ? T.round.resume : T.round.start(n)), h("p", null, T.round.pitch)),
+        h("ol", null, some.map(({ s, r }) => {
+          const [ask] = s.asks, due = dueText({ due: ask.due ?? r.due });
+          return h("li", { k: s.id }, ticksOf(s.asks.length), h("button", { type: "button", "data-act": "round", "data-id": s.id }, h("b", null, s.title), h("span.sr", null, `, ${T.round.asks(s.asks.length)}`)),
+            h("q", null, splitLead(ask, s.asks).point), h("span.due", null, due && cap(due)));
+        })),
+        Q.length > some.length && h("p", null, T.round.moreAgents(Q.length - some.length))),
+      rest.length > 0 && h("div.then", null, h("h3", null, T.round.besides), h("ol", null, rest.slice(0, 3).map((x) =>
+        h("li", { k: x.s.id }, button("reveal", { "data-id": x.s.id }, x.s.title), h("span", null, reason(x.r, x.s))))),
+        rest.length > 3 && button("filter", { "data-v": "waiting", "data-go": "1" }, T.moreWaiting(rest.length - 3))));
+  }
+
+  // The questions of a card, loose, with the way into the round from that session.
+  function asksOfCard({ s, b }) {
+    if (b !== "waiting" || !s.asks.length) return null;
+    const how = recordOf(s)?.how, gone = how === "sent" || how === "queued";
+    return h("section.asklist", { k: "asks" }, h("h4", null, T.round.itAsks(s.asks.length)),
+      h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
+        ask.options.length > 0 && h("ul", null, ask.options.map((o) => h("li", null, o.text, o.recommended && h("em", null, ` ${T.round.recommended}`))))))),
+      gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, how ? T.round.again : T.round.start(s.asks.length)));
+  }
+
+  function roundTop() {
+    const { R } = here(), kind = (e, ask) => (e.how === "gone" ? "out" : answerOf(e, ask).skip ? "skip" : answered(e, ask) ? "done" : "");
+    const all = R.queue.flatMap((e, i) => e.asks.map((ask) => kind(e, ask) || (i < R.at ? "skip" : ""))), n = (k) => all.filter((x) => x === k).length;
+    return h("header.rtop", { k: "rtop" }, h("h1", null, T.round.name),
+      h("div.track", { "aria-hidden": "true" }, R.queue.map((e, i) => h("div", { k: e.id, class: i === R.at ? "here" : "", style: { "--n": e.asks.length } }, h("span", null, e.title),
+        h("p", null, e.asks.map((ask, j) => h("i", { class: `${kind(e, ask)} ${i === R.at && j === R.pos ? "now" : ""}`.trim() })))))),
+      h("p.count", null, R.queue[R.at] && T.round.progress(n("done"), n("skip"), n(""))),
+      button("leave", { disabled: R.busy }, T.round.leave, " ", h("kbd", null, "Esc")));
+  }
+
+  function whoLine(e, ask) {
+    const due = dueText({ due: ask?.due ?? e.due });
+    return h("p.who2", null, h("strong", null, e.title), h("span", null, [appName(e.harness), e.project].filter(Boolean).join(", ")), h("span", null, waitWords(e)), due && h("strong", null, cap(due)));
+  }
+  function changeNotice(e) {
+    const c = !here().R.busy && changed(e); // while it is going out, that it starts working is the good news
+    return c && h("div.changed", { k: "changed", role: "status" }, h("p", null, T.round.changed[c], " ", T.round.notBlind),
+      c === "new" && button("resync", null, T.round.seeNew), here().ask && button("later", null, T.round.nextAgent));
+  }
+  function fullAnswer(e) {
+    return h("section.whole", { k: "whole", "aria-labelledby": "wh" }, h("h3", { id: "wh", tabindex: "-1" }, T.round.wholeOf(e.title)), h("div.answer", null, markdown(e.text).map(node)),
+      e.text.length >= 4000 && h("p.cutoff", null, T.round.cutoff(appName(e.harness)), " ", toApp(e)));
+  }
+  const tools = (R, main) => h("div.moves", null, main,
+    before() >= 0 && button("back", { disabled: R.busy }, T.round.back),
+    button("full", { "aria-expanded": String(R.full), k: "full" }, R.full ? T.round.hideWhole : T.round.showWhole));
+
+  function questionCard(e, ask) {
+    const { R } = here(), a = answerOf(e, ask), { lead, point } = splitLead(ask, e.asks), n = countAsks(R.queue.slice(0, R.at)) + R.pos + 1, total = countAsks(R.queue);
+    const row = (v, key, on, name, rest, tag) => button("pick", { "data-v": v, "aria-pressed": String(!!on), k: `p${v}` }, h("kbd", { "aria-hidden": "true" }, key), h("span", null, h("b", null, name), rest && h("span", null, rest)), tag && h("em", null, tag));
+    const rows = ask.kind === "choice" ? splitOptions(ask.options).map((o, i) => row(i, i + 1, a.option === i, o.name, o.rest, ask.options[i].recommended && T.round.recommended))
+      : ask.kind === "yesno" ? [row("yes", T.round.yesKey, a.yes === true, T.round.yes), row("no", T.round.noKey, a.yes === false, T.round.no)]
+      : ask.kind === "todo" ? [row("done", 1, a.done, T.round.done)] : null;
+    return h("article.q", { k: `q:${e.id}:${e.sig}:${ask.id}`, "data-dir": R.dir, class: R.full ? "with" : "" },
+      h("div.stub", null, h("b", null, n), h("em", null, T.round.of(total))),
+      h("div.body", null, whoLine(e, ask), changeNotice(e),
+        h("h2", { id: "rq", tabindex: "-1", class: point.length > 110 ? "long" : "" }, h("span.sr", null, `${T.round.at(n, total)} `), lead && h("small", null, `${lead} `), point),
+        rows && h("div.picks", { role: "group", "aria-labelledby": "rq", class: ask.kind }, rows),
+        h("div.ans", null, h("label", { for: "ra" }, T.round.label[ask.kind]),
+          h("textarea", { id: "ra", "data-act": "answer", rows: "2", maxlength: String(MAX_REPLY), "aria-labelledby": ask.kind === "open" ? "rq" : null, value: str(a.text) })),
+        h("p.hint", { k: "hint" }, R.hint),
+        tools(R, [button("confirm", { class: "send" }, R.pos + 1 < e.asks.length ? T.round.next : T.round.toReply), button("skip", null, T.round.skip)])),
+      R.full && fullAnswer(e));
+  }
+
+  function replyCard(e) {
+    const { R } = here(), s = liveOf(e)?.s, app = appName(e.harness), c = R.busy ? null : changed(e), can = !!s && canReply(s), text = finalText(e), n = e.asks.filter((ask) => answered(e, ask)).length, rec = record(e);
+    const remade = rec.base != null && rec.text !== rec.base && rec.text !== text; // an answer changed after editing by hand
+    const hint = R.hint || (c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : rec.doubt ? T.sendUnknown(app) : "")
+      : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
+    const main = c ? button("copy", { class: "send" }, T.round.copyOnly) : button("deliver", { class: "send", disabled: R.busy || !text.trim() },
+      R.busy ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : rec.doubt ? T.round.sendAgain : T.round.sendTo(app));
+    return h("article.q.reply2", { k: `r:${e.id}:${e.sig}`, "data-dir": R.dir, class: R.full ? "with" : "" },
+      h("div.stub", null, h("b", null, n), h("em", null, T.round.answers(n))),
+      h("div.body", null, whoLine(e), changeNotice(e),
+        h("h2", { id: "rq", tabindex: "-1" }, T.round.yourReply),
+        h("div.ans", null, h("textarea", { "data-act": "final", rows: "4", "aria-labelledby": "rq", readonly: R.busy, value: text })),
+        h("p.hint", { k: "hint" }, hint),
+        tools(R, [main, rec.doubt && button("arrived", { disabled: R.busy }, T.round.arrived), can && !c && button("copy", { disabled: R.busy }, T.round.copyInstead), button("later", { disabled: R.busy }, T.round.later)])),
+      R.full && fullAnswer(e));
+  }
+
+  function roundEnd() {
+    const { R } = here(), many = (...hows) => R.queue.filter((e) => hows.includes(e.how)).length;
+    const skipped = R.queue.filter((e) => e.how !== "gone").flatMap((e) => e.asks.filter((ask) => !answered(e, ask))).length, open = countAsks(pending(view()));
+    const parts = [[many("sent", "queued"), T.round.nSent], [many("demo"), T.round.nDemo], [many("copied"), T.round.nCopied], [many("left"), T.round.nLeft], [skipped, T.round.nSkipped], [many("gone"), T.round.nGone]].filter(([n]) => n).map(([n, f]) => f(n));
+    return h("section.over", { k: "over", "data-dir": R.dir }, h("h2", { id: "rq", tabindex: "-1" }, T.round.over), h("p", null, `${cap(parts.join(", "))}.`, many("demo") > 0 && ` ${T.round.demoSent}`),
+      h("ol.pile", null, R.queue.map((e) => h("li", { k: e.id, class: `was-${e.how}` }, h("span.stub", null, T.round.how[e.how] ?? ""), h("b", null, e.title),
+        h("span", null, e.how === "gone" ? "" : T.round.nOf(e.asks.filter((ask) => answered(e, ask)).length, e.asks.length))))),
+      h("div.moves", null, button("leave", { class: "send" }, T.round.toBoard), open > 0 && button("round", null, T.round.stillOpen(open))));
+  }
+
+  function roundPage() {
+    const { R, e, ask } = here();
+    if (!e) return [roundTop(), h("main.round", { k: "round" }, R.note && h("p.said2", { k: "note" }, R.note.text), roundEnd())];
+    const after = R.queue.slice(R.at + 1), some = after.slice(0, 4);
+    return [roundTop(), h("main.round", { k: "round" }, R.note && h("p.said2", { k: "note" }, R.note.text),
+      ask ? questionCard(e, ask) : replyCard(e),
+      after.length > 0 && h("ol.pile", { k: "pile", "aria-label": T.then }, some.map((x, i) => h("li", { k: x.id, style: { "--i": i } }, h("span.stub", null, ticksOf(x.asks.length)), h("b", null, x.title),
+        h("span", null, [T.round.asks(x.asks.length), dueText(x)].filter(Boolean).join(", ")))), after.length > some.length && h("li.rest2", null, T.round.moreAgents(after.length - some.length))),
+      h("p.shortcuts", { k: "keys" }, (ask ? [ask.kind === "choice" && [`1-${ask.options.length}`, T.round.keyPick], ask.kind === "yesno" && [`${T.round.yesKey} ${T.round.noKey}`, T.round.keyPick], ask.kind === "todo" && ["1", T.round.done], ["Enter", T.round.keyConfirm], ["← →", T.round.keyMove], ["r", T.round.keyWrite], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]
+        : [["Ctrl Enter", canReply(e) ? T.send : T.round.copyOnly], ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
+  }
+
+  function roundKey(ev) {
+    const t = ev.target, area = t.nodeName === "TEXTAREA", { R, ask } = here(), k = ev.key.toLowerCase(), act = t.closest?.("[data-act]")?.dataset.act;
+    if (k === "enter" && (ev.ctrlKey || ev.metaKey) && !ev.repeat && !ask && R.queue[R.at]) { ev.preventDefault(); return deliver(); }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
+    const move = { arrowleft: back, arrowright: () => { const { e } = here(); if (ask) answerText(ask, answerOf(e, ask), e.lang) ? confirm() : skip(); } }[k];
+    if (area) {
+      if (k === "escape") document.getElementById("rq")?.focus({ preventScroll: true }); // first out of the box, then out of the round
+      else if (k === "enter" && !ev.shiftKey && ask) { if (!ev.repeat) confirm(); }
+      else if (move && !t.value && ask) { if (!ev.repeat) move(); } // in an empty box the arrows have nothing else to do
+      else return;
+      return ev.preventDefault();
+    }
+    if (k === "enter") {
+      if (t.closest("button, a") && !(act === "pick" && t.closest("button").getAttribute("aria-pressed") === "true")) return; // the button does its own thing
+      if (!ev.repeat) ask ? confirm() : R.queue[R.at] || leave();
+    } else if (ev.repeat) return;
+    else if (k === "escape") leave();
+    else if (move) move();
+    else if (k === "v" && R.queue[R.at]) ACT.full();
+    else if (k === "r") root.querySelector(".q textarea")?.focus();
+    else if (ask?.kind === "choice" && /^[1-6]$/.test(k) && ask.options[k - 1]) choose(k - 1);
+    else if (ask?.kind === "todo" && k === "1") choose("done");
+    else if (ask?.kind === "yesno" && /^[syn]$/.test(k)) choose(k === "n" ? "no" : "yes");
+    else return;
+    ev.preventDefault();
+  }
+
   /* ---------- Painting ---------- */
 
   const root = document.getElementById("app"), live = document.getElementById("live");
@@ -524,6 +853,7 @@
     document.documentElement.lang = S.lang;
     const page = h("div", { id: "app", class: S.problem && S.data ? "stale" : "" });
     if (!S.data) page.append(trouble() ?? message("loading", T.loading));
+    else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo), trouble(), ...roundPage()].filter(Boolean));
     else {
       const v = view(), W = v.all.filter((x) => x.b === "waiting").length;
       const ages = v.all.filter((x) => x.b !== "closed").flatMap((x) => x.s.turns.map((t) => now() - (ms(t.endedAt) || ms(t.startedAt)))).filter(Number.isFinite), span = spanFor(Math.max(0, ...ages));
@@ -533,7 +863,7 @@
         h("main.deck", { k: "deck", style: { "--grid": grid(span) } }, cards.length ? [ruler(span), cards] : h("p.nomatch", { k: "nomatch" }, T.noMatch, " ", button("clear", null, T.clearFilters))),
         h("footer.foot", { k: "foot" },
           h("p.legend", null, h("span", null, icon("worked"), T.keyWorked), h("span", null, icon("working"), T.keyWorking), h("span", null, icon("wait"), T.keyWaiting), h("span", null, icon("cut"), T.keyCut)),
-          h("p.shortcuts", null, [["j k", T.keyMove], ["Enter", T.keyOpen], ["r", T.keyReply], ["Esc", T.keyEsc], ["/", T.keySearch]].map(([k, t]) => h("span", null, h("kbd", null, k), " ", t)))), bottom(v));
+          h("p.shortcuts", null, [pending(v).length > 0 && ["a", T.round.keyStart], ["j k", T.keyMove], ["Enter", T.keyOpen], ["r", T.keyReply], ["Esc", T.keyEsc], ["/", T.keySearch]].filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t)))), bottom(v));
       page.append(...parts.filter(Boolean));
       document.title = W ? `(${W}) ${T.appTitle}` : T.appTitle;
       if (T.liveWaiting(W) !== said) live.textContent = said = T.liveWaiting(W);
@@ -577,31 +907,40 @@
   const box = (id) => cardEl(id)?.querySelector("textarea");
   function writeBox(id, text) { setDraft(id, text); const t = box(id); if (t) t.value = text; }
 
-  async function send(id) {
-    const text = str(S.drafts.get(id)), s = arr(S.data?.sessions).find((x) => x.id === id);
-    if (!text.trim() || !s || !canReply(s) || S.sending.has(id)) return;
-    const app = appName(s.harness), note = (t, bad) => S.notes.set(id, { text: t, bad, mark: mark(s), t: Date.now() });
-    if (demo) { note(T.sendDemo); return render(); }
-    S.sending.add(id); S.notes.delete(id); render();
-    // One number per try, kept with the draft: if the page reloads halfway, asking again gives the same answer instead of a second message.
-    const attempt = (S.attempts[id] ??= crypto.randomUUID());
+  // Sends one text to one session. `key` names the try: one number per try, kept with the text, so that if the page reloads
+  // or the connection drops halfway, asking again gives the same answer instead of a second message.
+  // -> "sent" | "queued" | "token" | "forbidden" | "dropped" | "unknown" | "unsupported" | "failed"
+  async function post(id, text, key) {
+    const attempt = (S.attempts[key] ??= crypto.randomUUID());
     temp.set("attempts", JSON.stringify(S.attempts));
     let res = null, code = 0;
     try {
       const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text, attempt }), signal: AbortSignal.timeout(60_000) });
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
+    if (!code) return "dropped";
+    forgetAttempt(key);
+    if (code === 200 && res?.result === "delivered") return "sent";
+    if (code === 200 && res?.result === "queued") return "queued";
+    if (code === 401) { S.problem = "token"; return "token"; }
+    if (code === 403) return "forbidden";
+    if ((code === 200 && !res?.result) || res?.detail === "check_thread_before_retry") return "unknown";
+    return res?.result === "unsupported" ? "unsupported" : "failed";
+  }
+  const sendTrouble = (got, app) => ({ token: T.token, forbidden: T.sendForbidden, dropped: T.sendUnknown(app), unknown: T.sendUnknown(app), unsupported: T.sendUnsupported(app) })[got] ?? T.sendFailed;
+
+  async function send(id) {
+    const text = str(S.drafts.get(id)), s = arr(S.data?.sessions).find((x) => x.id === id);
+    if (!text.trim() || !s || !canReply(s) || S.sending.has(id)) return;
+    const note = (t, bad) => S.notes.set(id, { text: t, bad, mark: mark(s), t: Date.now() });
+    if (demoMode()) { note(T.sendDemo); return render(); }
+    S.sending.add(id); S.notes.delete(id); render();
+    const got = await post(id, text, id), ok = got === "sent" || got === "queued";
     S.sending.delete(id);
-    if (code) forgetAttempt(id);
-    const ok = code === 200 && (res?.result === "delivered" || res?.result === "queued");
     if (ok) {
       if (str(S.drafts.get(id)) === text) writeBox(id, ""); // unless you kept writing in the meantime
-      note(res.result === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
-    } else if (code === 401) { S.problem = "token"; note(T.token, true); }
-    else if (code === 403) note(T.sendForbidden, true);
-    else if (!code || (code === 200 && !res?.result) || res?.detail === "check_thread_before_retry") note(T.sendUnknown(app), true);
-    else if (res?.result === "unsupported") note(T.sendUnsupported(app), true);
-    else note(T.sendFailed, true);
+      note(got === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
+    } else note(sendTrouble(got, appName(s.harness)), true);
     render();
     if (ok) load();
   }
@@ -639,6 +978,17 @@
       S.hand = Object.fromEntries(Object.entries(S.hand).filter(([id]) => known.has(id))); S.hand[d.id] = [mark(s), d.v];
       store.set("hand", S.hand); S.kept.add(d.id); if (d.v === "done") S.open.delete(d.id); render(); headOf(d.id)?.focus({ preventScroll: true });
     },
+    round: (d) => startRound(d.id),
+    pick: (d, ev) => { if (!(ev.detail > 1)) choose(d.v); }, // a double click is still one choice
+    confirm, skip, back, leave, deliver, resync,
+    copy: () => copyReply(false),
+    later: () => { const { e } = here(); if (e.how !== "copied") e.how = "left"; nextAgent(); },
+    arrived: () => finish("sent", T.round.sentTo(here().e.title)),
+    full: () => {
+      S.round.full = !S.round.full; render();
+      if (S.round.full) document.getElementById("wh")?.focus({ preventScroll: matchMedia("(min-width: 1001px)").matches });
+      else if (document.activeElement === document.body) document.getElementById("rq")?.focus();
+    },
     continue: (d) => { writeBox(d.id, T.continueWord); render(); box(d.id)?.focus(); },
   };
 
@@ -652,9 +1002,16 @@
     const { act, id } = ev.target.dataset;
     if (act === "search") setFilter({ q: ev.target.value });
     else if (act === "draft") { setDraft(id, ev.target.value); if (!S.sending.has(id)) S.notes.delete(id); render(); }
+    else if (act === "answer") { const { R, e, ask } = here(); answerOf(e, ask).text = ev.target.value; R.hint = ""; keepSaid(); render(); }
+    else if (act === "final") {
+      const { R, e } = here(), rec = record(e);
+      rec.base = composeReply(e.asks.map((ask) => ({ ask, answer: answered(e, ask) })), e.lang ?? S.lang); rec.text = ev.target.value;
+      R.hint = ""; keepSaid(); render();
+    }
     else if (act === "project" || act === "agent") setFilter({ [act]: ev.target.value });
   });
   document.addEventListener("keydown", (ev) => {
+    if (S.round && S.data) return roundKey(ev);
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
     const t = ev.target, area = t.nodeName === "TEXTAREA", id = t.closest?.(".card")?.dataset.id;
     if (area) {
@@ -671,6 +1028,7 @@
     if (ev.key === "j") step(1);
     else if (ev.key === "k") step(-1);
     else if (ev.key === "/") { const q = document.getElementById("q"); q?.focus(); q?.select(); }
+    else if (ev.key === "a") startRound();
     else if (ev.key === "r" && id) { if (!S.open.has(id)) toggle(id, true); box(id)?.focus(); }
     else if (ev.key === "Escape") { const x = id && S.open.has(id) ? id : S.lastOpen; if (!x || !S.open.has(x)) return; toggle(x, false); headOf(x)?.focus({ preventScroll: true }); headOf(x)?.scrollIntoView({ block: "nearest" }); }
     else return;

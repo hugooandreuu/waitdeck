@@ -12,7 +12,7 @@ If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 | demo data | `src/demo.js` |
 | adapters | `src/adapters/{t3,claude,codex,index,util}.js` |
 | urgency, questions and advice | `src/core/{urgency,asks,advice}.js` |
-| interface | `ui/{index.html,style.css,app.js,i18n.js}` |
+| interface | `ui/{index.html,style.css,app.js,i18n.js,reply.js}` |
 | tests | `test/<piece>*.test.js` with `node --test`; fixtures are built by the test in a temp folder |
 
 ## Adapter
@@ -100,7 +100,7 @@ The server adds `asks` to each session in `/api/state`. The page builds the repl
 
 ## HTTP (127.0.0.1 only, token in `Authorization: Bearer`)
 
-- `GET /` and the four `ui/` files: no token, no private data in them.
+- `GET /` and the five `ui/` files: no token, no private data in them.
 - `GET /api/state` -> `{ version, generatedAt, demo, repliesEnabled, adapters: [{ id, name, found, detail, error: null|code }], sessions: [...], advice: [...] }`
   - each session: the fields above **minus** `edits`, with `lastText` cut to 4000, plus `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
 - `POST /api/send` `{ id, text, attempt? }` -> `{ result, detail }`. The same `attempt` twice is sent once; with another `id` or `text` it is a 409, and one that surely did not go out can be tried again. 403 unless started with `--allow-replies`.

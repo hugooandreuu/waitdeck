@@ -3,7 +3,7 @@ import { test } from "node:test";
 import "../ui/i18n.js";
 import "../ui/app.js";
 
-const { normalise, reading, bucket, byUrgency, matches, figure, dur, spanFor, place, ticks, safeUrl, appUrl, tomorrow, markdown, gist, mark } = globalThis.WaitdeckUI;
+const { normalise, reading, bucket, byUrgency, roundOf, matches, figure, dur, spanFor, place, ticks, safeUrl, appUrl, tomorrow, markdown, gist, mark } = globalThis.WaitdeckUI;
 const { en, es } = globalThis.WAITDECK_I18N;
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const session = (over = {}) => normalise({ id: "t3:1", title: "A", project: "p", state: "done", since: "2026-01-01T10:00:00Z", urgency: { level: 2, code: "decide", due: null, quote: "" }, ...over });
@@ -51,6 +51,25 @@ test("order: level, then what is stopped mid-task, then the date, then the most 
   assert.deepEqual(list.sort(byUrgency).map((e) => e.s.id), ["blocked", "late", "due", "new", "old", "rush"]);
 });
 
+test("the round: most urgent agent first, questions as they were written, and only those that wait with something to ask", () => {
+  const ask = (id) => ({ id, kind: "open", text: `${id}?`, options: [], due: null });
+  const x = (id, level, asks, b = "waiting") => ({ s: session({ id, asks }), r: { level, due: null }, b });
+  const list = [x("calm", 1, [ask("c")]), x("mute", 3, []), x("busy", 3, [ask("z")], "working"), x("rush", 3, [ask("b"), ask("a")]), x("mid", 2, [ask("m")])];
+  const ids = (o) => roundOf(list, o).map((e) => e.s.id);
+  assert.deepEqual(ids(), ["rush", "mid", "calm"]);
+  assert.deepEqual(roundOf(list)[0].s.asks.map((a) => a.id), ["b", "a"]);
+  assert.deepEqual(ids({ first: "calm" }), ["calm", "rush", "mid"]);
+  assert.deepEqual(ids({ skip: (s) => s.id === "rush" }), ["mid", "calm"]);
+  assert.deepEqual(ids({ first: "gone" }), ["rush", "mid", "calm"]);
+});
+
+test("a session with a stuck helper still asks its own questions, under its own id", () => {
+  const s = session({ asks: [{ id: "q", kind: "yesno", text: "Merge?", options: [] }], children: [{ id: "t3:kid", title: "Kid", state: "waiting_permission" }], urgency: { level: 3, code: "permission", childId: "t3:kid" } });
+  const r = reading(s, {}), [one] = roundOf([{ s, r, b: bucket(s, r) }]);
+  assert.equal(one.s.id, "t3:1");
+  assert.equal(one.r.blocked, true);
+});
+
 test("a permission is never hidden, neither by a mark by hand nor by being closed", () => {
   const s = session({ state: "waiting_permission", closed: true, urgency: { level: 0, code: "permission" } });
   const r = reading(s, { "t3:1": [mark(s), "done"] });
@@ -93,6 +112,7 @@ test("Markdown becomes a tree, and HTML stays text", () => {
   assert.deepEqual(markdown("<b>x</b>"), [["p", null, "<b>x</b>"]]);
   assert.deepEqual(markdown("**a** `b*c*`"), [["p", null, ["strong", null, "a"], " ", ["code", null, "b*c*"]]]);
   assert.deepEqual(markdown("snake_case_name and 2*3*4"), [["p", null, "snake_case_name and 2*3*4"]]);
+  assert.deepEqual(markdown("1. a\n   - x\n2. b")[0].slice(2).map((n) => n[1]?.class ?? ""), ["", "deep dot", ""]);
   assert.deepEqual(markdown("## T\n- a\n- b").map((n) => n[0]), ["h5", "ul"]);
   assert.deepEqual(markdown("```\n<x>\n**y**"), [["pre", { tabindex: "0" }, ["code", null, "<x>\n**y**"]]]);
   assert.equal(markdown("|a|b|\n|-|-|\n|1|2|")[0][0], "p");

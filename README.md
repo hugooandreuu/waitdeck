@@ -4,13 +4,15 @@
 
 ![Waitdeck: one card per agent, the ones waiting for you first](docs/waitdeck.png)
 
-You start five coding agents, look away, and an hour later you don't know which one is still working, which one finished and which one has been waiting for a yes since ten past nine.
+You start five coding agents and look away. An hour later three of them have finished, and each one left two questions at the bottom of a long answer. You open every chat, scroll, answer, and miss one.
 
-Waitdeck puts them on one page. It reads the last thing each agent said and tells you **what it needs from you, how urgent it is and by when**.
+**Waitdeck takes the questions out of the answers and lets you go through them in one round**, across all your agents, the most urgent first. You press a button or type a line, and each agent gets a single reply with all its answers in order.
+
+It works with the sessions you already have, finished ones included. No plugin inside your agents, no model reading your chats, no account.
 
 ## Run it
 
-You need [Node](https://nodejs.org) 22.13 or newer. It works on Windows, macOS and Linux.
+You need [Node](https://nodejs.org) 22.15 or newer. It works on Windows, macOS and Linux.
 
 ```sh
 node bin/waitdeck.js          # your agents
@@ -21,6 +23,7 @@ There is nothing to install and nothing to configure: it finds the agents you al
 
 ## What you get
 
+- **The round.** Every open question from every agent, one after another: options with the one the agent recommends, yes or no, or free text. Nothing is sent until you have read the reply and pressed send.
 - One card per session, grouped by project, with a timeline of what you asked and the helpers it launched.
 - An urgency for each one and the sentence that explains it. "Urgent: it asks you to confirm the merchant name, for today."
 - Advice when something is off: two agents editing the same file, one waiting for you for a long time, a quota about to run out, a large change nobody reviewed, a conversation compacted several times.
@@ -36,7 +39,13 @@ There is nothing to install and nothing to configure: it finds the agents you al
 
 When Waitdeck cannot know the state of a session it says "unknown". It does not guess.
 
-The urgency comes from rules, not from a model, so it is free and private, and sometimes wrong. If it misreads a sentence, open an issue with the sentence (change the names first).
+Where there is no way to answer from Waitdeck, it copies the finished reply for you to paste into the agent.
+
+Questions and urgency come from rules, not from a model. That makes it free, private and instant, and sometimes wrong: it can miss a question or take a sentence for one. The whole answer is always one click away. If it misreads a sentence, open an issue with the sentence (change the names first).
+
+## Is there anything like it?
+
+Several good tools show which agent is waiting, and some let you launch and control them. The closest one to the round is [Inbox](https://github.com/petekp/inbox), which also looks for unanswered questions: it runs as a plugin inside the agent and uses a model to read each answer. Waitdeck reads from outside, with rules, and puts all your agents in the same round. If you want better detection and don't mind the calls to a model, try Inbox.
 
 ## Privacy
 
