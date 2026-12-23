@@ -22,10 +22,12 @@ export default {
   id: "t3", name: "T3 Code",
   async detect(env) {},          // -> { found: boolean, detail: string|null }   cheap, never throws
   async list(env) {},            // -> Session[]   may throw Error with .code: "format_changed" | "not_running" | "unreadable"
+  async read(env, nativeId) {},  // optional -> Session|null, that one as it is on the disk now, nothing remembered. Used right before sending
   async send(env, nativeId, text) {} // -> { result: "delivered"|"queued"|"unsupported"|"failed", detail: string|null }
 }
 ```
 `env = { home, platform, now: () => number, run(cmd, args, {input, timeoutMs}), claudeHome?, codexHome? }`, the last two from `CLAUDE_CONFIG_DIR` and `CODEX_HOME`. Tests inject it. One file or thread that cannot be read is skipped; `list` throws only when nothing could be read. `run` never uses a shell with user text.
+`send`: `failed` comes with `send_failed` only when it is certain that nothing went out; anything unclear is `check_thread_before_retry`.
 
 ## Session (what an adapter returns)
 
@@ -38,7 +40,8 @@ export default {
   stateReason: null|"quota"|"connection"|"interrupted",
   since,                         // ISO, when the current state began
   createdAt, lastActivityAt,     // ISO
-  lastText,                      // last thing the agent said, raw Markdown, max 20000 chars, "" if none
+  lastText,                      // last thing the agent said in answer to the last request, raw Markdown, max 20000 chars, "" if none
+  moment,                        // optional, any JSON: what else tells this moment from another (messages too short for `turns`, queued ones, the end of a very long text). Never sent to the page
   model,                         // "Opus 5.6" | null
   parentId,                      // id of the session that launched it, or null
   openUrl,                       // link that opens it in its app, or null
@@ -74,7 +77,7 @@ What makes Waitdeck different: it does not stop at "this one waits", it takes th
   kind: "choice"|"yesno"|"open"|"todo",   // todo = asks for something without a question ("send me the logo")
   text,          // one question or request, clean text (no Markdown), max 280 chars
   number,        // the one it has in the agent's own numbered list, or null
-  options: [{ text, recommended: boolean }],   // choice only, 2 to 6, max 120 chars each; [] otherwise
+  options: [{ text, recommended: boolean }],   // choice only, 2 to 6; [] otherwise. Whole, with what hangs from it, max 400 chars; if one is longer the ask is `open`
   due: "YYYY-MM-DD"|null }
 ```
 - In the order they appear, at most 12. `[]` when working, closed, blocked on a permission or an input, or level 0 or null.
@@ -103,10 +106,12 @@ The server adds `asks` to each session in `/api/state`. The page builds the repl
 ## HTTP (127.0.0.1 only, token in `Authorization: Bearer`)
 
 - `GET /` and the five `ui/` files: no token, no private data in them.
-- `GET /api/state` -> `{ version, generatedAt, demo, repliesEnabled, adapters: [{ id, name, found, detail, error: null|code }], sessions: [...], advice: [...] }`
-  - each session: the fields above **minus** `edits`, with `lastText` cut to 4000, plus `rev`, `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
-  - `rev` names the moment of the session a reply answers (state, last turn and whole last text). It changes when the agent moves on.
-- `POST /api/send` `{ id, text, attempt?, rev? }` -> `{ result, detail }`. With a `rev` that is no longer the one on disk, read again for the occasion, it is a 409 `changed` and nothing goes out. The page sends it always, except from the card of a session that is working, where the message just waits its turn. The same `attempt` twice is sent once; with another `id` or `text` it is a 409, and one that surely did not go out can be tried again. 403 unless started with `--allow-replies`.
-- A try without a clear answer stays in doubt, with its number and its text frozen, until the server says what became of it or the person does.
+- `GET /api/state` -> `{ version, run, generatedAt, demo, repliesEnabled, adapters: [{ id, name, found, detail, error: null|code }], sessions: [...], advice: [...] }`
+  - each session: the fields above **minus** `edits` and `moment`, plus `rev`, `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
+  - `run` is new every time the server starts, because the tries it remembers start again with it.
+  - `rev` names the moment of the session a reply answers (state, last turn, last text and `moment`). It changes when the agent moves on; while it works, the text it is writing does not count.
+- `POST /api/send` `{ id, text, attempt?, rev? }` -> `{ result, detail }`. With a `rev` that is no longer the one on disk, read again for the occasion, it is a 409 `changed` and nothing goes out. If that last look fails, nothing goes out either. The page always sends the `rev` the answer was written for, also when it asks again. The same `attempt` twice is sent once, for as long as the server runs; with another `id` or `text` it is a 409, and one that surely did not go out can be tried again. 403 unless started with `--allow-replies`.
+- A try without a clear answer stays in doubt, with its number, its text and its `rev` frozen, until the server says what became of it or the person does. If `run` has changed, only the person can.
+- A try that the browser cannot keep is not sent. An answer whose question disappears stays on screen until the person removes it.
 - The page gets the token from the URL fragment (`/#t=…`), keeps it in `sessionStorage` and clears the fragment.
 - Static preview: if `globalThis.WAITDECK_DEMO` holds a state object, the page uses it and never calls the network.

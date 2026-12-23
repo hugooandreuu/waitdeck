@@ -83,13 +83,13 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     try { session = await look(shown); }
     catch { return [200, { result: "failed", detail: "send_failed" }]; } // nothing has gone out without that last look
     if (!session) return [404, { error: "unknown_session" }];
-    if (rev !== undefined && rev !== revisionOf(session, Boolean(demo))) { cache = null; return [409, { error: "changed" }]; }
+    if (rev !== undefined && rev !== revisionOf(session, Boolean(demo))) { if (cache) cache.at = -Infinity; return [409, { error: "changed" }]; } // the page gets a new reading next
     if (session.reply === "none") return [200, { result: "unsupported", detail: null }];
     if (demo) return [200, { result: "delivered", detail: null }];
     const adapter = adapters.find((a) => a.id === session.harness);
     // An adapter that breaks halfway may have delivered it: that is not a sure failure.
     const answer = await adapter.send(env, session.nativeId, text).catch(() => ({ result: "failed", detail: "check_thread_before_retry" }));
-    cache = null;
+    if (cache) cache.at = -Infinity;
     return [200, { result: answer.result, detail: answer.detail ?? null }];
   }
 

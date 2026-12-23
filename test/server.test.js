@@ -224,6 +224,7 @@ test("what may have gone out is remembered however many tries come after", async
 test("the last look before sending asks only that tool, for that session, and without it nothing goes out", async () => {
   const [one] = demoSessions().filter((s) => s.id === "t3:checkout");
   let now = one, got = 0, slow = false, broken = false;
+  const start = performance.now();
   const other = { id: "claude", name: "Claude Code", detect: async () => ({ found: true, detail: null }), list: async () => (slow ? new Promise(() => {}) : []) };
   await until(async (deck, state) => {
     const { rev, id } = (await state()).sessions[0];
@@ -238,6 +239,7 @@ test("the last look before sending asks only that tool, for that session, and wi
     now = null;
     assert.equal((await post(deck, { id, text: "yes", rev, attempt: "c" })).status, 404);
     assert.equal(got, 1);
+    assert.ok(performance.now() - start < 5000, "a slow tool does not hold back a reply to another");
   }, { adapters: [{ ...adapter, list: async () => [one], send: async () => { got++; return { result: "delivered", detail: null }; },
     read: async (e, nativeId) => { assert.equal(nativeId, one.nativeId); if (broken) throw new Error("busy"); return now; } }, other] });
 });
