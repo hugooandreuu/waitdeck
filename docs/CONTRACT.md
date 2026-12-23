@@ -11,7 +11,7 @@ If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 | server, CLI | `bin/waitdeck.js`, `src/server.js`, `src/state.js`, `scripts/build-preview.js` |
 | demo data | `src/demo.js` |
 | adapters | `src/adapters/{t3,claude,codex,index,util}.js` |
-| urgency and advice | `src/core/{urgency,advice}.js` |
+| urgency, questions and advice | `src/core/{urgency,asks,advice}.js` |
 | interface | `ui/{index.html,style.css,app.js,i18n.js}` |
 | tests | `test/<piece>*.test.js` with `node --test`; fixtures are built by the test in a temp folder |
 
@@ -65,6 +65,25 @@ export default {
 Codes: `permission, input, cut_quota, cut_connection, cut, queued_unsent, confirm, approval, decide, your_step, needs_something, tell, question, overdue, due_today, due_tomorrow, due_on, none, working, unknown`.
 Urgency is a reading aid: it never triggers an action.
 
+## Questions: `readAsks(session, now) -> Ask[]` (`src/core/asks.js`)
+
+What makes Waitdeck different: it does not stop at "this one waits", it takes the questions out of the answer so the person can go through all of them in one round.
+
+```js
+{ id,            // stable while lastText does not change: short hash of the text, unique inside the session
+  kind: "choice"|"yesno"|"open"|"todo",   // todo = asks for something without a question ("send me the logo")
+  text,          // one question or request, clean text (no Markdown), max 280 chars
+  options: [{ text, recommended: boolean }],   // choice only, 2 to 6, max 120 chars each; [] otherwise
+  due: "YYYY-MM-DD"|null }
+```
+- In the order they appear, at most 12. `[]` when working, closed, blocked on a permission or an input, or level 0 or null.
+- If the urgency says something is asked and no question can be isolated, one `todo` with the urgency's `quote`.
+- Never invents: every `text` and option comes from the agent's own words. A doubtful list of options is `open`, not `choice`.
+- `recommended` only when the agent says so itself, and at most one per question.
+- Rhetorical questions, the ones the agent answers itself, and those inside code, quotes or tables do not count.
+
+The server adds `asks` to each session in `/api/state`. The page builds the reply; nothing is sent without the person pressing send.
+
 ## Advice: `readAdvice(sessions, now) -> Advice[]`
 
 ```js
@@ -83,7 +102,7 @@ Urgency is a reading aid: it never triggers an action.
 
 - `GET /` and the four `ui/` files: no token, no private data in them.
 - `GET /api/state` -> `{ version, generatedAt, demo, repliesEnabled, adapters: [{ id, name, found, detail, error: null|code }], sessions: [...], advice: [...] }`
-  - each session: the fields above **minus** `edits`, with `lastText` cut to 4000, plus `urgency` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
+  - each session: the fields above **minus** `edits`, with `lastText` cut to 4000, plus `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
 - `POST /api/send` `{ id, text }` -> `{ result, detail }`. 403 unless started with `--allow-replies`.
 - The page gets the token from the URL fragment (`/#t=…`), keeps it in `sessionStorage` and clears the fragment.
 - Static preview: if `globalThis.WAITDECK_DEMO` holds a state object, the page uses it and never calls the network.
