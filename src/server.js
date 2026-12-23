@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { buildState, collect, revisionOf } from "./state.js";
+import { buildState, collect, revisionOf, within } from "./state.js";
 
 const UI = new URL("../ui/", import.meta.url);
 const FILES = {
@@ -23,13 +23,14 @@ const HEADERS = {
 const MAX_BODY = 100_000;
 const MAX_TEXT = 20_000;
 const FRESH_MS = 1_000;
+const LOOK_MS = 15_000;
 
 export const newToken = () => randomBytes(32).toString("base64url");
 const digest = (s) => createHash("sha256").update(s).digest();
 
 export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, demo = null }) {
   let cache = null, pending = null;
-  const tries = new Map();
+  const tries = new Map(), run = randomBytes(9).toString("base64url"); // `run` tells the page that this memory of tries is another one
 
   /** Several tabs, or a slow disk, share one reading. */
   function read() {
@@ -37,7 +38,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     pending ??= (async () => {
       const found = demo ? { adapters: demo.adapters, sessions: demo.sessions(env.now()) } : await collect(adapters, env);
       const now = env.now();
-      cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
+      cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
       return cache;
     })().finally(() => { pending = null; });
     return pending;
@@ -48,36 +49,41 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     const { id, text, attempt } = body ?? {};
     if (attempt === undefined) return send(body);
     if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
-    const known = tries.get(attempt);
-    if (known) return known.id === id && known.text === text ? known.answer : [409, { error: "attempt_reused" }];
-    const mine = { id, text, settled: false, answer: send(body) };
+    const known = tries.get(attempt), mark = digest(JSON.stringify([id, text])).toString("base64");
+    if (known) return known.mark === mark ? known.answer : [409, { error: "attempt_reused" }];
+    const mine = { mark, answer: send(body) };
     tries.set(attempt, mine);
     try {
       const [, { result, detail }] = await mine.answer;
-      mine.settled = true;
-      // What surely did not go out can be tried again; what may have gone out keeps its answer.
+      // What surely did not go out can be tried again. What may have gone out keeps its answer for as long as this runs: it
+      // takes a few bytes, and forgetting it could send it twice.
       if (result !== "delivered" && result !== "queued" && detail !== "check_thread_before_retry") tries.delete(attempt);
     } catch (e) {
       tries.delete(attempt);
       throw e;
     }
-    // Only finished tries are forgotten: one still on its way could be sent twice.
-    for (const [key, t] of tries) {
-      if (tries.size <= 100) break;
-      if (t.settled) tries.delete(key);
-    }
     return mine.answer;
+  }
+
+  /** One session as it is on the disk right now, without waiting for the other tools or trusting anything read before. */
+  async function look(session) {
+    if (demo) return demo.sessions(env.now()).find((s) => s.id === session.id);
+    const adapter = adapters.find((a) => a.id === session.harness);
+    if (adapter.read) return within(adapter.read(env, session.nativeId), LOOK_MS);
+    return (await within(adapter.list(env), LOOK_MS)).find((s) => s.id === session.id);
   }
 
   async function send(body) {
     const { id, text, rev } = body ?? {};
     if (typeof id !== "string" || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT || (rev !== undefined && typeof rev !== "string")) return [400, { error: "bad_request" }];
-    // A reply to a given moment is checked against the disk as it is now, not against a reading of a second ago.
-    if (rev !== undefined) { await pending?.catch(() => {}); cache = null; }
     // Only sessions the page is showing: an id made up by the caller never reaches an adapter.
-    const session = (await read()).sessions.find((s) => s.id === id);
+    const shown = (cache ?? await read()).sessions.find((s) => s.id === id) ?? (await read()).sessions.find((s) => s.id === id);
+    if (!shown) return [404, { error: "unknown_session" }];
+    let session;
+    try { session = await look(shown); }
+    catch { return [200, { result: "failed", detail: "send_failed" }]; } // nothing has gone out without that last look
     if (!session) return [404, { error: "unknown_session" }];
-    if (rev !== undefined && rev !== revisionOf(session, Boolean(demo))) return [409, { error: "changed" }];
+    if (rev !== undefined && rev !== revisionOf(session, Boolean(demo))) { cache = null; return [409, { error: "changed" }]; }
     if (session.reply === "none") return [200, { result: "unsupported", detail: null }];
     if (demo) return [200, { result: "delivered", detail: null }];
     const adapter = adapters.find((a) => a.id === session.harness);

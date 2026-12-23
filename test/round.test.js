@@ -209,3 +209,72 @@ test("Enter that belongs to an input method, or is held down, sends nothing", as
   p.key("Enter", { repeat: true }); await settle();
   assert.equal(p.sent().length, 1);
 });
+
+const answers = (json) => async () => ({ json: { detail: null, ...json } });
+
+test("a draft written to an answer that has changed waits for the person to look", async () => {
+  const w = world(A()), session = storage(), p = await w.open({ session });
+  p.press("toggle", "t3:alpha");
+  p.type(".reply textarea", "yes");
+  w.sessions = [make("alpha", "Should I delete production?")]; await p.poll();
+  const again = await w.open({ session }); // nor does a reload forget it
+  for (const page of [p, again]) {
+    if (!page.find(".reply")) page.press("toggle", "t3:alpha");
+    page.submit(".reply"); page.submit(".reply"); await settle();
+    assert.equal(page.sent().length, 0);
+    assert.match(page.text(), /has just changed/);
+    assert.equal(page.find(".reply textarea").value, "yes");
+  }
+  p.wait(1500);
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent()[0].rev, stateOf(w.sessions).sessions[0].rev);
+});
+
+test("asking again about a try keeps the moment it was written for", async () => {
+  const w = world(A()), p = await w.open();
+  p.press("toggle", "t3:alpha");
+  p.type(".reply textarea", "yes");
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.submit(".reply"); await settle();
+  w.sessions = [make("alpha", "Should I delete production?")]; await p.poll();
+  p.submit(".reply"); await settle();
+  assert.deepEqual(p.sent()[1], p.sent()[0]);
+});
+
+test("a server that has started again cannot settle a try of the one before", async () => {
+  const w = world(A()), p = await openPage({ server: (path, body) => (path === "api/state" ? { json: stateOf(w.sessions, { run: w.run }) } : w.onSend(body)) });
+  w.run = "one"; await settle(); await p.poll();
+  p.press("toggle", "t3:alpha");
+  p.type(".reply textarea", "yes");
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.submit(".reply"); await settle();
+  w.run = "two"; w.onSend = answers({ result: "delivered" }); await p.poll();
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 1);
+  p.press("cardAbsent"); p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 2);
+});
+
+test("a try that cannot be noted down does not go out", async () => {
+  const w = world(A()), p = await w.open({ session: storage(60) });
+  p.press("toggle", "t3:alpha");
+  p.type(".reply textarea", "yes");
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.equal(p.find(".reply textarea").value, "yes");
+  assert.ok(p.find("[role=alert]"));
+});
+
+test("an answer whose question is gone is still there to read", async () => {
+  const w = world(make("alpha", "Which city?")), session = storage(), p = await w.open({ session });
+  p.press("round", "t3:alpha");
+  p.type(".q textarea", "Valencia");
+  w.sessions = [make("alpha", "Which city should I pick?")]; await p.poll();
+  p.press("resync");
+  assert.match(p.find(".lost").textContent, /Which city\?.*Valencia/);
+  const again = await w.open({ session });
+  again.press("round", "t3:alpha");
+  assert.match(again.find(".lost").textContent, /Valencia/);
+  again.press("dropLost");
+  assert.equal(again.find(".lost"), null);
+});

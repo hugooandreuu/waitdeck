@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import t3 from "../src/adapters/t3.js";
+import { revisionOf } from "../src/state.js";
 
 const ROOT = "11111111-2222-4333-8444-555555555555";
 const CHILD = "22222222-3333-4444-8555-666666666666";
@@ -111,7 +112,7 @@ test("T3 send validates the UUID and uses stdin through a fixed Windows command"
   const calls = [];
   const env = { home: "C:\\Fixture Home", platform: "win32", run: async (...args) => {
     calls.push(args);
-    return { code: 0, timedOut: false };
+    return { code: 0, timedOut: false, stdout: "Sent.\n" };
   } };
   assert.equal((await t3.send(env, ROOT + "\n", text)).result, "failed");
   assert.equal((await t3.send(env, ROOT, "  ")).result, "failed");
@@ -122,8 +123,21 @@ test("T3 send validates the UUID and uses stdin through a fixed Windows command"
   }]]);
   env.run = async () => ({ code: 0, timedOut: false, stdout: "Queued.\n" });
   assert.deepEqual(await t3.send(env, ROOT, text), { result: "queued", detail: null });
-  env.run = async () => ({ code: null, timedOut: true });
-  assert.deepEqual(await t3.send(env, ROOT, text), { result: "failed", detail: "check_thread_before_retry" });
+  // Only what T3 Code says it did counts as done, and only what never started counts as not sent.
+  const fail = (code) => async () => { throw Object.assign(new Error(code), { code }); };
+  for (const [answer, detail] of [
+    [async () => ({ code: null, timedOut: true, stdout: "" }), "check_thread_before_retry"],
+    [async () => ({ code: null, timedOut: false, stdout: "" }), "check_thread_before_retry"],
+    [async () => ({ code: 1, timedOut: false, stdout: "", stderr: "connection dropped after submit" }), "check_thread_before_retry"],
+    [async () => ({ code: 0, timedOut: false, stdout: "" }), "check_thread_before_retry"],
+    [async () => ({ code: 0, timedOut: false, stdout: "Something new" }), "check_thread_before_retry"],
+    [fail("EPIPE"), "check_thread_before_retry"],
+    [async () => ({ code: 127, timedOut: false, stdout: "" }), "send_failed"],
+    [fail("ENOENT"), "send_failed"],
+  ]) {
+    env.run = answer;
+    assert.deepEqual(await t3.send(env, ROOT, text), { result: "failed", detail });
+  }
 });
 
 test("T3 at rest is read without leaving files, and a dead run is not working", async (t) => {
@@ -178,4 +192,61 @@ test("T3 reads again only the thread that moved", async (t) => {
     await assert.rejects(t3.list(env), { code: "format_changed" }); // and lets go of the file
     db.close();
   }
+});
+
+test("everything that moves a T3 thread changes the moment a reply is checked against", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  insert(P + "threads", ROOT, "demo", "Fixture", AT, AT, null, null, "{}");
+  const add = (n, ask, answer, status = "completed") => {
+    const at = new Date(Date.parse(AT) + n * 1000).toISOString();
+    insert(P + "runs", ROOT, `run-${n}`, n, status, at, status === "completed" ? at : null, JSON.stringify({ userMessageId: `ask-${n}` }));
+    insert(P + "messages", ROOT, `ask-${n}`, `run-${n}`, "user", at, JSON.stringify({ text: ask, createdBy: "user" }));
+    if (answer) insert(P + "messages", ROOT, `answer-${n}`, `run-${n}`, "assistant", at, JSON.stringify({ text: answer }));
+  };
+  const say = (n, text) => db.prepare(`UPDATE ${P}messages SET payload_json = ? WHERE message_id = ?`).run(JSON.stringify({ text }), `answer-${n}`);
+  const read = () => t3.read(env, ROOT);
+  let last;
+  const moved = async (what) => { const rev = revisionOf(await read()); assert.notEqual(rev, last, what); last = rev; };
+  try {
+    add(1, "Prepare staging now", "Should I deploy?");
+    await moved("first");
+    assert.equal(revisionOf(await read()), last);
+    assert.equal(revisionOf((await t3.list(env))[0]), last, "the list and the last look agree");
+    add(2, "Prod?", "Should I deploy?");
+    await moved("a request too short to be a turn, with the same answer");
+    add(3, "No, do not publish anything", "");
+    await moved("a turn without a word");
+    assert.equal((await read()).lastText, "", "the answer before is not the answer to it");
+    add(4, "Do not deploy yet", "", "queued");
+    await moved("a message that waits its turn");
+    db.exec(`DELETE FROM ${P}runs WHERE status = 'queued'`);
+    const long = "Should I deploy?\n\n" + "a".repeat(20_000);
+    add(5, "Recheck staging again", long + "Only staging");
+    await moved("long");
+    say(5, long + "Only production");
+    await moved("the end of a text that is too long to show");
+    insert(P + "runtime_requests", ROOT, "approval", "pending", END);
+    await moved("a permission");
+    db.exec(`DELETE FROM ${P}runtime_requests`);
+    add(6, "Now do the rest of it", "One", "running");
+    await moved("working");
+    say(6, "One, two");
+    assert.equal(revisionOf(await read()), last, "while it writes nothing has changed");
+    assert.equal(await t3.read(env, CHILD), null);
+  } finally {
+    db.exec("DROP TABLE projection_projects");
+    await t3.list(env).catch(() => {}); // lets go of the file
+    db.close();
+  }
+});
+
+test("T3 files left by a bad close are not touched", async (t) => {
+  const env = fixture(t), { db, folder } = database(env), copy = { ...env, home: join(env.home, "copy") };
+  const there = join(copy.home, ".t3", "userdata");
+  mkdirSync(there, { recursive: true });
+  for (const end of ["", "-wal"]) copyFileSync(join(folder, "statev2.sqlite" + end), join(there, "statev2.sqlite" + end));
+  db.close();
+  await assert.rejects(t3.list(copy), { code: "not_running" });
+  await assert.rejects(t3.read(copy, ROOT), { code: "not_running" });
+  assert.deepEqual(readdirSync(there), ["statev2.sqlite", "statev2.sqlite-wal"]);
 });

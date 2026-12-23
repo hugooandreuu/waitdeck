@@ -53,6 +53,8 @@ export function openDatabase(file) {
   } finally {
     process.emitWarning = emit;
   }
+  // With a -wal but no -shm, opening it would create the -shm: whoever had it open closed badly, and only they should mend it.
+  if (existsSync(file + "-wal") && !existsSync(file + "-shm")) throw adapterError("not_running");
   // Reading a WAL database at rest would leave -wal and -shm files in somebody else's folder. "immutable" does not.
   const db = new DatabaseSync(atRest(file) ? pathToFileURL(file).href + "?immutable=1" : file, { readOnly: true });
   try { db.exec("PRAGMA busy_timeout = 100"); }
@@ -161,6 +163,17 @@ export function logReader(since, cache, parse, tailBytes) {
       if (strange) throw adapterError("format_changed");
     },
   };
+}
+
+/** Turns each log into a session. One with something impossible inside is left out and does not hide the others. */
+export function eachLog(logs, make) {
+  const sessions = [];
+  let broken;
+  for (const log of logs) {
+    try { sessions.push(make(log)); } catch (error) { broken ??= error; }
+  }
+  if (broken && !sessions.length) throw adapterError("format_changed", broken);
+  return sessions;
 }
 
 function pruneLogs(cache, seen) {

@@ -184,3 +184,10 @@ test("Claude reports a format it does not know instead of an empty board", async
   await assert.rejects(readOne(t, line({ kind: "message", padding: "z".repeat(5000) })), { code: "format_changed" });
   assert.equal(await readOne(t, line({ kind: "greeting" })), undefined);
 });
+
+test("Claude: a request cut before a word does not show the answer to the one before", async (t) => {
+  const row = await readOne(t, line(user("Build it")) + say("Should I deploy?") + line(user("No, do not")) +
+    line(user([{ type: "text", text: "[Request interrupted by user]" }])));
+  assert.equal(row.turns.length, 2);
+  assert.equal(row.lastText, "");
+});

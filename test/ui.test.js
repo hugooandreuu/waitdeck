@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import vm from "node:vm";
 import "../ui/i18n.js";
 import "../ui/app.js";
 
@@ -148,4 +150,19 @@ test("tomorrow is the next day of the calendar", () => {
     const next = new Date(y, m, d + 1, 12);
     assert.equal(tomorrow(new Date(y, m, d, 23, 30)), next.toLocaleDateString("en-CA"));
   }
+});
+
+test("the demo is invented once and still says the right day later, inside a sentence too", async () => {
+  const code = await readFile(new URL("../docs/preview/demo-state.js", import.meta.url), "utf8");
+  const at = Date.parse("2027-03-02T12:00:00Z");
+  class Clock extends Date { constructor(...a) { a.length ? super(...a) : super(at); } static now() { return at; } }
+  const world = { Date: Clock };
+  vm.runInNewContext(code, world);
+  const [ask] = world.WAITDECK_DEMO.sessions.find((s) => s.id === "t3:talk").asks;
+  assert.ok(ask.due > "2027-03-02");
+  assert.ok(ask.text.includes(ask.due), ask.text);
+});
+
+test("line breaks of other systems do not break a list", () => {
+  assert.equal(JSON.stringify(markdown("- one\u2028two\n-\u2029three")).includes("\u2028"), false);
 });

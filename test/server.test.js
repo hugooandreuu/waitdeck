@@ -203,3 +203,52 @@ test("a try cannot be reused, forgotten while it is on its way, nor stuck after 
     }
   } finally { deck.server.close(); }
 });
+
+const until = async (body, options) => {
+  const deck = createWaitdeck({ env, allowReplies: true, ...options });
+  await deck.listen(0);
+  try { await body(deck, async () => (await call(deck, "/api/state", { headers: auth(deck) })).json()); } finally { deck.server.close(); }
+};
+
+test("what may have gone out is remembered however many tries come after", async () => {
+  const got = [];
+  await until(async (deck) => {
+    const go = (text, attempt) => post(deck, { id: "t3:checkout", text, attempt });
+    await go("first", "first");
+    for (let i = 0; i < 150; i++) await go("other", `n${i}`);
+    assert.equal((await go("first", "first")).json().result, "delivered");
+    assert.equal(got.filter((t) => t === "first").length, 1);
+  }, { adapters: [{ ...adapter, send: async (e, id, text) => { got.push(text); return { result: "delivered", detail: null }; } }] });
+});
+
+test("the last look before sending asks only that tool, for that session, and without it nothing goes out", async () => {
+  const [one] = demoSessions().filter((s) => s.id === "t3:checkout");
+  let now = one, got = 0, slow = false, broken = false;
+  const other = { id: "claude", name: "Claude Code", detect: async () => ({ found: true, detail: null }), list: async () => (slow ? new Promise(() => {}) : []) };
+  await until(async (deck, state) => {
+    const { rev, id } = (await state()).sessions[0];
+    slow = true;
+    now = { ...one, moment: "a new message" };
+    assert.equal((await post(deck, { id, text: "yes", rev, attempt: "a" })).status, 409);
+    broken = true;
+    assert.deepEqual((await post(deck, { id, text: "yes", rev, attempt: "b" })).json(), { result: "failed", detail: "send_failed" });
+    assert.equal(got, 0);
+    broken = false; now = one;
+    assert.equal((await post(deck, { id, text: "yes", rev, attempt: "b" })).json().result, "delivered");
+    now = null;
+    assert.equal((await post(deck, { id, text: "yes", rev, attempt: "c" })).status, 404);
+    assert.equal(got, 1);
+  }, { adapters: [{ ...adapter, list: async () => [one], send: async () => { got++; return { result: "delivered", detail: null }; },
+    read: async (e, nativeId) => { assert.equal(nativeId, one.nativeId); if (broken) throw new Error("busy"); return now; } }, other] });
+});
+
+test("the page is told which run it talks to, and not what only the server needs", async () => {
+  const runs = [];
+  for (let i = 0; i < 2; i++) await until(async (deck, state) => {
+    const s = await state();
+    runs.push(s.run);
+    assert.equal(s.sessions.some((x) => "moment" in x || "edits" in x), false);
+  }, { adapters: [{ ...adapter, list: async () => demoSessions().map((s) => ({ ...s, moment: "secret" })) }] });
+  assert.ok(runs[0]);
+  assert.notEqual(runs[0], runs[1]);
+});

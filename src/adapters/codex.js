@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { cleanToolName, cut, detectPath, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
+import { cleanToolName, cut, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
   openDatabase, pathName, requestText, session, shownTurns, STALE, unsupported, WEEK } from "./util.js";
 
 const logs = new Map();
@@ -16,14 +16,17 @@ function failureReason(error) {
   return /connection|stream|overloaded|internal_server|too_many_failed/.test(code) ? "connection" : null;
 }
 
-function quotaFrom(limits) {
-  if (!limits) return null;
-  const windows = [limits.primary, limits.secondary].filter((window) =>
-    window && (Number.isFinite(window.used_percent) || iso(window.resets_at)));
-  windows.sort((a, b) => (b.used_percent ?? -1) - (a.used_percent ?? -1));
-  const window = windows[0];
-  return window ? { usedPercent: Number.isFinite(window.used_percent) ? window.used_percent : null,
-    resetsAt: iso(window.resets_at) } : null;
+function quotaWindows(limits) {
+  const windows = [limits?.primary, limits?.secondary].map((window) => window && ({
+    usedPercent: Number.isFinite(window.used_percent) ? window.used_percent : null, resetsAt: iso(window.resets_at) }))
+    .filter((window) => window && (window.usedPercent !== null || window.resetsAt));
+  return windows.length ? windows : null;
+}
+
+/** The fullest window among those still running: one that has already started again says nothing about now. */
+function quotaAt(windows, now) {
+  return (windows ?? []).filter(({ resetsAt }) => !resetsAt || Date.parse(resetsAt) > now)
+    .sort((a, b) => (b.usedPercent ?? -1) - (a.usedPercent ?? -1))[0] ?? null;
 }
 
 function fileEdits(changes, cwd, at) {
@@ -54,6 +57,7 @@ function parseLog(head, tail, partial) {
     turn = { id, asked, partial, startedAt, endedAt: null, state: "working", answer: "", commands: 0, searches: 0, subagents: 0, edits: [],
       questions: new Set(), failure: null };
     data.turns.push(turn);
+    if (!partial) data.lastText = ""; // what was said before does not answer this request
     if (data.turns.length > 12) data.turns.shift();
   };
   for (const [text, historyOnly] of [[head, Boolean(head)], [tail, false]]) {
@@ -64,6 +68,7 @@ function parseLog(head, tail, partial) {
         if (data.meta) continue; // a helper may carry a copy of its parent's
         if (p.originator === "T3 Code") return null;
         const { id, timestamp, git, source } = p;
+        if (typeof id !== "string" || !id) continue;
         data.meta = { id, timestamp, branch: git?.branch, parent: source?.subagent?.thread_spawn?.parent_thread_id };
         data.cwd = p.cwd ?? null;
         data.model = modelName(p.model) ?? data.model;
@@ -85,7 +90,7 @@ function parseLog(head, tail, partial) {
         data.model = modelName(p.model) ?? data.model;
       }
       if (row.type === "token_usage_record") data.model = modelName(p.model) ?? data.model;
-      if (event === "token_count") data.quota = quotaFrom(p.rate_limits) ?? data.quota;
+      if (event === "token_count") data.quota = quotaWindows(p.rate_limits) ?? data.quota;
       if (historyOnly) continue;
 
       if (["task_started", "turn_started"].includes(event)) {
@@ -203,7 +208,7 @@ function fromLog(log, titles, now) {
     activity: working ? data.activity ?? { code: "starting", detail: null } : null,
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: latest?.subagents ?? 0 },
-    edits: data.turns.flatMap((turn) => turn.edits), compactions: data.compactions, quota: data.quota,
+    edits: data.turns.flatMap((turn) => turn.edits), compactions: data.compactions, quota: quotaAt(data.quota, now),
   });
 }
 
@@ -237,7 +242,7 @@ export default {
     reader.finish();
     if (!found.size) return [];
     const titles = readTitles(join(codexHome(env), "state_5.sqlite"));
-    return [...found.values()].map((log) => fromLog(log, titles, now));
+    return eachLog([...found.values()], (log) => fromLog(log, titles, now));
   },
   async send() { return unsupported(); },
 };

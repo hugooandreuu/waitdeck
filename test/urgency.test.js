@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readUrgency } from "../src/core/urgency.js";
+import { clean, readUrgency } from "../src/core/urgency.js";
 import { demoSessions } from "../src/demo.js";
 
 // Messages are written on Wednesday 2026-12-23 at local noon and read the same day.
@@ -186,4 +186,12 @@ test("demo sessions", () => {
   assert.deepEqual(short("talk"), [2, "due_on"]);
   assert.equal(got.tags.level, 1);
   assert.equal(got.importer.level, 0);
+});
+
+test("clean takes the Markdown away and leaves what it says", () => {
+  for (const [text, expected] of [
+    ["Should I use `C#` or `C++`?", "Should I use C# or C++?"], ["Use C# here", "Use C# here"], ["Delete *.log files", "Delete *.log files"],
+    ["Copy src/**/*.js", "Copy src/**/*.js"], ["Only if x > 5", "Only if x > 5"], ["## A **bold** and *soft* title", "A bold and soft title"],
+    ["> quoted", "quoted"], ["See [the page](https://x.test)", "See the page"], ["**Which one?**", "Which one?"],
+  ]) assert.equal(clean(text), expected);
 });

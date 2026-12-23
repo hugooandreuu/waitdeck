@@ -9,6 +9,7 @@ import { requestText } from "../src/adapters/util.js";
 
 const AT = "2026-03-10T12:00:00.000Z";
 const END = "2026-03-10T12:05:00.000Z";
+const LATER = "2026-03-10T14:00:00.000Z";
 const line = (type, payload, timestamp = AT) => JSON.stringify({ type, timestamp, payload }) + "\n";
 const event = (type, extra = {}, timestamp) => line("event_msg", { type, ...extra }, timestamp);
 const meta = (id, originator = "codex") => line("session_meta",
@@ -37,8 +38,8 @@ test("Codex reads first-line metadata, recent turn markers and the current quota
     event("task_started", { turn_id: "one", started_at: Date.parse(AT) / 1000 }) + prompt +
     "malformed record\n" +
     line("turn_context", { model: "gpt-6.2-sol" }) +
-    event("token_count", { rate_limits: { primary: { used_percent: 32, resets_at: Date.parse(END) / 1000 },
-      secondary: { used_percent: 81, resets_at: Date.parse(END) / 1000 } } }) +
+    event("token_count", { rate_limits: { primary: { used_percent: 32, resets_at: Date.parse(LATER) / 1000 },
+      secondary: { used_percent: 81, resets_at: Date.parse(LATER) / 1000 } } }) +
     event("item_completed", { item: { type: "FileChange", changes: { "src/index.js": { type: "add", content: "a\nb\n" } } } }) +
     event("item_completed", { item: { type: "CommandExecution", command: "secret command" } }));
   write("duplicate", meta("duplicate", "T3 Code") + event("task_started") + prompt);
@@ -57,7 +58,7 @@ test("Codex reads first-line metadata, recent turn markers and the current quota
   assert.equal(current.model, "Sol 6.2");
   assert.equal(current.branch, "sample");
   assert.equal(current.turns[0].asked, "Implement the calculator");
-  assert.deepEqual(current.quota, { usedPercent: 81, resetsAt: END });
+  assert.deepEqual(current.quota, { usedPercent: 81, resetsAt: LATER });
   assert.deepEqual(current.edits, [{ path: "/work/demo/src/index.js", at: AT, added: 2, removed: 0 }]);
   assert.deepEqual(current.activity, { code: "command", detail: null });
   const stale = rows.find((row) => row.nativeId === "stale");
@@ -157,4 +158,26 @@ test("one Codex file cannot hide or replace another", async (t) => {
   assert.deepEqual(rows.map((row) => [row.id, row.parentId]).sort(),
     [["codex:broken", null], ["codex:child", "codex:parent"], ["codex:parent", null]]);
   await assert.rejects(readAll(t, { odd: line("session_header", { id: "odd", padding: "z".repeat(5000) }) }), { code: "format_changed" });
+});
+
+test("a quota window that has started again says nothing about now", async (t) => {
+  const limits = event("token_count", { rate_limits: { primary: { used_percent: 99, resets_at: Date.parse(END) / 1000 - 40 },
+    secondary: { used_percent: 95, resets_at: Date.parse(LATER) / 1000 } } });
+  const log = { a: meta("a") + event("task_started") + prompt + limits };
+  assert.deepEqual((await readAll(t, log))[0].quota, { usedPercent: 95, resetsAt: LATER });
+  assert.equal((await readAll(t, log, Date.parse(LATER) + 1000))[0].quota, null);
+});
+
+test("a request cut before a word does not show the answer to the one before", async (t) => {
+  const [row] = await readAll(t, { a: meta("a") + event("task_started", { turn_id: "one" }) + prompt +
+    event("task_complete", { turn_id: "one", last_agent_message: "Should I deploy?" }) +
+    event("task_started", { turn_id: "two" }) + prompt + event("turn_aborted", { turn_id: "two" }) });
+  assert.equal(row.state, "error");
+  assert.equal(row.lastText, "");
+});
+
+test("a Codex file with an impossible id hides nobody", async (t) => {
+  const good = meta("good") + event("task_started") + prompt;
+  const rows = await readAll(t, { good, odd: meta({ toString: null }) + event("task_started") + prompt, empty: meta("") + event("task_started") + prompt });
+  assert.deepEqual(rows.map((row) => row.id), ["codex:good"]);
 });

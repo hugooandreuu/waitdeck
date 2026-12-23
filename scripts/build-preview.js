@@ -22,10 +22,10 @@ await writeFile(new URL("index.html", out), withData.replace(/(src|href)="\/(?=[
 await writeFile(new URL("demo-state.js", out), `globalThis.WAITDECK_DEMO = (() => {
   const shift = Date.now() - ${now}, noon = (day) => Date.parse(day + "T12:00:00Z");
   const days = noon(new Date().toLocaleDateString("en-CA")) - noon("${new Date(now).toLocaleDateString("en-CA")}"); // whole days, so "today" stays today
-  const isDate = /^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$/, isDay = /^\\d{4}-\\d\\d-\\d\\d$/;
+  const isDate = /^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$/, someDay = /\\b\\d{4}-\\d\\d-\\d\\d\\b/g; // a day may be inside a sentence
   return JSON.parse(${JSON.stringify(JSON.stringify(state))}, (_, v) =>
     typeof v !== "string" ? v
       : isDate.test(v) ? new Date(Date.parse(v) + shift).toISOString()
-      : isDay.test(v) ? new Date(noon(v) + days).toISOString().slice(0, 10) : v);
+      : v.replace(someDay, (day) => new Date(noon(day) + days).toISOString().slice(0, 10)));
 })();\n`);
 console.log("docs/preview/index.html");

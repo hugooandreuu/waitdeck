@@ -181,3 +181,19 @@ test("asks are read from the whole answer, and a stuck helper has none", () => {
   const stuck = all.map((s) => (s.id === "t3:load" ? { ...s, state: "waiting_permission" } : s));
   assert.deepEqual(state(stuck).find((s) => s.id === "t3:sessions").asks, []);
 });
+
+test("an option is shown and sent whole, or it is not an option", () => {
+  assert.deepEqual(read("Which should I pick?\n- Deploy to staging\n  - only after the backup\n- Deploy to production\n  - only after written approval")[0].options.map((o) => o.text),
+    ["Deploy to staging: only after the backup", "Deploy to production: only after written approval"]);
+  const condition = `Deploy ${"and check it again ".repeat(12)}but only after the backup`;
+  assert.ok(read(`Which should I pick?\n- ${condition}\n- Nothing`)[0].options[0].text.endsWith("only after the backup"));
+  assert.equal(read(`Which should I pick?\n- ${condition.repeat(3)}\n- Nothing`)[0].kind, "open");
+  assert.deepEqual(read("Should I use `C#` or `C++`?")[0].options.map((o) => o.text), ["C#", "C++"]);
+});
+
+test("the recommended option is the one the agent names", () => {
+  const pick = (text) => read(text)[0].options.find((o) => o.recommended)?.text;
+  assert.equal(pick("Which do you prefer? I recommend a backup.\n- Delete everything\n- Create a backup"), "Create a backup");
+  assert.equal(pick("Which do you prefer? I recommend option A.\n- Delete everything\n- Create a backup"), "Delete everything");
+  assert.equal(pick("Which do you prefer? I recommend C.\nB) Delete everything\nC) Create a backup\nD) Wait"), "Create a backup");
+});

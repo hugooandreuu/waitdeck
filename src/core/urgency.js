@@ -42,7 +42,19 @@ const DIA_MES = new RegExp(`^(\\d{1,2}) de ${ES_MONTH}(?: del? (\\d{4}))?`);
 const BARE_DAY = /^(\d{1,2})(?:(?:st|nd|rd|th)\b|(?![\d/.:-]| ?(?:%|€|\w)))/;
 
 export const fold = (t) => t.toLowerCase().replaceAll("’", "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-export const clean = (t) => t.replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1").replace(/[*`#>]+/g, "").replace(/\s+/g, " ").trim();
+/** The words without their Markdown. A mark that is part of what is said (C#, *.log, x > 5) stays. */
+export function clean(text) {
+  const code = [];
+  return text.replace(/\uE000/g, "").replace(/`{1,3}([^`\n]{1,500})`{1,3}/g, (_, inside) => `\uE000${code.push(inside) - 1}\uE000`)
+    .replace(/`+/g, "")
+    .replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1")
+    .replace(/^[ \t]{0,20}(?:#{1,6}[ \t]+|\*[ \t]+|>[ \t]?(?![ \t]?\d))/gm, "")
+    // Bold may have been opened in another sentence, so its marks go even when they have no pair. "src/**/*.js" is a path.
+    .replace(/(?<![*/])\*{2,3}(?=[^\s*/])|(?<=[^\s*/])\*{2,3}(?![*/])/g, "")
+    .replace(/(?<![^\s("“«¿¡—–-])\*(?=[^\s*])([^*\n]{1,500})(?<=\S)\*(?=$|[\s)\]"”»—–-]|[.,;:!?…]{1,3}(?:\s|$))/g, "$1")
+    .replace(/^\*(?=[\p{L}¿¡])|(?<=[.?!])\*$/gu, "")
+    .replace(/\uE000(\d+)\uE000/g, (_, i) => code[i]).replace(/\s+/g, " ").trim();
+}
 export const cut = (t, n = 280) => (t.length <= n ? t : `${t.slice(0, n - 1).trimEnd()}…`);
 // Calendar days as integers, so that daylight saving never shifts a date.
 export const dayNumber = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
@@ -78,7 +90,7 @@ function paragraphs(text) {
 
 function sentences(paragraph) {
   const own = paragraph.replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|"[^"\n]{0,300}"/g, "…");
-  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+/);
+  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+/);
 }
 
 /** Day number of a calendar date, or null if it does not exist. Without a year, the next one that makes sense. */

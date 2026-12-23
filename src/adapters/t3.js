@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { delimiter, dirname, join } from "node:path";
+import { clean } from "../core/urgency.js";
 import { adapterError, atRest, cleanToolName, cut, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
   requestText, run, session, UUID } from "./util.js";
 
@@ -29,7 +31,7 @@ function errorReason(runStatus, failure, lastText) {
 }
 
 function cleanRequest(text) {
-  return requestText(text).replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*#>\x60]+/g, "").replace(/\s+/g, " ").trim();
+  return clean(requestText(text));
 }
 
 function separateTurn(text) {
@@ -79,6 +81,9 @@ function statements(db) {
       "FROM " + P + "runs WHERE thread_id = ? ORDER BY ordinal"),
     messages: db.prepare("SELECT message_id, run_id, role, created_at, json_extract(payload_json, '$.createdBy') author, " +
       "substr(json_extract(payload_json, '$.text'), 1, 20001) text FROM " + P + "messages WHERE thread_id = ? ORDER BY created_at"),
+    whole: db.prepare("SELECT json_extract(payload_json, '$.text') text FROM " + P + "messages WHERE thread_id = ? AND message_id = ?"),
+    thread: db.prepare("SELECT thread_id, project_id, title, created_at, updated_at, archived_at, payload_json FROM " +
+      P + "threads WHERE thread_id = ? AND deleted_at IS NULL"),
     activeSubs: db.prepare("SELECT count(*) n, min(started_at) since FROM " + P +
       "subagents WHERE thread_id = ? AND status IN ('running','starting','waiting')"),
     pending: db.prepare("SELECT kind, created_at FROM " + P +
@@ -96,11 +101,12 @@ function statements(db) {
 function readThread(row, p, project, group, { runs, waiting, activeSubs, silent, gone }, queries, environment, canReply) {
   const tid = row.thread_id;
   const messages = new Map(), answers = new Map();
-  let lastText = "", lastMessageAt = null;
+  const said = [];
+  let lastMessageAt = null;
   for (const message of queries.messages.iterate(tid)) {
     if (message.role === "user") messages.set(message.message_id, message);
     if (message.role === "assistant" && message.text) {
-      lastText = message.text;
+      said.push(message);
       lastMessageAt = iso(message.created_at);
       answers.set(message.run_id, message);
     }
@@ -123,6 +129,11 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     if (answer) turn.answer = cut(answer.text, 1500);
     runTurns.set(entry.run_id, turn);
   }
+
+  // If the last request ended without a word, the answer to the one before is not its answer.
+  const lastTurn = turns.at(-1);
+  const last = said.findLast((m) => !lastTurn || runTurns.get(m.run_id) === lastTurn || iso(m.created_at) >= lastTurn.startedAt);
+  const lastText = last?.text ?? "";
 
   const cwd = p.worktreePath || project?.workspace_root || null;
   const closed = Boolean(row.archived_at || p.archivedAt || p.settledOverride === "settled" ||
@@ -160,11 +171,15 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     .map((step) => ({ text: cut(cleanRequest(step.text), 140), status: statuses[step.status] }));
   const state = waiting ? (waiting.kind.includes("input") ? "waiting_input" : "waiting_permission") :
     working ? "working" : CUT.has(latest?.status) ? "error" : latest?.status === "completed" ? "done" : "unknown";
+  // What a reply is checked against besides what is shown. While it works it goes on writing, and that is not a change.
+  const long = lastText.length > 20_000 ? queries.whole.get(tid, last.message_id)?.text : null;
+  const moment = [[...messages.keys()].at(-1), latest?.run_id, runs.filter((r) => r.status === "queued").map((r) => r.run_id),
+    waiting?.kind, waiting?.created_at, ...(state === "working" ? [] : [last?.message_id, long && createHash("sha256").update(long).digest("base64url")])];
   const since = waiting ? iso(waiting.created_at) : ACTIVE.has(latest?.status) ? iso(latest.requested_at) :
     working ? iso(latest?.completed_at) ?? iso(activeSubs.since) : iso(latest?.completed_at) ?? iso(latest?.requested_at);
   return session("t3", tid, {
     title: row.title || "Untitled", project: group, cwd, branch: p.branch || null,
-    createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(lastText, 20000),
+    createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(lastText, 20000), moment,
     stateReason: state === "error" ? errorReason(latest.status, failure, answers.get(latest.run_id)?.text ?? "") : null,
     model: modelName(p.modelSelection?.model),
     parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,
@@ -173,6 +188,19 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     turns: recentTurns, activity: state === "working" ? (latestItem ? activityFor(latestItem) : { code: "starting", detail: null }) : null,
     counts, tasks, edits, compactions,
   });
+}
+
+const isSide = (p) => ["side_chat", "side"].includes(p.lineage?.relationshipToParent);
+const projectOf = (row, p, projects) => {
+  const project = projects.get(row.project_id ?? p.projectId);
+  return { project, name: p.group?.name || project?.title || pathName(p.worktreePath || project?.workspace_root) || "No project" };
+};
+const statusOf = (row, q, now, gone) => ({ runs: q.runs.all(row.thread_id), waiting: q.pending.get(row.thread_id),
+  activeSubs: q.activeSubs.get(row.thread_id), silent: gone || now - Date.parse(row.updated_at) > QUIET, gone });
+function asAdapterError(error) {
+  if (error.code === "not_running") return error;
+  const changed = error instanceof SyntaxError || error instanceof TypeError || /no such (?:table|column)|malformed JSON/i.test(error.message);
+  return adapterError(changed ? "format_changed" : "unreadable", error);
 }
 
 export default {
@@ -209,14 +237,12 @@ export default {
       for (const row of q.threads.iterate()) {
         try {
           const p = JSON.parse(row.payload_json);
-          if (["side_chat", "side"].includes(p.lineage?.relationshipToParent)) continue;
-          const project = projects.get(row.project_id ?? p.projectId);
-          const name = p.group?.name || project?.title || pathName(p.worktreePath || project?.workspace_root) || "No project";
+          if (isSide(p)) continue;
+          const { project, name } = projectOf(row, p, projects);
           const key = name.toLowerCase();
           if (!groups.has(key)) groups.set(key, name);
           const group = groups.get(key), tid = row.thread_id;
-          const status = { runs: q.runs.all(tid), waiting: q.pending.get(tid), activeSubs: q.activeSubs.get(tid),
-            silent: gone || now - Date.parse(row.updated_at) > QUIET, gone };
+          const status = statusOf(row, q, now, gone);
           // T3 Code moves updated_at with every message and step, so an unchanged thread is not read again.
           const print = JSON.stringify([row, group, project?.workspace_root, status, environment, canReply]);
           const old = cached.threads.get(tid);
@@ -246,8 +272,27 @@ export default {
       const wasResting = snapshots.get(env)?.identity.endsWith(":true");
       releaseSnapshot(env);
       if (wasResting && !retried && !atRest(file)) return this.list(env, true);
-      const changed = error instanceof SyntaxError || error instanceof TypeError || /no such (?:table|column)|malformed JSON/i.test(error.message);
-      throw adapterError(changed ? "format_changed" : "unreadable", error);
+      throw asAdapterError(error);
+    }
+  },
+  /** One thread as it is on the disk now, with nothing remembered from before. null if it is not there. */
+  async read(env, nativeId) {
+    const file = dbPath(env);
+    if (!existsSync(file)) return null;
+    let db;
+    try {
+      db = openDatabase(file);
+      db.exec("BEGIN");
+      const q = statements(db), row = q.thread.get(nativeId);
+      if (!row) return null;
+      const p = JSON.parse(row.payload_json);
+      if (isSide(p)) return null;
+      const { project, name } = projectOf(row, p, new Map(q.projects.all().map((r) => [r.project_id, r])));
+      return readThread(row, p, project, name, statusOf(row, q, env.now(), serverGone(file)), q, environmentId(file), Boolean(executable(env)));
+    } catch (error) {
+      throw asAdapterError(error);
+    } finally {
+      db?.close();
     }
   },
   async send(env, nativeId, text) {
@@ -264,12 +309,15 @@ export default {
     }
     try {
       const result = await (env.run ?? run)(cmd, args, options);
-      if (result.timedOut) return { result: "failed", detail: "check_thread_before_retry" };
-      if (result.code !== 0) return { result: "failed", detail: "send_failed" };
-      return { result: /^\s*Queued\b/.test(result.stdout ?? "") ? "queued" : "delivered", detail: null };
+      // 127 is what T3 Code's own launcher answers when the app is not there: then nothing was started.
+      if (result.code === 127) return { result: "failed", detail: "send_failed" };
+      const word = result.code === 0 && !result.timedOut && /^\s*(Sent|Queued)\b/.exec(result.stdout ?? "")?.[1];
+      if (word) return { result: word === "Queued" ? "queued" : "delivered", detail: null };
+      // It ran and did not say what we know: it may have been delivered before it failed.
+      return { result: "failed", detail: "check_thread_before_retry" };
     } catch (error) {
-      if (error.code === "ETIMEDOUT") return { result: "failed", detail: "check_thread_before_retry" };
-      return { result: "failed", detail: "send_failed" };
+      // Only when the program could not be started is it certain that nothing went out.
+      return { result: "failed", detail: ["ENOENT", "EACCES"].includes(error.code) ? "send_failed" : "check_thread_before_retry" };
     }
   },
 };

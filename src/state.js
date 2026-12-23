@@ -4,16 +4,18 @@ import { readUrgency } from "./core/urgency.js";
 import { readAsks } from "./core/asks.js";
 import { readAdvice } from "./core/advice.js";
 
-const LAST_TEXT = 4000;
+const LAST_TEXT = 20_000;
 const BLOCKED = new Set(["waiting_permission", "waiting_input"]);
 
 /**
- * Names the exact moment of a session that a reply answers: if the agent moves on, it changes. The whole text counts, not
- * the part that is sent to the page. The demo moves its dates on every reading, so there the turn does not count.
+ * Names the exact moment of a session that a reply answers: if the agent moves on, it changes. `moment` is what the adapter
+ * knows beyond what is shown: messages too short to be a turn, others already in the queue, the end of a very long text.
+ * While it works its text grows all the time, so there only the turn counts. The demo moves its dates on every reading.
  */
 export function revisionOf(s, demo = false) {
   const turn = demo ? null : s.turns?.at(-1)?.startedAt ?? null;
-  return createHash("sha256").update(JSON.stringify([s.state, Boolean(s.closed), turn, s.lastText])).digest("base64url").slice(0, 16);
+  const text = s.state === "working" ? null : s.lastText;
+  return createHash("sha256").update(JSON.stringify([s.state, Boolean(s.closed), turn, text, s.moment ?? null])).digest("base64url").slice(0, 16);
 }
 
 /** Topmost ancestor that is in the list. A loop in the data cannot hang it. */
@@ -27,7 +29,7 @@ function rootOf(session, byId) {
   return top;
 }
 
-export function buildState({ sessions, adapters, version, demo, repliesEnabled, now }) {
+export function buildState({ sessions, adapters, version, run = null, demo, repliesEnabled, now }) {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const helpers = new Map();
   const tops = [];
@@ -38,9 +40,9 @@ export function buildState({ sessions, adapters, version, demo, repliesEnabled, 
     else helpers.set(root.id, [...(helpers.get(root.id) ?? []), s]);
   }
   return {
-    version, demo, repliesEnabled, adapters,
+    version, run, demo, repliesEnabled, adapters,
     generatedAt: new Date(now).toISOString(),
-    sessions: tops.map(({ edits, ...s }) => {
+    sessions: tops.map(({ edits, moment, ...s }) => {
       const mine = helpers.get(s.id) ?? [];
       // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
       const stuck = mine.find((c) => BLOCKED.has(c.state));
@@ -48,7 +50,7 @@ export function buildState({ sessions, adapters, version, demo, repliesEnabled, 
       const helped = Boolean(stuck) && own.level !== 3; // what waits is the helper, not this answer
       return {
         ...s,
-        rev: revisionOf(s, demo),
+        rev: revisionOf({ ...s, moment }, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id } : own,
         asks: readAsks({ ...s, edits }, now), // read before lastText is cut
@@ -59,27 +61,30 @@ export function buildState({ sessions, adapters, version, demo, repliesEnabled, 
   };
 }
 
+/** The promise, or an error with the code "timeout" if it takes too long. */
+export async function within(work, timeoutMs) {
+  let timer;
+  work.catch(() => {}); // it may still fail after the timeout has won
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "timeout" })), timeoutMs);
+  });
+  try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+}
+
 /** Asks every adapter at once. One that fails is reported and does not take the others down. */
 export async function collect(adapters, env, timeoutMs = 15_000) {
   const results = await Promise.all(adapters.map(async (a) => {
     const info = { id: a.id, name: a.name, found: false, detail: null, error: null };
-    let timer;
     try {
       const work = (async () => {
         Object.assign(info, await a.detect(env));
         return info.found ? await a.list(env) : [];
       })();
-      work.catch(() => {}); // it may still fail after the timeout has won
-      const late = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "timeout" })), timeoutMs);
-      });
-      return { info, sessions: await Promise.race([work, late]) };
+      return { info, sessions: await within(work, timeoutMs) };
     } catch (e) {
       // Only the code travels to the page: the message could carry a path or a piece of a conversation.
       info.error = ["format_changed", "not_running", "unreadable", "timeout"].includes(e?.code) ? e.code : "unreadable";
       return { info, sessions: [] };
-    } finally {
-      clearTimeout(timer);
     }
   }));
   return { adapters: results.map((r) => r.info), sessions: results.flatMap((r) => r.sessions) };

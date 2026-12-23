@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cleanToolName, cut, detectPath, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
+import { cleanToolName, cut, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
   pathName, requestText, run, session, shownTurns, STALE, unsupported, UUID, WEEK } from "./util.js";
 
 const logs = new Map(), liveCache = new WeakMap();
@@ -82,6 +82,7 @@ function parseLog(head, tail, partial) {
           turn.endedAt = at;
         }
         open(askedText(row), at);
+        data.lastText = ""; // what was said before does not answer this request
         resume(at);
         data.activity = { code: "starting", detail: null };
         answerId = null;
@@ -238,7 +239,7 @@ export default {
     }
     reader.finish();
     const live = await active;
-    return [...found].map(([id, { file, log }]) => sessionFromLog(id, file, log, live.get(id.toLowerCase()), now));
+    return eachLog([...found], ([id, { file, log }]) => sessionFromLog(id, file, log, live.get(id.toLowerCase()), now));
   },
   async send() { return unsupported(); },
 };

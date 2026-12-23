@@ -9,6 +9,7 @@ import {
 
 const MAX_TEXT = 20000;
 const MAX_ASKS = 12;
+const MAX_OPTION = 400; // a cut option would lose its condition, and it is what gets sent
 // Urgency codes that mean "the text asks for something".
 const ASKED = new Set(["confirm", "approval", "decide", "your_step", "needs_something", "tell", "question", "overdue", "due_today", "due_tomorrow", "due_on"]);
 
@@ -60,7 +61,7 @@ function blocks(text) {
     }
     const marker = ITEM.exec(line) ?? OPTION_LINE.exec(line);
     if (marker) {
-      const item = { text: line.slice(marker[0].length).trim(), indent: marker[1].length, numbered: marker[3] !== undefined, number: marker[3] === undefined ? null : Number(marker[3]), kids: [] };
+      const item = { text: line.slice(marker[0].length).trim(), indent: marker[1].length, numbered: marker[3] !== undefined, number: marker[3] === undefined ? null : Number(marker[3]), letter: marker[4]?.toLowerCase() ?? null, kids: [] };
       if (!list) out.push(list = { items: [], under });
       const last = list.items.at(-1);
       // Deeper items, and bullets under a numbered question, are the options of the item above.
@@ -117,11 +118,22 @@ function kindOfSentence(s) {
 
 const optionText = (item) => clean(item.text.replace(TAGGED, "")).replace(/[;,.]$/, "");
 
-/** The items as options, or null if they do not look like a clean set of 2 to 6. */
+/** An option with what hangs from it: "only if the backup is done" is part of what is chosen. */
+function wholeOption(item) {
+  const own = optionText(item).replace(/:$/, "");
+  return item.kids.length ? `${own}${own.includes(": ") ? "; " : ": "}${item.kids.map(optionText).join("; ")}` : optionText(item);
+}
+
+/** What the agent calls an option: its letter or its number, if it has one. */
+const markOf = (item) => item.letter ?? (item.number === null ? null : String(item.number))
+  ?? /^\**(?:option|opcion) ([a-h1-9])(?![\p{L}\d])/u.exec(fold(item.text.slice(0, 40)))?.[1] ?? null;
+
+/** The items as options, or null if they do not look like a clean set of 2 to 6 that can be shown whole. */
 function asOptions(items) {
   if (!items || items.length < 2 || items.length > 6) return null;
-  if (items.some((i) => /\?\**$/.test(i.text) || !optionText(i))) return null;
-  return items.map((i) => ({ text: cut(optionText(i), 120), recommended: TAGGED.test(i.text), full: fold(optionText(i)) }));
+  if (items.some((i) => [i, ...i.kids].some((x) => /\?\**$/.test(x.text) || !optionText(x)))) return null;
+  const options = items.map((i) => ({ text: wholeOption(i), recommended: TAGGED.test(i.text), mark: markOf(i) }));
+  return options.some((o) => o.text.length > MAX_OPTION) ? null : options.map((o) => ({ ...o, full: fold(o.text) }));
 }
 
 /** Marks the option the agent says it would take. In doubt, none. */
@@ -132,8 +144,16 @@ function recommend(options, around) {
   const said = around.find((s) => !isQuestion(s) && RECOMMENDS.test(s.low));
   if (!said || /\b(?:not|no) (?:\w+ )?(?:recomiendo|recommend)|\b(?:recommend|suggest|recomiendo|recomendaria) (?:not|no|against|avoiding|evitar)\b|\b(?:wouldn't|would not)\b/.test(said.low)) return;
   const rest = said.low.slice(RECOMMENDS.exec(said.low).index).replace(RECOMMENDS, "");
-  const pointed = /^ (?:(?:the|la|el|con) )?(?:(?:option|opcion) )?([1-6a-f])(?![\w'])(?! (?:que|de|to|of)\b)/.exec(rest);
-  let index = pointed ? "123456".indexOf(pointed[1]) + 1 || "abcdef".indexOf(pointed[1]) + 1 : 0;
+  // A lone "a" is a word in both languages: it only names an option after "option" or when nothing hangs from it.
+  const pointed = /^ (?:(?:the|la|el|con) )?(?:(?:option|opcion) ([1-9a-h])|([1-9b-h]|a(?=[.,;:!)]|$| (?:because|since|porque|ya que)\b)))(?![\w'])(?! (?:que|de|to|of)\b)/.exec(rest);
+  const name = pointed?.[1] ?? pointed?.[2];
+  let index = 0;
+  if (pointed) {
+    // The agent's own marks count before the position: "B" is not the second one if the list goes B, C, D.
+    const same = options.filter((o) => o.mark === name);
+    if (same.length === 1) index = options.indexOf(same[0]) + 1;
+    else if (new Set(options.map((o) => o.mark)).size === 1) index = "123456".indexOf(name) + 1 || "abcdef".indexOf(name) + 1;
+  }
   if (!pointed) {
     const words = new Set(rest.match(/[a-z0-9]{3,}/g)?.filter((w) => !SMALL_WORDS.has(w)));
     const hits = options.map((o) => new Set(o.full.match(/[a-z0-9]{3,}/g)?.filter((w) => words.has(w))).size);
@@ -181,7 +201,7 @@ function extract(text, written) {
     if (places.size && (!context || places.has(context))) return;
     const due = deadline(s.low, written, spanish);
     const id = createHash("sha1").update(places.size ? `${whole}\n${context}` : whole).digest("hex").slice(0, 8);
-    const ask = { id, kind, text: cut(clean(s.raw)), number, options: options.map(({ full, ...o }) => o), due: due === null ? null : isoDay(due) };
+    const ask = { id, kind, text: cut(clean(s.raw)), number, options: options.map(({ text, recommended }) => ({ text, recommended })), due: due === null ? null : isoDay(due) };
     found.push(ask);
     seenText.set(whole, places.set(context, ask));
     if (places.size > 1) for (const [where, a] of places) if (where) a.text = cut(`${where}: ${clean(s.raw)}`);
