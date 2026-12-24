@@ -1,14 +1,15 @@
 // Puts the map's service on this computer for good, and takes it away again. Everything it creates is under ~/.waitdeck,
-// plus one file in the Startup folder. An update is staged aside and swapped in, so a failure leaves the old one working.
+// plus one file that starts it at sign-in. An update is staged aside and swapped in, so a failure leaves the old one working.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMapPage } from "./open.js";
 import { areMarks, isConfig, isRunning, readConfig } from "./service.js";
+import { FORMATS } from "./startup.js";
 
 const SOURCE = fileURLToPath(new URL("../../", import.meta.url));
 const PARTS = ["package.json", "LICENSE", "bin", "src", "ui"];
@@ -18,15 +19,23 @@ const MARK_TEXT = "Made by waitdeck-map\n";
 const PAGE_CHECK = 'const { mapPage } = await import(process.argv[1]); const key = "x".repeat(43); if (!mapPage({ port: 1, token: key }).includes(`const URL_ = "http://127.0.0.1:1/map/v1/state", KEY = "${key}";`)) process.exit(1);';
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-/** Every path the program uses. A home given by hand also moves the Startup folder, so that a trial never touches the real one. */
-export function places({ home, startup, userHome }) {
+/** Where each system looks for what to start at sign-in, and the name of our file there. A trial reads no variable of the real session. */
+function signIn(platform, root, trial) {
+  if (platform === "win32") return [join((!trial && process.env.APPDATA) || join(root, "AppData", "Roaming"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup"), "waitdeck-map.vbs"];
+  if (platform === "darwin") return [join(root, "Library", "LaunchAgents"), "dev.waitdeck.map.plist"];
+  const config = !trial && isAbsolute(process.env.XDG_CONFIG_HOME ?? "") ? process.env.XDG_CONFIG_HOME : join(root, ".config");
+  return [join(config, "autostart"), "waitdeck-map.desktop"];
+}
+
+/** Every path the program uses. A home given by hand also moves the startup folder, so that a trial never touches the real one. */
+export function places({ home, startup, userHome, platform = process.platform }) {
   const root = resolve(home ?? userHome);
-  const appData = (!home && process.env.APPDATA) || join(root, "AppData", "Roaming");
-  const boot = resolve(startup ?? join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup"));
+  const [folder, file] = signIn(platform, root, Boolean(home));
+  const boot = resolve(startup ?? folder);
   const dir = join(root, ".waitdeck"), app = join(dir, "app"), work = join(dir, "waitdeck-map-work");
   return {
-    home: root, dir, app, work, next: join(work, "new"), previous: join(work, "previous"), gone: join(work, "gone"), config: join(dir, "map.json"), pid: join(dir, "map.pid"), sent: join(dir, "map-sent.json"), page: join(dir, "map.html"),
-    startup: join(boot, "waitdeck-map.vbs"), script: join(app, "bin", "waitdeck-map.js"),
+    home: root, platform, dir, app, work, next: join(work, "new"), previous: join(work, "previous"), gone: join(work, "gone"), config: join(dir, "map.json"), pid: join(dir, "map.pid"), sent: join(dir, "map-sent.json"), page: join(dir, "map.html"),
+    startup: join(boot, file), script: join(app, "bin", "waitdeck-map.js"),
     // what has to be repeated to every copy of the program that is started from here
     flags: [...(home ? ["--home", root] : []), ...(startup ? ["--startup", boot] : [])],
   };
@@ -88,29 +97,57 @@ const HEAD = 'Set sh = CreateObject("WScript.Shell")\r\nsh.Environment("PROCESS"
 const OLD_HEAD = 'CreateObject("WScript.Shell")'; // what the first versions wrote
 const TAIL = '", 0, False\r\n';
 
+/**
+ * The node to write where it has to last. Outside Windows the real path of a packaged one carries its version and is gone
+ * after the next upgrade; the usual link to it is not.
+ */
+export function stableNode() {
+  if (process.platform === "win32") return process.execPath;
+  return ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"].find((link) => {
+    try { return realpathSync(link) === process.execPath; } catch { return false; }
+  }) ?? process.execPath;
+}
+
 export function writeStartup(p, script) {
   readStartup(p);
+  mkdirSync(dirname(p.startup), { recursive: true });
+  if (p.platform !== "win32") {
+    const all = [stableNode(), script, "serve", ...p.flags];
+    if (all.some((word) => /[\x00-\x1f]/.test(word))) throw new Error("A folder name has a line break or another control character: it cannot start at sign-in.");
+    return replaceFile(p.startup, FORMATS[p.platform === "darwin" ? "darwin" : "linux"].render(all), { mode: 0o644 });
+  }
   const words = [process.execPath, script].map((word) => `""${word}""`).concat("serve", p.flags.map((w) => (w.startsWith("--") ? w : `""${w}""`)));
-  mkdirSync(resolve(p.startup, ".."), { recursive: true });
   replaceFile(p.startup, Buffer.from(`\ufeff${HEAD}.Run "${words.join(" ").replaceAll("%", "%WAITDECK_PERCENT%")}${TAIL}`, "utf16le"));
 }
 
 /** The script that the Startup file starts, or null if there is no file. A file that is not letter by letter as written here is someone else's,
  *  and one that serves the map of another folder belongs to that one. */
 export function readStartup(p) {
+  const windows = p.platform === "win32";
   let text;
-  try { text = readFileSync(p.startup, "utf16le"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+  try { text = readFileSync(p.startup, windows ? "utf16le" : "utf8"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+  const theMapOf = (script, home) => {
+    if (sameFolder(home, p.home)) return script;
+    throw new Error(`${p.startup} starts the map of another folder, ${home}: left as it is.`);
+  };
+  const notOurs = () => new Error(`${p.startup} was not written by waitdeck-map: left as it is.`);
+  if (!windows) {
+    const format = FORMATS[p.platform === "darwin" ? "darwin" : "linux"];
+    const words = format.words(text);
+    const [program = "", script = "", serve, ...flags] = words;
+    if (format.render(words) !== text || !/[\\/]node[\w.-]*$/.test(program) || !/[\\/]waitdeck-map\.js$/.test(script) || serve !== "serve") throw notOurs();
+    return theMapOf(script, flags[0] === "--home" ? flags[1] : homedir());
+  }
   const head = [HEAD, OLD_HEAD].find((h) => text.startsWith(`\ufeff${h}.Run "`));
   if (head && text.endsWith(TAIL)) {
     const line = text.slice(`\ufeff${head}.Run "`.length, -TAIL.length);
     const found = /^""(?:[^"\r\n]+[\\/])?node\.exe"" ""([^"\r\n]+[\\/]waitdeck-map\.js)"" serve(?: --home ""([^"\r\n]+)"")?(?: --startup ""[^"\r\n]+"")?$/i.exec(line);
     if (found) {
       const [script, home = homedir()] = found.slice(1).map((path) => (head === HEAD ? path?.replaceAll("%WAITDECK_PERCENT%", "%") : path));
-      if (sameFolder(home, p.home)) return script;
-      throw new Error(`${p.startup} starts the map of another folder, ${home}: left as it is.`);
+      return theMapOf(script, home);
     }
   }
-  throw new Error(`${p.startup} was not written by waitdeck-map: left as it is.`);
+  throw notOurs();
 }
 
 export function removeStartup(p) {
@@ -180,10 +217,42 @@ function discard(p) {
   return true;
 }
 
-/** The programs that listen on this computer only, as Windows tells it. A listening line has no remote end, in any language. */
+/** The programs that listen on this computer only. A listening line of netstat has no remote end, in any language. */
 function listeners() {
+  if (process.platform === "darwin") return macListeners();
+  if (process.platform !== "win32") return linuxListeners();
   const table = execFileSync(join(process.env.SystemRoot, "System32", "netstat.exe"), ["-ano", "-p", "TCP"], { encoding: "latin1", windowsHide: true });
   return [...table.matchAll(/^\s*TCP\s+127\.0\.0\.1:(\d+)\s+0\.0\.0\.0:0\s+.*?(\d+)\s*$/gm)].map(([, port, pid]) => ({ port: Number(port), pid: Number(pid) }));
+}
+function macListeners() {
+  let table;
+  try { table = execFileSync("/usr/sbin/lsof", ["-nP", "-iTCP@127.0.0.1", "-sTCP:LISTEN", "-Fpn"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); }
+  catch (error) { if (error.status !== 1) throw error; table = error.stdout ?? ""; } // 1: there is none
+  const found = [];
+  let pid;
+  for (const line of table.split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1));
+    const port = /^n127\.0\.0\.1:(\d+)$/.exec(line)?.[1];
+    if (port) found.push({ port: Number(port), pid });
+  }
+  return found;
+}
+/** Linux names each socket by a number, and the process that holds it has it among its open files. */
+function linuxListeners() {
+  const rows = readFileSync("/proc/net/tcp", "utf8").matchAll(/^\s*\d+: 0100007F:([0-9A-F]{4}) 00000000:0000 0A(?:\s+\S+){5}\s+(\d+)/gm);
+  const sockets = new Map([...rows].map(([, port, inode]) => [`socket:[${inode}]`, parseInt(port, 16)]));
+  const found = [];
+  for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+    let files;
+    try { files = readdirSync(`/proc/${pid}/fd`); } catch { continue; } // another user's, or gone
+    for (const file of files) {
+      try {
+        const port = sockets.get(readlinkSync(`/proc/${pid}/fd/${file}`));
+        if (port) found.push({ port, pid: Number(pid) });
+      } catch { /* closed meanwhile */ }
+    }
+  }
+  return found;
 }
 const listener = (port) => listeners().find((l) => l.port === port)?.pid ?? null;
 
@@ -198,7 +267,7 @@ export async function stopService(p) {
     // without its key the service cannot be recognised: if it may be on, everything stays as it is
     const last = Number(textOf(p.pid) ?? 0);
     if (last && listeners().some((l) => l.pid === last))
-      throw new Error(`${damaged?.message ?? `${p.config} is missing.`} The map's service may still be on, as process ${last}: end it in Task Manager first. Nothing was changed.`);
+      throw new Error(`${damaged?.message ?? `${p.config} is missing.`} The map's service may still be on, as process ${last}: end it${process.platform === "win32" ? " in Task Manager" : ""} first. Nothing was changed.`);
   }
   const pid = config && listener(config.port);
   if (!config || !(await isRunning(config))) { dropPid(p); return false; }
@@ -229,7 +298,28 @@ async function startService(p) {
 }
 
 /** The name, command and arguments to give T3 Code. Its CLI has no way to add an MCP server, so this is done by hand. */
-export const connector = (p) => ({ name: "waitdeck-map", command: process.execPath, args: [p.script, "mcp", ...p.flags] });
+export const connector = (p) => ({ name: "waitdeck-map", command: stableNode(), args: [p.script, "mcp", ...p.flags] });
+
+/**
+ * Whether T3 Code on this computer has a server that runs this copy: "added", "off", "other" (ours by name, running something
+ * else), "missing", or "unknown" when its settings cannot be read. Nothing else of that file is kept or shown.
+ */
+export function inT3Code(p) {
+  const folder = join(p.home, ".t3", "userdata");
+  let servers;
+  try { servers = Object.entries(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")).mcpServers ?? {}); }
+  catch (error) { return error.code === "ENOENT" && existsSync(folder) ? "missing" : "unknown"; }
+  const { name, args } = connector(p);
+  const runs = ([, server]) => {
+    const { command, args: given } = server?.transport ?? server ?? {};
+    if (typeof command !== "string" || (isAbsolute(command) && !existsSync(command))) return false;
+    return Array.isArray(given) && given.length === args.length && typeof given[0] === "string" && sameFolder(given[0], args[0]) && args.every((word, i) => !i || given[i] === word);
+  };
+  const ours = servers.filter(runs);
+  if (ours.some(([, server]) => server.enabled !== false)) return "added";
+  if (ours.length) return "off";
+  return servers.some(([key]) => key === name) ? "other" : "missing";
+}
 
 /** Changes map.json one at a time, so that none writes back what another has just changed. Install and uninstall use it from inside their own turn. */
 async function editing(p, work) {
@@ -239,20 +329,44 @@ async function editing(p, work) {
   }
 }
 
-/** One at a time. The pipe goes away with its process, however that ends, so nothing is left locked. */
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === "EPERM"; } };
+
+/** Outside Windows: a file with the number of its process, made in one move so that it is never seen empty. One left by a run that was cut is taken over. */
+function fileLock(file, busy) {
+  const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}`;
+  writeFileSync(temp, String(process.pid), { flag: "wx" });
+  try {
+    for (let left = 2; left; left--) {
+      try { linkSync(temp, file); return () => rmSync(file, { force: true }); }
+      catch (error) { if (error.code !== "EEXIST") throw error; }
+      const pid = Number(textOf(file) ?? 0);
+      if (pid && alive(pid)) break;
+      rmSync(file, { force: true });
+    }
+    throw busy;
+  } finally { rmSync(temp, { force: true }); }
+}
+
+/** In Windows a pipe, which goes away with its process, however that ends, so nothing is left locked. */
+async function pipeLock(name, busy) {
+  const pipe = createServer((socket) => socket.destroy());
+  await new Promise((ok, fail) => pipe.once("error", fail).listen(`\\\\.\\pipe\\${name}`, ok)).catch((error) => { throw error.code === "EADDRINUSE" ? busy : error; });
+  return () => new Promise((ok) => pipe.close(ok));
+}
+
+/** One at a time. */
 async function alone(p, work, what = "") {
-  if (process.platform !== "win32") return work();
   // the same folder by another way (a link, a short name) is the same folder
   const real = (path) => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)); } };
   const dir = real(p.dir);
-  const pipe = createServer((socket) => socket.destroy());
-  const name = createHash("sha256").update(dir.toLowerCase()).digest("hex").slice(0, 32);
-  await new Promise((ok, fail) => pipe.once("error", fail).listen(`\\\\.\\pipe\\waitdeck-map-${name}${what}`, ok))
-    .catch((error) => { throw error.code === "EADDRINUSE" ? Object.assign(new Error(`Another ${what ? "change of map.json" : "install or uninstall"} is under way: wait for it to end.`), { busy: true }) : error; });
+  const name = `waitdeck-map-${createHash("sha256").update(dir.toLowerCase()).digest("hex").slice(0, 32)}${what}`;
+  const file = join(tmpdir(), `${name}.lock`); // outside ~/.waitdeck: uninstall may remove that folder
+  const busy = Object.assign(new Error(`Another ${what ? "change of map.json" : "install or uninstall"} is under way: wait for it to end.${process.platform === "win32" ? "" : ` If none is, delete ${file}`}`), { busy: true });
+  const release = process.platform === "win32" ? await pipeLock(name, busy) : fileLock(file, busy);
   // Windows does not move or remove the folder a process stands in
   const here = relative(p.dir, process.cwd());
   if (!here.startsWith("..") && !isAbsolute(here)) process.chdir(p.home);
-  try { return await work(); } finally { await new Promise((ok) => pipe.close(ok)); }
+  try { return await work(); } finally { await release(); }
 }
 
 export const install = (p, options = {}) => alone(p, () => putIn(p, options));
@@ -304,7 +418,7 @@ async function putIn(p, { port, source = SOURCE, log = () => {} }) {
     if (existsSync(p.previous) && !existsSync(p.app)) await attempt(() => renameSync(p.previous, p.app));
     if (!existsSync(p.previous)) await attempt(() => clear(p));
     // it may have come from somewhere else (autostart): the script it was started with is in the Startup file
-    if (wasRunning) restart(p, had);
+    if (wasRunning) await attempt(() => restart(p, had));
     await attempt(forget);
     throw error;
   }
@@ -316,7 +430,9 @@ async function putIn(p, { port, source = SOURCE, log = () => {} }) {
 function restart(p, had) {
   const script = had ? (existsSync(p.app) ? p.script : join(p.previous, "bin", "waitdeck-map.js")) : null;
   if (!script && !existsSync(p.startup)) return;
-  const [program, args] = script ? [process.execPath, [script, "serve", ...p.flags]] : [join(process.env.SystemRoot, "System32", "wscript.exe"), [p.startup]];
+  const [program, args] = !script && p.platform === "win32"
+    ? [join(process.env.SystemRoot, "System32", "wscript.exe"), [p.startup]]
+    : [process.execPath, [script ?? readStartup(p), "serve", ...p.flags]];
   spawn(program, args, { detached: true, stdio: "ignore", windowsHide: true, cwd: p.home }).on("error", () => {}).unref();
 }
 
@@ -363,5 +479,6 @@ export async function status(p) {
     autostart: script === null ? "off" : script === p.script ? "installed copy" : "another copy",
     running: config ? await isRunning(config) : false,
     resume: config?.resume === true,
+    t3: inT3Code(p),
   };
 }
