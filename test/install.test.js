@@ -1,0 +1,261 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { connector, install, places, setResume, status, stopService, uninstall, writeStartup } from "../src/map/install.js";
+import { isRunning } from "../src/map/service.js";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const windows = { skip: process.platform !== "win32" && "installing is only for Windows for now" };
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const freePort = () => new Promise((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+const json = (file) => JSON.parse(readFileSync(file, "utf8"));
+const up = async (p) => isRunning(json(p.config));
+
+/** A home of its own, with a space, an accent and an apostrophe in its name. Whatever it starts is stopped at the end. */
+async function world(t) {
+  const base = mkdtempSync(join(tmpdir(), "wd "));
+  const home = join(base, "Año O'Neil"), startup = join(base, "Inicio año");
+  mkdirSync(home);
+  const p = places({ home, startup });
+  t.after(async () => { await stopService(p).catch(() => {}); rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  return { base, p, port: await freePort() };
+}
+
+/** A process that has nothing to do with the map. */
+function stranger(t) {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  t.after(() => child.kill());
+  return child;
+}
+const alive = (child) => { try { process.kill(child.pid, 0); return true; } catch { return false; } };
+
+test("a home given by hand never reaches the real Startup folder", () => {
+  const home = join(tmpdir(), "nowhere");
+  assert.ok(places({ home }).startup.startsWith(home));
+});
+
+test("install, repeat and update with the service on, then uninstall twice", windows, async (t) => {
+  const { base, p, port } = await world(t);
+  await install(p, { port });
+  assert.deepEqual(await status(p), { installed: true, autostart: "installed copy", running: true, resume: false });
+  assert.deepEqual(connector(p).args.slice(0, 2), [p.script, "mcp"]);
+  const first = readFileSync(p.config, "utf8"), pid = readFileSync(p.pid, "utf8");
+
+  setResume(p, true);
+  const newer = join(base, "newer");
+  for (const part of ["package.json", "LICENSE", "bin", "src", "ui"]) cpSync(join(ROOT, part), join(newer, part), { recursive: true });
+  writeFileSync(join(newer, "ui", "added.txt"), "new");
+  await install(p, { port: await freePort(), source: newer });
+  assert.ok(existsSync(join(p.app, "ui", "added.txt")));
+  assert.deepEqual(json(p.config), { ...JSON.parse(first), resume: true });
+  assert.notEqual(readFileSync(p.pid, "utf8"), pid);
+  assert.equal(await up(p), true);
+  assert.deepEqual(readdirSync(p.dir).sort(), ["app", "map.json", "map.pid"]);
+  assert.deepEqual(readdirSync(join(p.startup, "..")), ["waitdeck-map.vbs"]);
+
+  setResume(p, false);
+  assert.equal(readFileSync(p.config, "utf8"), first);
+
+  assert.deepEqual(await uninstall(p), ["start at sign-in", "running service", "installed copy"]);
+  assert.equal(await up(p), false);
+  assert.deepEqual(readdirSync(p.dir), ["map.json"]);
+  assert.equal(existsSync(p.startup), false);
+  assert.deepEqual(await uninstall(p), []);
+  for (const file of [p.sent, p.page]) writeFileSync(file, "");
+  assert.deepEqual(await uninstall(p, { all: true }), ["port and key"]);
+  assert.equal(existsSync(p.dir), false);
+  assert.deepEqual(await uninstall(p, { all: true }), []);
+});
+
+test("an old process number that another program has now is never killed", windows, async (t) => {
+  const { p, port } = await world(t);
+  const other = stranger(t);
+  await install(p, { port });
+  // the service is on, but the file names someone else
+  writeFileSync(p.pid, String(other.pid));
+  assert.equal(await stopService(p), true);
+  assert.equal(await up(p), false);
+  assert.equal(alive(other), true);
+  // the service is off
+  writeFileSync(p.pid, String(other.pid));
+  assert.equal(await stopService(p), false);
+  await uninstall(p);
+  assert.equal(alive(other), true);
+});
+
+test("a copy that fails halfway leaves the previous one working", windows, async (t) => {
+  const { base, p, port } = await world(t);
+  await install(p, { port });
+  const pid = readFileSync(p.pid, "utf8"), boot = readFileSync(p.startup);
+  const half = join(base, "half");
+  for (const part of ["package.json", "LICENSE", "bin", "src"]) cpSync(join(ROOT, part), join(half, part), { recursive: true });
+  await assert.rejects(install(p, { source: half }), /nothing was changed/);
+  assert.equal(readFileSync(p.pid, "utf8"), pid);
+  assert.equal(await up(p), true);
+  assert.deepEqual(readdirSync(p.dir).sort(), ["app", "map.json", "map.pid"]);
+
+  // one that copies and loads but whose service does not start
+  mkdirSync(join(half, "ui"));
+  writeFileSync(join(half, "bin", "waitdeck-map.js"), 'process.exit(process.argv[2] === "help" ? 0 : 1);\n');
+  await assert.rejects(install(p, { source: half }), /did not start/);
+  assert.deepEqual(readFileSync(p.startup), boot);
+  for (const end = Date.now() + 8_000; !await up(p) && Date.now() < end;) await pause(150);
+  assert.equal(await up(p), true);
+  assert.deepEqual(readdirSync(p.dir).filter((name) => name.startsWith("app")), ["app"]);
+});
+
+test("a port taken by another program: a first install leaves nothing behind", windows, async (t) => {
+  const { p } = await world(t);
+  const other = createServer();
+  const port = await new Promise((ok) => other.listen(0, "127.0.0.1", () => ok(other.address().port)));
+  t.after(() => other.close());
+  await assert.rejects(install(p, { port }), /did not start/);
+  assert.equal(existsSync(p.startup), false);
+  assert.deepEqual(readdirSync(p.dir), [], "the port that did not work is not kept either");
+});
+
+test("a folder or a startup file that is not ours is left alone", windows, async (t) => {
+  const { p, port } = await world(t);
+  mkdirSync(p.app, { recursive: true });
+  writeFileSync(join(p.app, "mine.txt"), "mine");
+  await assert.rejects(install(p, { port }), /was not made by waitdeck-map/);
+  await assert.rejects(uninstall(p), /was not made by waitdeck-map/);
+  assert.ok(existsSync(join(p.app, "mine.txt")));
+  mkdirSync(join(p.startup, ".."), { recursive: true });
+  writeFileSync(p.startup, "something else", "utf16le");
+  await assert.rejects(uninstall(p), /not written by waitdeck-map/);
+  assert.ok(existsSync(p.startup));
+});
+
+test("from the command line, to the sign-in file and back, without ever printing the key", windows, async (t) => {
+  const { p, port } = await world(t);
+  const where = ["--home", p.home, "--startup", join(p.startup, "..")];
+  const run = (script, ...args) => execFileSync(process.execPath, [script, ...args, ...where], { encoding: "utf8" });
+  const bin = join(ROOT, "bin", "waitdeck-map.js");
+  let said = run(bin, "install", "--port", String(port));
+  assert.ok(said.includes(p.script) && said.includes("Settings, MCP servers"));
+  // the service that is on takes the permission without a restart
+  const press = async () => {
+    const { token } = json(p.config);
+    return (await fetch(`http://127.0.0.1:${port}/map/v1/resume`, { method: "POST", body: "{}", headers: { Origin: "null", Authorization: `Bearer ${token}`, "Content-Type": "application/json" } })).status;
+  };
+  assert.equal(await press(), 403);
+  said += run(p.script, "allow-resume") + run(p.script, "status");
+  assert.equal(await press(), 400);
+  run(p.script, "no-resume");
+  assert.equal(await press(), 403);
+  run(p.script, "allow-resume");
+  assert.match(said, /Resume allowed: +yes/);
+  assert.ok(!said.includes(json(p.config).token));
+
+  // the file Windows runs at sign-in starts the service
+  await stopService(p);
+  execFileSync(join(process.env.SystemRoot, "System32", "cscript.exe"), ["//nologo", p.startup]);
+  for (const end = Date.now() + 8_000; !await up(p) && Date.now() < end;) await pause(150);
+  assert.equal(await up(p), true);
+
+  // uninstall from the installed copy itself
+  assert.match(run(p.script, "uninstall"), /installed copy/);
+  assert.equal(existsSync(p.app), false);
+  assert.equal(await up(p), false);
+  assert.match(run(bin, "uninstall"), /nothing to remove/);
+});
+
+test("a Startup file of someone else stops install, uninstall and autostart before they touch anything", windows, async (t) => {
+  const { p, port } = await world(t);
+  mkdirSync(join(p.startup, ".."), { recursive: true });
+  const mine = Buffer.from('\ufeff\' see waitdeck-map.js\r\nMsgBox "hello"\r\n', "utf16le");
+  writeFileSync(p.startup, mine);
+  for (const action of [() => install(p, { port }), () => uninstall(p, { all: true }), async () => writeStartup(p, p.script)])
+    await assert.rejects(action, /not written by waitdeck-map/);
+  assert.deepEqual(readFileSync(p.startup), mine);
+  assert.equal(existsSync(p.dir), false);
+  // the one the first versions wrote is ours
+  writeFileSync(p.startup, `\ufeffCreateObject("WScript.Shell").Run """${process.execPath}"" ""C:\\repo\\bin\\waitdeck-map.js"" serve", 0, False\r\n`, "utf16le");
+  assert.equal((await status(p)).autostart, "another copy");
+  assert.deepEqual(await uninstall(p), ["start at sign-in"]);
+});
+
+test("a Startup file that cannot be changed leaves the previous version on", windows, async (t) => {
+  const { p, port } = await world(t);
+  await install(p, { port });
+  const boot = readFileSync(p.startup);
+  writeFileSync(join(p.app, "old.txt"), "");
+  const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  // open for reading only by others: it can be read, not replaced
+  const lock = spawn(powershell, ["-NoProfile", "-Command", "$f = [IO.File]::Open($env:WD_FILE, 'Open', 'Read', 'Read'); 'ready'; Start-Sleep 60"], { env: { ...process.env, WD_FILE: p.startup }, stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise((ok) => lock.stdout.once("data", ok));
+  try { await assert.rejects(install(p)); } finally { const gone = new Promise((ok) => lock.once("exit", ok)); lock.kill(); await gone; }
+  for (const end = Date.now() + 8_000; !await up(p) && Date.now() < end;) await pause(150);
+  assert.equal(await up(p), true);
+  assert.ok(existsSync(join(p.app, "old.txt")));
+  assert.deepEqual(readFileSync(p.startup), boot);
+  assert.equal(existsSync(p.work), false);
+});
+
+test("a run cut at any moment does not block the next one, which goes back to the last copy that worked", windows, async (t) => {
+  const { base, p, port } = await world(t);
+  mkdirSync(p.next, { recursive: true }); // cut before its first file
+  await install(p, { port });
+  // cut right after the swap: a new copy that never started, and the good one aside
+  mkdirSync(p.work);
+  cpSync(p.app, p.previous, { recursive: true });
+  writeFileSync(join(p.previous, "good.txt"), "");
+  writeFileSync(p.script, "process.exit(1);\n");
+  const broken = join(base, "broken");
+  for (const part of ["package.json", "LICENSE", "bin", "src", "ui"]) cpSync(join(ROOT, part), join(broken, part), { recursive: true });
+  writeFileSync(join(broken, "bin", "waitdeck-map.js"), 'process.exit(process.argv[2] === "help" ? 0 : 1);\n');
+  await assert.rejects(install(p, { source: broken }), /did not start/);
+  assert.ok(existsSync(join(p.app, "good.txt")));
+  for (const end = Date.now() + 8_000; !await up(p) && Date.now() < end;) await pause(150);
+  assert.equal(await up(p), true);
+});
+
+test("with a damaged map.json nothing is removed while the service may be on, and all of it once it is off", windows, async (t) => {
+  const { p, port } = await world(t);
+  await install(p, { port });
+  const good = readFileSync(p.config), before = readdirSync(p.dir).sort();
+  writeFileSync(p.config, "{damaged");
+  for (const options of [{}, { all: true }]) await assert.rejects(uninstall(p, options), /may still be on/);
+  assert.deepEqual([readdirSync(p.dir).sort(), existsSync(p.startup)], [before, true]);
+  writeFileSync(p.config, good);
+  assert.equal(await up(p), true);
+  await stopService(p);
+  writeFileSync(p.config, "{damaged");
+  assert.deepEqual(await uninstall(p), ["start at sign-in", "installed copy"]);
+  assert.deepEqual(await uninstall(p, { all: true }), ["port and key"]);
+});
+
+test("two installs at once: one is told to wait and the other ends well", windows, async (t) => {
+  const { p, port } = await world(t);
+  const ends = await Promise.allSettled([install(p, { port }), install(p, { port })]);
+  assert.deepEqual(ends.map((e) => e.status).sort(), ["fulfilled", "rejected"]);
+  assert.match(ends.find((e) => e.reason).reason.message, /under way/);
+  assert.deepEqual(readdirSync(p.dir).sort(), ["app", "map.json", "map.pid"]);
+  assert.equal(await up(p), true);
+});
+
+test("a folder with % and &: it starts at sign-in, and updates itself while standing in its own folder", windows, async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "wd "));
+  const p = places({ home: join(base, "%TEMP% & 100%"), startup: join(base, "%TEMP% & start") });
+  mkdirSync(p.home);
+  t.after(async () => { await stopService(p).catch(() => {}); rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  await install(p, { port: await freePort() });
+  execFileSync(process.execPath, [p.script, "install", ...p.flags], { cwd: p.app, stdio: "pipe" });
+  assert.equal((await status(p)).autostart, "installed copy");
+  await stopService(p);
+  execFileSync(join(process.env.SystemRoot, "System32", "cscript.exe"), ["//nologo", p.startup]);
+  for (const end = Date.now() + 8_000; !await up(p) && Date.now() < end;) await pause(150);
+  assert.equal(await up(p), true);
+});
+
+test("autostart writes the same kind of file for any copy", windows, async (t) => {
+  const { p } = await world(t);
+  writeStartup(p, join(p.home, "bin", "waitdeck-map.js"));
+  assert.equal((await status(p)).autostart, "another copy");
+});
