@@ -24,8 +24,8 @@
     sv: ["och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
   }).map(([lang, [own, both, letters]]) => ({ lang, own: set(own), both: set(both), letters }));
   const KNOWN = new Set(OTHER.flatMap(({ own }) => [...own]));
-  const INNER = String.raw`(?:[^'’\n]|(?<=\p{L})['’](?=\p{L})){0,300}`; // an apostrophe does not close the quote
-  const QUOTED = new RegExp(String.raw`"[^"\n]{0,1000}"|“[^”\n]{0,1000}”|„[^“”\n]{0,1000}[“”]|«[^»\n]{0,1000}»|「[^」\n]{0,1000}」|『[^』\n]{0,1000}』|(?<![\p{L}\p{N}])['‘]${INNER}['’](?![\p{L}\p{N}])`, "gu");
+  const INNER = String.raw`(?:[^'’‘\n]|(?<=\p{L})['’](?=\p{L})){0,300}`; // an apostrophe does not close the quote; an opening mark inside ends the search, or a run of them takes a second
+  const QUOTED = new RegExp(String.raw`"[^"\n]{0,1000}"|“[^“”\n]{0,1000}”|„[^„“”\n]{0,1000}[“”]|«[^«»\n]{0,1000}»|「[^「」\n]{0,1000}」|『[^『』\n]{0,1000}』|(?<![\p{L}\p{N}])['‘]${INNER}['’](?![\p{L}\p{N}])`, "gu");
   // "es-ES", "en_US", "ES modules", "CI" and "de.json" are names, whatever the letters say. A text all in capitals keeps its words.
   const NAMES = /(?<![\p{L}\p{N}])(?:\p{L}{2}[-_]\p{Lu}{2}|(?:de|en|es|fr|it|pt)-(?:\d{3}|(?!tu|on|ce|il|je)\p{Ll}{2})|\p{Lu}{2,}|[\w-]{1,60}\.[a-z]{2,5})(?![\p{L}\p{N}])/gu;
   const HAS = /(?<!\p{L})has(?= \p{L}+(?:[ai]do|sto|cho|rto|elto)(?!\p{L}))/gu; // "has podido" is Spanish; any other "has" is English
