@@ -16,6 +16,15 @@ It works with the sessions you already have, finished ones included. No plugin i
 
 You need [Node](https://nodejs.org) 22.15 or newer. It works on Windows, macOS and Linux.
 
+Have a look, without downloading anything by hand:
+
+```sh
+npx github:hugooandreuu/waitdeck --demo   # invented agents
+npx github:hugooandreuu/waitdeck          # yours
+```
+
+Or keep a copy, which the map needs:
+
 ```sh
 git clone https://github.com/hugooandreuu/waitdeck.git
 cd waitdeck

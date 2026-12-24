@@ -14,6 +14,15 @@ Funciona con las sesiones que ya tienes, también las terminadas. Sin complement
 
 Hace falta [Node](https://nodejs.org) 22.15 o posterior. Funciona en Windows, macOS y Linux.
 
+Para echar un vistazo sin descargar nada a mano:
+
+```sh
+npx github:hugooandreuu/waitdeck --demo   # agentes inventados
+npx github:hugooandreuu/waitdeck          # los tuyos
+```
+
+O quédate una copia, que el mapa la necesita:
+
 ```sh
 git clone https://github.com/hugooandreuu/waitdeck.git
 cd waitdeck
