@@ -1,7 +1,7 @@
 # Waitdeck: contract between the pieces
 
 Node >= 22.15, plain JavaScript (ESM on the server, classic scripts in `ui/`), **no runtime dependencies**, no build step to run it.
-Everything the server sends is data and codes; every visible sentence lives in `ui/i18n.js` (English and Spanish).
+Everything the server sends is data and codes; every visible sentence lives in `ui/i18n.js` (English and Spanish) and `ui/lang/` (the other nine languages).
 If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 
 ## Files and owners
@@ -12,7 +12,7 @@ If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 | demo data | `src/demo.js` |
 | adapters | `src/adapters/{t3,claude,codex,index,util}.js` |
 | urgency, questions and advice | `src/core/{urgency,asks,advice}.js` |
-| interface | `ui/{index.html,style.css,app.js,i18n.js,reply.js}` |
+| interface | `ui/{index.html,style.css,app.js,i18n.js,reply.js}`, `ui/lang/*.js` |
 | tests | `test/<piece>*.test.js` with `node --test`; fixtures are built by the test in a temp folder |
 
 ## Adapter
