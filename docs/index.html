@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Waitdeck: answer all your coding agents in one round</title>
+<meta name="description" content="Every question your coding agents left you, in one round, the most urgent first. For T3 Code, Claude Code and Codex. Local and open source.">
+<link rel="canonical" href="https://hugooandreuu.github.io/waitdeck/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Waitdeck">
+<meta property="og:description" content="Answer all your coding agents in one round. Local and open source.">
+<meta property="og:url" content="https://hugooandreuu.github.io/waitdeck/">
+<meta property="og:image" content="https://hugooandreuu.github.io/waitdeck/waitdeck.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23223430' d='M0 0h32v32H0z'/%3E%3Cpath fill='%23fbfcfb' d='M10 5h18v6H10zM10 21h18v6H10z'/%3E%3Cpath fill='%23ffc61a' d='M3 13h25v6H3z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#223430" d="M0 0h32v32H0z"/><path fill="#fbfcfb" d="M10 5h18v6H10zM10 21h18v6H10z"/><path fill="#ffc61a" d="M3 13h25v6H3z"/></svg>Waitdeck</a>
+  <nav>
+    <a href="#round" data-t="round">The round</a>
+    <a href="#map" data-t="map">The map</a>
+    <a href="https://github.com/hugooandreuu/waitdeck">GitHub</a>
+  </nav>
+  <div class="lang"><button type="button" lang="en" data-lang="en" aria-label="English">EN</button><button type="button" lang="es" data-lang="es" aria-label="Español">ES</button></div>
+</header>
+
+<main>
+  <section class="hero">
+    <h1 data-t="title">Answer all your coding agents in one round</h1>
+    <div>
+      <p class="lead" data-t="lead">Your agents leave their questions at the bottom of long answers. Waitdeck takes them out, puts the most urgent first and makes one reply for each agent. It works with T3 Code, Claude Code and Codex.</p>
+      <div class="command"><code>npx github:hugooandreuu/waitdeck</code><button type="button" data-copy data-t="copy">Copy</button></div>
+      <p class="links"><a href="https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.zip" data-t="zip">Download the zip</a><a href="https://github.com/hugooandreuu/waitdeck" data-t="code">Code on GitHub</a></p>
+      <p class="small" data-t="needs">Needs Node 22.15 or newer, and Git. If you do not have Git, use the zip.</p>
+    </div>
+  </section>
+
+  <section class="live" id="round">
+    <div class="says"><h2 data-t="round">The round</h2><p data-t="roundText">Press the black button and answer them. These agents are invented and nothing is sent.</p><a href="preview/index.html" data-t="full">Open on its own page</a></div>
+    <iframe src="preview/index.html" data-title="round" title="The round"></iframe>
+  </section>
+
+  <section class="live" id="map">
+    <div class="says"><h2 data-t="map">The map</h2><p data-t="mapText">Every open thread as a tree, with the path to the ones that need you lit. These threads are invented too.</p><a href="preview/map.html" data-t="full">Open on its own page</a></div>
+    <iframe src="preview/map.html" data-title="map" title="The map" class="fits"></iframe>
+  </section>
+
+  <section id="start">
+    <h2 data-t="start">Start it</h2>
+    <div class="ways">
+      <div>
+        <h3 data-t="one">With one command</h3><p data-t="oneText">It opens in your browser and finds the agents you already use. Add --demo to see invented ones.</p>
+        <div class="command"><code>npx github:hugooandreuu/waitdeck</code><button type="button" data-copy data-t="copy">Copy</button></div>
+      </div>
+      <div>
+        <h3 data-t="two">With the zip</h3><p><a href="https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.zip" data-t="zip">Download the zip</a></p><p data-t="twoText">Unzip it, open a terminal in that folder and run:</p>
+        <div class="command"><code>node bin/waitdeck.js</code><button type="button" data-copy data-t="copy">Copy</button></div>
+      </div>
+      <div>
+        <h3 data-t="three">With Git</h3><p data-t="threeText">A copy that you can update with git pull:</p>
+        <div class="command"><code>git clone https://github.com/hugooandreuu/waitdeck.git
+cd waitdeck
+node bin/waitdeck.js</code><button type="button" data-copy data-t="copy">Copy</button></div>
+      </div>
+    </div>
+    <p class="after"><span data-t="mapNeeds">The map needs a copy that stays on your computer, from the zip or from Git. Open it with:</span> <code>node bin/waitdeck-map.js open</code></p>
+  </section>
+
+  <section>
+    <h2 data-t="works">What works with each agent</h2>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col" data-t="agent">Agent</th><th scope="col" data-t="see">See its sessions</th><th scope="col" data-t="permission">Knows when it waits for a permission</th><th scope="col" data-t="reply">Answer from Waitdeck</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">T3 Code</th><td data-t="yes">Yes</td><td data-t="yes">Yes</td><td data-t="withFlag">Yes, with --allow-replies</td></tr>
+        <tr><th scope="row">Claude Code</th><td data-t="yes">Yes</td><td data-t="whileOpen">Yes, while the session is open</td><td data-t="byCopy">Not yet. It copies the reply for you to paste</td></tr>
+        <tr><th scope="row">Codex</th><td data-t="yes">Yes</td><td data-t="no">No</td><td data-t="byCopy">Not yet. It copies the reply for you to paste</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="privacy">
+    <h2 data-t="privacy">It stays on your computer</h2>
+    <div><p data-t="privacyText">No account, no telemetry and no model reading your chats. It only reads, unless you start it with --allow-replies.</p><p><a href="https://github.com/hugooandreuu/waitdeck/blob/main/SECURITY.md" data-t="security">How it handles your data</a></p></div>
+  </section>
+</main>
+
+<footer><p data-t="foot">An independent project, not affiliated with T3 Code, Anthropic or OpenAI. MIT licence.</p><a href="https://github.com/hugooandreuu/waitdeck/releases" data-t="releases">Versions</a></footer>
+<script src="preview/i18n.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

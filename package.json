@@ -13,5 +13,8 @@
     "build:preview": "node scripts/build-preview.js"
   },
   "keywords": ["coding-agents", "claude-code", "codex", "t3-code", "dashboard", "local-first"],
+  "homepage": "https://hugooandreuu.github.io/waitdeck/",
+  "repository": { "type": "git", "url": "git+https://github.com/hugooandreuu/waitdeck.git" },
+  "bugs": "https://github.com/hugooandreuu/waitdeck/issues",
   "license": "MIT"
 }
