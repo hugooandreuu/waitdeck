@@ -66,5 +66,6 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: space-b
   body { font-size: 16px; }
   .bar nav { order: 3; width: 100%; margin: 0; } .lang { margin-left: auto; }
   iframe { height: 78vh; }
-  .command button { padding: 0 14px; } code { font-size: 14px; }
+  .command { flex-direction: column; }
+  .command button { padding: 10px 14px; } code { font-size: 14px; }
 }

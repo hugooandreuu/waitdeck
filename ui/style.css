@@ -403,8 +403,9 @@ nav.bar :focus-visible { outline-offset: -4px; }
   .top h1 { flex: 1; line-height: 1.2; }
   .tabs { order: 2; width: 100%; gap: 2px 18px; }
   .find { display: contents; }
-  .find input { order: 3; flex: 1 1 90px; width: 0; max-width: none; font-size: 16px; }
-  .find select { order: 3; flex: 1 1 90px; width: 0; padding: 0 4px; max-width: none; }
+  .find input { order: 3; flex: 1 1 100%; width: 0; max-width: none; font-size: 16px; }
+  .find select { order: 4; flex: 1 1 90px; width: 0; padding: 0 4px; max-width: none; }
+  .find select:not(.lang) { padding: 0 2px; font-size: 13px; }
   .find .lang { order: 1; flex: none; width: auto; max-width: 130px; }
   .sign .first { grid-template-columns: minmax(0, 1fr); padding: 14px 16px 16px; }
   .since { display: flex; align-items: baseline; gap: 6px; text-align: left; }
