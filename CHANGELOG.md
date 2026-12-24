@@ -5,6 +5,10 @@
 - `waitdeck-map install` also works on macOS (LaunchAgent) and Linux (autostart entry). Tried there only by the automated tests.
 - It ends with the exact step to take in T3 Code, Settings > Tools > MCP servers.
 - `waitdeck-map status` says in its first line whether it is ready, and if not, what to do next.
+- A public page with the round and the map working on invented data, in English and Spanish, and the ways to download Waitdeck.
+- The two previews link to each other, and the dates inside the map's sentences move with the calendar.
+- The map has a new look, on black and in the tones T3 Code gives to its own threads: each branch in the colour of its state, a solid plate for the ones that wait for you, and a bar on top with one piece per open thread. It is the same in T3 Code and in a browser.
+- README: a banner, less text, the round in motion, light and dark pictures, and a command that works without Git.
 
 ## 0.1.0 · 2026-12-24
 

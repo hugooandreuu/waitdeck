@@ -1,56 +1,72 @@
-# Waitdeck
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/head-dark.png">
+  <img alt="Waitdeck: answer all your coding agents in one round" src="docs/head-light.png" width="100%">
+</picture>
+</h1>
 
-[![test](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml) [![MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+**[Try it in your browser](https://hugooandreuu.github.io/waitdeck/)** · [Run it](#run-it) · [The map](#the-map) · [Español](README.es.md) · [![test](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml)
 
-**[See it with invented data](https://hugooandreuu.github.io/waitdeck/preview/index.html)** · **[See the map](https://hugooandreuu.github.io/waitdeck/preview/map.html)** · [Español](README.es.md)
+You start five coding agents and look away. An hour later three have finished, and each one left two questions at the bottom of a long answer. You open every chat, scroll, answer, and miss one.
 
-![Waitdeck: the questions waiting for you on top, one card per agent below](docs/waitdeck.png)
+**Waitdeck takes the questions out and puts them in one round**, the most urgent first. You press a button or type a line, and each agent gets a single reply with all its answers.
 
-You start five coding agents and look away. An hour later three of them have finished, and each one left two questions at the bottom of a long answer. You open every chat, scroll, answer, and miss one.
+[![A round: a question from T3 Code answered by typing, then three from Claude Code, which gets a single reply with the three answers](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
 
-**Waitdeck takes the questions out of the answers and lets you go through them in one round**, across all your agents, the most urgent first. You press a button or type a line, and each agent gets a single reply with all its answers in order.
-
-It works with the sessions you already have, finished ones included. No plugin inside your agents, no model reading your chats, no account.
+It works with the T3 Code, Claude Code and Codex sessions you already have. No plugin, no account, no model reading your chats. The agents in these pictures are invented.
 
 ## Run it
 
-You need [Node](https://nodejs.org) 22.15 or newer. It works on Windows, macOS and Linux.
-
-Have a look, without downloading anything by hand:
+With [Node](https://nodejs.org) 22.15 or newer and Git:
 
 ```sh
-npx github:hugooandreuu/waitdeck --demo   # invented agents
-npx github:hugooandreuu/waitdeck          # yours
+npx github:hugooandreuu/waitdeck          # your agents
+npx github:hugooandreuu/waitdeck --demo   # invented ones
 ```
 
-Or keep a copy, which the map needs:
+There is nothing to configure: it finds the agents you already use.
+
+<details>
+<summary>Without Git, with a zip or with a copy of the code</summary>
+
+Without Git, the same with the packed copy:
+
+```sh
+npx https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.tar.gz
+```
+
+With a zip: [download it](https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.zip), unzip it, open a terminal in that folder and run `node bin/waitdeck.js`. Fixed versions are in [Releases](https://github.com/hugooandreuu/waitdeck/releases).
+
+With a copy of the code:
 
 ```sh
 git clone https://github.com/hugooandreuu/waitdeck.git
 cd waitdeck
-node bin/waitdeck.js          # your agents
-node bin/waitdeck.js --demo   # invented ones, to have a look
+node bin/waitdeck.js
 ```
 
-There are no packages to install and nothing to configure: it finds the agents you already use.
+</details>
 
 ## What you get
 
-![The round: one question at a time, with the agents that come next below](docs/round.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/waitdeck-dark.png">
+  <img alt="One card per session, grouped by project, with how long it has waited and a timeline" src="docs/waitdeck.png">
+</picture>
 
-- **The round.** Every open question from every agent, one after another: options with the one the agent recommends, yes or no, or free text. Nothing is sent until you have read the reply and pressed send.
 - One card per session, grouped by project, with a timeline of what you asked and the helpers it launched.
 - An urgency for each one and the sentence that explains it. "Urgent: it asks you to confirm the merchant name, for today."
 - Advice when something is off: two agents editing the same file, one waiting for you for a long time, a quota about to run out, a large change nobody reviewed, a conversation compacted several times.
+- Nothing is sent until you have read the reply and pressed send.
 - English and Spanish, light and dark.
 
 ## The map
 
-![The map: projects, groups and threads as a tree, with the path to the ones that need you lit](docs/map.png)
+![The map: projects, groups and threads as a tree on black, each branch in the colour of its state](docs/map.png)
 
-All your open threads as a live tree: project, group, thread, and one line with how each one ended. The path to the ones that need you is lit. It updates by itself, with no agent running and no model reading anything.
+All your open threads as a live tree: project, group, thread, and one line with how each one ended. Each branch has the colour of its state, in the tones T3 Code uses: amber if it needs your permission, indigo if it asks you, blue if it is working, green if it finished and you have not seen it, red if it was cut off. It updates by itself, with no agent running and no model reading anything.
 
-**In your browser**, with T3 Code, Claude Code and Codex together:
+It needs a copy on your computer, from the zip or from Git:
 
 ```sh
 node bin/waitdeck-map.js open
@@ -58,7 +74,10 @@ node bin/waitdeck-map.js open
 
 A click on a T3 Code thread opens it. On a Claude Code or Codex session it copies the terminal command that takes you back to it.
 
-**Inside T3 Code**, as one of its own threads:
+Do not share the file `~/.waitdeck/map.html` nor the "Map" thread of T3 Code: they hold the key that lets the page read your thread titles on this computer. The map is an early version. It has been used with T3 Code only on Windows; on macOS and Linux it has only been through the automated tests.
+
+<details>
+<summary>Inside T3 Code, as one of its own threads</summary>
 
 1. Run `npx -p github:hugooandreuu/waitdeck waitdeck-map install` (or `node bin/waitdeck-map.js install` from a clone). It copies the program to `~/.waitdeck/app`, turns it on and starts it when you sign in: a Startup file on Windows, a LaunchAgent on macOS, an autostart entry on a Linux desktop.
 2. In T3 Code, go to Settings > Tools > MCP servers > Add server, and copy the three values `install` printed: name, command and arguments (one per line).
@@ -68,7 +87,7 @@ A click on a T3 Code thread opens it. On a Claude Code or Codex session it copie
 
 **The Resume button.** A thread that was cut off or ran out of quota can be told to go on from the map. It is off until you run `node bin/waitdeck-map.js allow-resume`, it only exists for T3 Code threads, and it only sends "continue" (or "sigue") when you press it.
 
-Do not share or export the "Map" thread, nor the file `~/.waitdeck/map.html`: they hold the key that lets the page read your thread titles on this computer. The map is an early version. It has been used with T3 Code only on Windows; on macOS and Linux it has only been through the automated tests.
+</details>
 
 ## What works with each agent
 
@@ -90,10 +109,12 @@ Several good tools show which agent is waiting, and some let you launch and cont
 
 ## Privacy
 
-Everything stays on your computer: no account, no telemetry, no internet. It is read-only unless you pass `--allow-replies`. Details in [SECURITY.md](SECURITY.md).
+Everything stays on your computer: no account, no telemetry, no internet. It is read-only unless you pass `--allow-replies` or let the map resume threads with `node bin/waitdeck-map.js allow-resume`. Details in [SECURITY.md](SECURITY.md).
 
 ## Contribute
 
 `npm test` runs everything. To add another agent, write one file in `src/adapters/` that follows [the contract](docs/CONTRACT.md). [CONTRIBUTING.md](CONTRIBUTING.md) has the details, and [CHANGELOG.md](CHANGELOG.md) what has changed.
+
+If Waitdeck saves you a trip through your chats, a star helps other people find it.
 
 Waitdeck is an independent project. It is not affiliated with T3 Code, Anthropic or OpenAI. MIT licence.

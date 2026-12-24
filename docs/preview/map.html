@@ -3,70 +3,82 @@
 <meta charset="utf-8">
 <title>Waitdeck map</title>
 <style>
+/* Black, with the colours T3 Code gives to its own threads in the dark, the same in its frame and in a browser. Each state has one,
+   and it runs along the whole branch. A solid plate, on the left, is a thread that waits for you. */
 :root {
-  color-scheme: light dark;
-  --bg: var(--color-background-primary, light-dark(#fff, #161616)); --line: var(--color-border-primary, light-dark(#ddd, #333));
-  --raise: var(--color-background-tertiary, light-dark(#f3f3f3, #242424));
-  --text: var(--color-text-primary, light-dark(#1b1b1b, #ededed)); --soft: var(--color-text-secondary, light-dark(#666, #9b9b9b));
-  --you: var(--color-text-warning, light-dark(#a34d00, #ff9a3d)); --bad: var(--color-text-danger, light-dark(#b3261e, #ff8078));
-  font: 13px/1.4 var(--font-sans, system-ui, sans-serif);
+  color-scheme: dark;
+  --row: #111; --raise: #1d1d20; --line: #34343a; --text: #f1f3f7; --soft: #a3a3a3;
+  --amber: #ffd230; --indigo: #a3b3ff; --sky: #74d4ff; --emerald: #5ee9b5; --red: #ff6467;
+  --big: Bahnschrift, "DIN Alternate", "DIN Next", var(--font-sans, system-ui), sans-serif;
+  --in: 14px; --time: 64px;
+  background: #000; font: 14px/1.4 var(--font-sans, "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif);
 }
-[data-theme=light] { color-scheme: light } [data-theme=dark] { color-scheme: dark }
+.permission { --c: var(--amber) } .input, .asks { --c: var(--indigo) } .cut, .quota { --c: var(--red) } .unseen { --c: var(--emerald) } .working { --c: var(--sky) }
 * { box-sizing: border-box; margin: 0 }
-body { background: transparent; color: var(--text); padding: 4px 2px 10px }
+body { max-width: 1480px; margin: 0 auto; padding: 16px 16px 22px; background: #000; color: var(--text) }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer }
-:focus-visible { outline: 2px solid var(--color-ring-primary, currentColor); outline-offset: 1px }
-header { display: flex; align-items: baseline; gap: 14px; min-height: 26px; margin-bottom: 10px; color: var(--soft) }
-header b { font-weight: 600; font-size: 15px; color: var(--text) } header b.you { color: var(--you) }
-header button { margin-left: auto; color: var(--soft); padding: 2px 6px; border-radius: 6px }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-bottom: 24px; color: var(--soft); font-size: 15px }
+header b { font: 700 clamp(30px, 4.4vw, 52px)/1.05 var(--big); color: var(--text) }
+header button { margin-left: auto; padding: 4px 10px; border-radius: 6px; background: var(--row) }
 header button:hover { background: var(--raise); color: var(--text) }
-.note { color: var(--soft); margin-bottom: 8px } .note.bad { color: var(--bad) }
+.all { display: flex; gap: 3px; flex: 0 0 100%; height: 10px; margin-top: 12px } .all i { flex: 1; min-width: 0; background: var(--c, var(--line)) }
+.note { color: var(--soft); margin-bottom: 10px } .note.bad { color: var(--red) }
 #tree { position: relative } #tree.stale { opacity: .55 }
 svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible }
-path { fill: none; stroke: var(--line); stroke-width: 1.5 } path.you { stroke: var(--you) }
-.project { position: relative; margin-bottom: 18px }
-.name { display: inline-block; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; padding: 2px 0 }
+path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { stroke-width: 4 }
+.project { position: relative; margin-bottom: 26px }
+.name { display: inline-block; font: 700 21px/1.2 var(--big); max-width: 100%; overflow-wrap: anywhere; padding: 2px 0 }
 .groups { padding-left: 26px }
-.group { display: grid; grid-template-columns: 116px minmax(0, 1fr); column-gap: 34px; align-items: center; margin-top: 8px }
-.label { justify-self: start; overflow-wrap: anywhere } .label.none { color: var(--soft) }
-.thread, .more { display: block; width: 100%; padding: 5px 8px; border-radius: 6px }
-.thread:hover, .more:hover { background: var(--raise) }
-.thread-row { display: flex; align-items: center }
-.thread-row .thread { flex: 1; min-width: 0 }
-.resume, .resume-note { flex: 0 1 auto; max-width: 40%; margin-left: 6px; padding: 3px 6px; font-size: 12px; color: var(--soft); overflow-wrap: anywhere }
-.resume { border-radius: 6px; color: var(--text) }
-.resume:not([aria-disabled=true]):hover { background: var(--raise) }
-.resume[aria-disabled=true] { color: var(--soft); cursor: default }
-.top { display: flex; gap: 12px; align-items: baseline }
-.title { font-weight: 500; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.state { margin-left: auto; flex: none; color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums }
-.said { color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere }
-.yours .state { color: var(--you); font-weight: 500 } .yours .said { color: var(--text) }
-.cut .state, .quota .state, .flag { color: var(--bad) }
+.group { display: grid; grid-template-columns: 92px minmax(0, 1fr); column-gap: 40px; align-items: center; margin-top: 12px }
+.label { justify-self: start; font: 700 15px/1.25 var(--big); overflow-wrap: anywhere } .label.none { color: var(--soft); font-weight: 400 }
+.thread-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 4px 0 4px var(--in) } .thread-row.yours { margin-left: 0 }
+.thread { flex: 1 1 300px; min-width: 0; min-height: 54px; display: grid; grid-template-columns: var(--time) minmax(0, 1fr); align-content: center; background: var(--row) }
+.thread.yours { background: color-mix(in srgb, var(--c) 17%, #000) }
+.thread:hover { background: var(--raise) } .thread.yours:hover { background: color-mix(in srgb, var(--c) 28%, #000) }
+.thread.still { cursor: default } .thread.still:hover { background: var(--row) } .thread.still.yours:hover { background: color-mix(in srgb, var(--c) 17%, #000) }
+.since { grid-row: 1 / span 2; display: grid; place-items: center; min-height: 54px; background: var(--raise); color: var(--c, var(--soft)); font: 700 17px/1 var(--big); white-space: nowrap }
+.yours > .since { background: var(--c); color: #000 }
+.top { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; align-self: end; min-width: 0; padding: 7px 16px 0 } .top:last-child { grid-row: 1 / span 2; align-self: center; padding: 7px 16px }
+.title { flex: 1 1 11em; font-weight: 600; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.state { flex: none; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
+.said { grid-column: 2; margin: 0 16px 8px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere } .yours .said { color: var(--text) }
+.flag { color: var(--red) }
 .done .title { color: var(--soft); font-weight: 400 }
-.working .state::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; animation: on 1.8s ease-in-out infinite }
+.working .state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: currentColor; animation: on 1.8s ease-in-out infinite }
 @keyframes on { 50% { opacity: .25 } }
 @media (prefers-reduced-motion: reduce) { .working .state::before { animation: none } }
-.more { color: var(--soft) }
-.thread.still { cursor: default } .thread.still:hover { background: none }
-.resume-note.command { user-select: all; max-width: 60% }
-[data-loose] body { padding: 16px 20px }
+.more { display: block; margin: 4px 0 4px var(--in); padding: 6px 12px; color: var(--soft) } .more:hover { background: var(--raise); color: var(--text) }
+.resume, .resume-note { flex: 0 1 auto; max-width: 40%; margin-left: 4px; font-size: 13px; overflow-wrap: anywhere }
+.resume-note { padding: 3px 8px; color: var(--soft) } .resume-note.command { user-select: all; max-width: 60% }
+.resume { align-self: stretch; padding: 8px 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
+.resume[aria-disabled=true] { background: none; color: var(--soft); font-weight: 400; cursor: default }
 @media (min-width: 1000px) {
-  body, [data-loose] body { padding: 20px 28px }
-  .project { display: grid; grid-template-columns: 150px minmax(0, 1fr); column-gap: 40px; align-items: center; margin-bottom: 28px }
-  .groups { padding: 0 } .group { grid-template-columns: 170px minmax(0, 1fr); column-gap: 44px }
+  :root { --in: 28px; --time: 76px } body { padding: 28px 32px 36px }
+  .project { display: grid; grid-template-columns: 160px minmax(0, 1fr); column-gap: 60px; align-items: center; margin: 0; padding: 20px 0; border-top: 1px solid var(--line) }
+  .name { font-size: 25px } .label { font-size: 17px }
+  .groups { padding: 0 } .group { grid-template-columns: 104px minmax(0, 1fr); column-gap: 64px } .group:first-child { margin-top: 0 }
 }
-@media (max-width: 520px) { .groups { padding-left: 16px } .group { grid-template-columns: 1fr } .label { color: var(--soft) } .threads { padding-left: 18px } }
+@media (max-width: 520px) {
+  :root { --in: 8px; --time: 54px } body { padding-inline: 12px } .since { font-size: 14px }
+  .groups { padding-left: 16px } .group { grid-template-columns: 1fr } .threads { padding-left: 18px }
+  .top { padding-inline: 12px } .top:last-child { padding-inline: 12px } .title { flex-basis: 100% } .said { margin-inline: 12px }
+}
 </style>
 <header id="head"></header>
 <div id="notes" role="status"></div>
 <main id="tree"></main>
 <script>
-globalThis.WAITDECK_STILL = async () => { // invented threads: this page asks nobody for anything
-  const shift = Date.now() - 1798115533534;
-  const text = JSON.stringify({"schema":1,"generatedAt":"2026-12-24T12:32:13.534Z","error":null,"canResume":false,"totals":{"yours":6,"working":2,"open":9},"quota":[],"projects":[{"id":"orchard-shop","name":"orchard-shop","groups":[{"id":"Payments","name":"Payments","threads":[{"id":"checkout","title":"Checkout: Apple Pay","state":"asks","yours":true,"since":"2026-12-24T10:56:13.534Z","line":"I need you to confirm the merchant name that shows on the payment sheet before the release today.","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:slow-page","title":"Product page loads slowly","state":"permission","yours":true,"since":"2026-12-24T12:20:13.534Z","line":"","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000002","app":"Claude Code"},{"id":"codex:zoom","title":"Gallery: zoom on double tap","state":"working","yours":false,"since":"2026-12-24T12:06:13.534Z","line":"Add double-tap zoom to the product gallery","href":null,"agents":0,"reviewCut":false,"old":false,"command":"codex resume 00000000-0000-4000-8000-000000000003","app":"Codex"}]}]},{"id":"field-notes","name":"field-notes","groups":[{"id":"Writing","name":"Writing","threads":[{"id":"talk","title":"Conference talk outline","state":"asks","yours":true,"since":"2026-12-23T07:32:13.534Z","line":"Send me the two screenshots you want on the opening slide before 2026-12-30.","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"},{"id":"tags","title":"Tidy up the tags","state":"asks","yours":true,"since":"2026-12-20T14:56:13.534Z","line":"Whenever you have a moment, which do you prefer for the empty ones?","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:importer","title":"Importer for old notebooks","state":"done","yours":false,"since":"2026-12-24T06:26:13.534Z","line":"The importer is ready: 1,204 notes in, 3 skipped because they had no date.","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000009","app":"Claude Code"}]}]},{"id":"tide-api","name":"tide-api","groups":[{"id":"Database","name":"Database","threads":[{"id":"sessions","title":"Move sessions to Postgres","state":"working","yours":false,"since":"2026-12-24T11:44:13.534Z","line":"Go with it, one release at a time","href":null,"agents":2,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:limits","title":"Rate limits per customer","state":"asks","yours":true,"since":"2026-12-23T11:32:13.534Z","line":"Which algorithm do you prefer?","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000007","app":"Claude Code"},{"id":"codex:node26","title":"Upgrade to Node 26","state":"quota","yours":true,"since":"2026-12-24T11:37:13.534Z","line":"Upgrade the service to Node 26 and fix what breaks","href":null,"agents":0,"reviewCut":false,"old":false,"command":"codex resume 00000000-0000-4000-8000-000000000008","app":"Codex"}]}]}],"failed":[]}, (_, v) => (typeof v === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? new Date(Date.parse(v) + shift).toISOString() : v));
-  return { ok: true, status: 200, json: () => JSON.parse(text) };
-};
+globalThis.WAITDECK_LANG = (() => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } })();
+globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => (() => {
+  const shift = Date.now() - 1798146164863, noon = (day) => Date.parse(day + "T12:00:00Z");
+  const days = noon(new Date().toLocaleDateString("en-CA")) - noon("2026-12-24"); // whole days, so "today" stays today
+  const isDate = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/, someDay = /\b\d{4}-\d\d-\d\d\b/g; // a day may be inside a sentence
+  return JSON.parse("{\"schema\":1,\"generatedAt\":\"2026-12-24T21:02:44.863Z\",\"error\":null,\"canResume\":false,\"totals\":{\"yours\":6,\"working\":2,\"open\":9},\"quota\":[],\"projects\":[{\"id\":\"orchard-shop\",\"name\":\"orchard-shop\",\"groups\":[{\"id\":\"Payments\",\"name\":\"Payments\",\"threads\":[{\"id\":\"checkout\",\"title\":\"Checkout: Apple Pay\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-24T19:26:44.863Z\",\"line\":\"I need you to confirm the merchant name that shows on the payment sheet before the release today.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:slow-page\",\"title\":\"Product page loads slowly\",\"state\":\"permission\",\"yours\":true,\"since\":\"2026-12-24T20:50:44.863Z\",\"line\":\"\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000002\",\"app\":\"Claude Code\"},{\"id\":\"codex:zoom\",\"title\":\"Gallery: zoom on double tap\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T20:36:44.863Z\",\"line\":\"Add double-tap zoom to the product gallery\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000003\",\"app\":\"Codex\"}]}]},{\"id\":\"field-notes\",\"name\":\"field-notes\",\"groups\":[{\"id\":\"Writing\",\"name\":\"Writing\",\"threads\":[{\"id\":\"talk\",\"title\":\"Conference talk outline\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T16:02:44.863Z\",\"line\":\"Send me the two screenshots you want on the opening slide before 2026-12-30.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"},{\"id\":\"tags\",\"title\":\"Tidy up the tags\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-20T23:26:44.863Z\",\"line\":\"Whenever you have a moment, which do you prefer for the empty ones?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:importer\",\"title\":\"Importer for old notebooks\",\"state\":\"done\",\"yours\":false,\"since\":\"2026-12-24T14:56:44.863Z\",\"line\":\"The importer is ready: 1,204 notes in, 3 skipped because they had no date.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000009\",\"app\":\"Claude Code\"}]}]},{\"id\":\"tide-api\",\"name\":\"tide-api\",\"groups\":[{\"id\":\"Database\",\"name\":\"Database\",\"threads\":[{\"id\":\"sessions\",\"title\":\"Move sessions to Postgres\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T20:14:44.863Z\",\"line\":\"Go with it, one release at a time\",\"href\":null,\"agents\":2,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:limits\",\"title\":\"Rate limits per customer\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T20:02:44.863Z\",\"line\":\"Which algorithm do you prefer?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000007\",\"app\":\"Claude Code\"},{\"id\":\"codex:node26\",\"title\":\"Upgrade to Node 26\",\"state\":\"quota\",\"yours\":true,\"since\":\"2026-12-24T20:07:44.863Z\",\"line\":\"Upgrade the service to Node 26 and fix what breaks\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000008\",\"app\":\"Codex\"}]}]}],\"failed\":[]}", (_, v) =>
+    typeof v !== "string" ? v
+      : isDate.test(v) ? new Date(Date.parse(v) + shift).toISOString()
+      : v.replace(someDay, (day) => new Date(noon(day) + days).toISOString().slice(0, 10)));
+})() }); // invented threads: this page asks nobody for anything
 </script>
 <script>
 "use strict";
@@ -134,7 +146,7 @@ const WORDS = {
     not_found: "T3 Code is not on this computer.", format_changed: "T3 Code changed how it stores threads and this map does not understand it yet.", unreadable: "The threads of T3 Code cannot be read right now.", timeout: "Reading the threads is taking too long.", now: "now", tree: "Thread map" },
 };
 // Opened as a file in a browser there is no T3 Code around: nothing is told to a parent, and every program is asked for.
-const LOOSE = typeof parent !== "undefined" && parent === globalThis;
+const LOOSE = true;
 const FEED = LOOSE ? new URL("all", URL_) : URL_;
 const LOOSE_WORDS = {
   es: { down: "El servicio del mapa no responde. Ejecuta «waitdeck-map open» para encenderlo.", key: "Este mapa es de una instalación anterior. Ejecuta «waitdeck-map open» otra vez.",
@@ -145,9 +157,8 @@ const LOOSE_WORDS = {
     readerFailed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
 };
 let copied = null;
-let lang = /^es/i.test(navigator.language) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
+let lang = /^es/i.test(WAITDECK_LANG) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
 const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => (LOOSE ? { ...WORDS[lang], ...LOOSE_WORDS[lang] } : WORDS[lang]);
-if (LOOSE) document.documentElement.dataset.loose = "";
 // Everything that comes from a conversation goes in as text, never as HTML.
 const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text !== undefined) e.textContent = text; return e; };
 
@@ -156,7 +167,6 @@ let next = 1; const waiting = new Map();
 const tell = (message) => { if (!LOOSE) parent.postMessage({ jsonrpc: "2.0", ...message }, "*"); };
 const ask = (method, params) => new Promise((ok, fail) => { const id = `map-${next++}`; waiting.set(id, { ok, fail }); tell({ id, method, params }); });
 function host(context = {}) {
-  if (context.theme) document.documentElement.dataset.theme = context.theme;
   for (const [name, value] of Object.entries(context.styles?.variables ?? {})) if (value) document.documentElement.style.setProperty(name, value);
   if (context.locale) lang = /^es/i.test(context.locale) ? "es" : "en";
   if (context.displayMode) mode = context.displayMode;
@@ -171,8 +181,6 @@ addEventListener("message", ({ source, data: m }) => {
   const call = waiting.get(m.id); if (!call) return;
   waiting.delete(m.id); m.error ? call.fail(m.error) : call.ok(m.result);
 });
-const scheme = new URLSearchParams(location.search).get("t3-color-scheme");
-if (scheme === "light" || scheme === "dark") document.documentElement.dataset.theme = scheme;
 
 /* Drawing */
 function ago(at) {
@@ -188,8 +196,8 @@ function threadNode(t) {
   const node = el(still ? "div" : "button", `thread ${t.state}${t.yours ? " yours" : ""}${still ? " still" : ""}`), top = el("div", "top");
   node.dataset.key = t.id; if (t.href) node.dataset.href = t.href; node.title = t.title;
   if (LOOSE && t.command) node.dataset.command = t.command;
-  top.append(el("span", "title", t.title), el("span", "state", `${t.app ? `${t.app} · ` : ""}${w()[t.state]} · ${ago(t.since)}`));
-  node.append(top);
+  top.append(el("span", "title", t.title), el("span", "state", `${t.app ? `${t.app} · ` : ""}${w()[t.state]}`));
+  node.append(el("span", "since", ago(t.since)), top);
   const said = el("div", "said", [t.agents && w().agents(t.agents), t.line].filter(Boolean).join(" · "));
   if (t.reviewCut) said.prepend(el("span", "flag", w().review), t.agents || t.line ? " · " : "");
   if (said.textContent) node.append(said);
@@ -241,6 +249,11 @@ function draw(force) {
   if (totals.working) head.append(el("span", "", w().going(totals.working)));
   head.append(el("span", "", w().open(totals.open)));
   if (modes.includes("fullscreen")) { const b = el("button", "", mode === "fullscreen" ? w().inline : w().full); b.dataset.key = "mode"; head.append(b); }
+  // One piece for each open thread, in the colour of its state: how the day looks before reading anything.
+  const order = ["permission", "input", "asks", "cut", "quota", "unseen", "working"], rank = (t) => (order.indexOf(t.state) + 1 || 99), bar = el("div", "all");
+  bar.setAttribute("aria-hidden", "true"); bar.style.gap = `${Math.min(3, 120 / totals.open)}px`; // with a hundred threads the gaps alone would not fit in a phone
+  bar.append(...data.projects.flatMap((p) => p.groups.flatMap((g) => g.threads)).sort((a, b) => rank(a) - rank(b)).map((t) => el("i", t.state)));
+  if (bar.childElementCount) head.append(bar);
   if (data.error) notes.append(el("p", "note bad", w()[data.error] ?? w().unreadable));
   for (const f of data.failed ?? []) notes.append(el("p", "note bad", w().readerFailed(f.app, f.code)));
   if (data.quota.length) notes.append(el("p", "note", data.quota.map((q) => w().out(q.account, q.until && clock(q.until))).join(" ")));
@@ -249,12 +262,10 @@ function draw(force) {
   for (const p of data.projects) {
     const project = el("section", "project"), groups = el("div", "groups");
     project.append(el("h2", "name", p.name || w().noProject), groups);
-    project.firstChild.style.fontSize = "14px";
     for (const g of p.groups) {
       const group = el("div", "group"), threads = el("div", "threads"), key = `${p.id}/${g.id}`;
       const old = g.threads.filter((t) => t.old), folded = old.length > 1 && !open.has(key);
       group.append(el("h3", `label${g.name ? "" : " none"}`, g.name ?? w().ungrouped), threads);
-      group.firstChild.style.cssText = "font-size:13px;font-weight:500";
       for (const t of g.threads) if (!folded || !t.old) threads.append(threadNode(t));
       if (old.length > 1) { const more = el("button", "more", folded ? w().close(old.length) : w().less); more.dataset.key = `more:${key}`; more.dataset.fold = key; more.setAttribute("aria-expanded", String(!folded)); threads.append(more); }
       groups.append(group);
@@ -266,7 +277,7 @@ function draw(force) {
   if (focus) [...document.querySelectorAll("[data-key]")].find((e) => e.dataset.key === focus)?.focus({ preventScroll: true });
   branches(); size();
 }
-/** Curves from each project to its groups and from each group to its threads. The ones that lead to what waits for you are lit, and go on top. */
+/** Curves from each project to its groups and from each group to its threads. The ones that lead to what waits for you are thicker, and go on top. */
 function branches() {
   const tree = $("tree"), base = tree.getBoundingClientRect(), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("aria-hidden", "true"); tree.querySelector("svg")?.remove();
@@ -274,19 +285,19 @@ function branches() {
   const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top, y: (r.top + r.bottom) / 2 - base.top }; };
   const across = (x1, y1, x2, y2) => `M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`;
   const down = (x1, y1, x2, y2) => { const r = Math.min(12, x2 - x1, Math.max(0, y2 - y1)); return `M${x1} ${y1}V${y2 - r}Q${x1} ${y2} ${x1 + r} ${y2}H${x2}`; };
-  const add = (d, you) => { const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); if (you) p.setAttribute("class", "you"); paths.push(p); };
+  const add = (d, you, state) => { const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); p.setAttribute("class", `${state}${you ? " you" : ""}`); paths.push(p); };
   for (const project of tree.querySelectorAll(".project")) {
     const from = box(project.querySelector(".name"));
     for (const group of project.querySelectorAll(".group")) {
-      const label = box(group.querySelector(".label")), lit = Boolean(group.querySelector(".yours"));
-      add(wide ? across(from.r + 8, from.y, label.l - 8, label.y) : down(from.l + 7, from.b + 2, label.l - 6, label.y), lit);
+      const label = box(group.querySelector(".label")), lead = group.querySelector(".thread.yours") ?? group.querySelector(".thread.working") ?? group.querySelector(".thread");
+      add(wide ? across(from.r + 8, from.y, label.l - 8, label.y) : down(from.l + 7, from.b + 2, label.l - 6, label.y), lead?.classList.contains("yours"), lead?.classList[1] ?? "");
       for (const node of group.querySelectorAll(".threads > *")) {
-        const to = box(node), you = node.classList.contains("yours");
-        add(narrow ? down(label.l + 5, label.b + 1, to.l + 2, to.y) : across(label.r + 8, label.y, to.l, to.y), you);
+        const to = box(node.querySelector(".thread") ?? node), you = node.classList.contains("yours");
+        add(narrow ? down(label.l + 5, label.b + 1, to.l + 2, to.y) : across(label.r + 8, label.y, to.l, to.y), you, node.querySelector(".thread")?.classList[1] ?? "");
       }
     }
   }
-  svg.append(...paths.sort((a, b) => a.classList.length - b.classList.length)); tree.prepend(svg);
+  svg.append(...paths.sort((a, b) => a.classList.contains("you") - b.classList.contains("you"))); tree.prepend(svg);
 }
 let sent = 0;
 function size() { const height = Math.ceil(document.body.getBoundingClientRect().height); if (mode === "inline" && height !== sent) { sent = height; tell({ method: "ui/notifications/size-changed", params: { height } }); } }
@@ -382,4 +393,6 @@ draw(true); read();
 if (!LOOSE) ask("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "waitdeck-map", version: "0.1.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } })
   .then((r) => { host(r?.hostContext); tell({ method: "ui/notifications/initialized", params: {} }); sent = 0; size(); }, () => {});
 </script>
+<script src="i18n.js"></script>
+<script src="nav.js"></script>
 </html>

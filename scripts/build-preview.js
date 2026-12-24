@@ -1,8 +1,10 @@
 // Writes docs/preview/: the page with the invented sessions inside, so it can be seen without installing anything.
+// docs/index.html, the page that shows both, is written by hand; here it only gets its English text from ui/i18n.js.
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { demoSessions } from "../src/demo.js";
 import { buildMap } from "../src/map/data.js";
 import { buildState } from "../src/state.js";
+import "../ui/i18n.js";
 
 const root = new URL("../", import.meta.url);
 const out = new URL("docs/preview/", root);
@@ -18,17 +20,19 @@ for (const f of ["style.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL
 const html = await readFile(new URL("ui/index.html", root), "utf8");
 const withData = html.replace(/<script[^>]*src="\/?i18n\.js"/, '<script src="demo-state.js"></script>\n$&');
 if (withData === html) throw new Error("ui/index.html no longer loads i18n.js the way this script expects");
-await writeFile(new URL("index.html", out), withData.replace(/(src|href)="\/(?=[a-z])/g, '$1="'));
+const NAV = '<script src="nav.js"></script>\n</body>'; // the bar that joins the two previews, written by hand
+await writeFile(new URL("index.html", out), withData.replace(/(src|href)="\/(?=[a-z])/g, '$1="').replace("</body>", NAV));
 // Dates move with the visitor's clock, so the preview never looks abandoned.
-await writeFile(new URL("demo-state.js", out), `globalThis.WAITDECK_DEMO = (() => {
+const alive = (data) => `(() => {
   const shift = Date.now() - ${now}, noon = (day) => Date.parse(day + "T12:00:00Z");
   const days = noon(new Date().toLocaleDateString("en-CA")) - noon("${new Date(now).toLocaleDateString("en-CA")}"); // whole days, so "today" stays today
   const isDate = /^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$/, someDay = /\\b\\d{4}-\\d\\d-\\d\\d\\b/g; // a day may be inside a sentence
-  return JSON.parse(${JSON.stringify(JSON.stringify(state))}, (_, v) =>
+  return JSON.parse(${JSON.stringify(JSON.stringify(data)).replaceAll("<", "\\u003c")}, (_, v) =>
     typeof v !== "string" ? v
       : isDate.test(v) ? new Date(Date.parse(v) + shift).toISOString()
       : v.replace(someDay, (day) => new Date(noon(day) + days).toISOString().slice(0, 10)));
-})();\n`);
+})()`;
+await writeFile(new URL("demo-state.js", out), `globalThis.WAITDECK_DEMO = ${alive(state)};\n`);
 
 // The map, the same way: its page as it is, with an answer inside instead of a service to ask.
 const GROUPS = { checkout: "Payments", sessions: "Database", talk: "Writing", tags: "Writing", dark: "Look" };
@@ -40,14 +44,28 @@ const placed = demoSessions(now).map((s, i) => {
 });
 const map = { ...buildMap({ sessions: placed, now }), failed: [] };
 const page = await readFile(new URL("ui/map.html", root), "utf8");
-const still = page.replace("__WAITDECK_URL__", "http://127.0.0.1/map/v1/state").replace("__WAITDECK_KEY__", "none").replace("<script>", () => `<script>
-globalThis.WAITDECK_STILL = async () => { // invented threads: this page asks nobody for anything
-  const shift = Date.now() - ${now};
-  const text = JSON.stringify(${JSON.stringify(map).replaceAll("<", "\\u003c")}, (_, v) => (typeof v === "string" && /^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$/.test(v) ? new Date(Date.parse(v) + shift).toISOString() : v));
-  return { ok: true, status: 200, json: () => JSON.parse(text) };
+const swap = (text, from, to) => {
+  if (text.split(from).length !== 2) throw new Error(`ui/map.html no longer has the mark this script expects: ${from}`);
+  return text.replace(from, () => to);
 };
+const still = [
+  ["__WAITDECK_URL__", "http://127.0.0.1/map/v1/state"], ["__WAITDECK_KEY__", "none"],
+  ["await call(FEED", "await WAITDECK_STILL(FEED"],
+  ["typeof parent !== \"undefined\" && parent === globalThis", "true"], // inside docs/index.html too: there is no T3 Code around
+  ["navigator.language", "WAITDECK_LANG"],
+  ["<script>", `<script>
+globalThis.WAITDECK_LANG = (() => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } })();
+globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => ${alive(map)} }); // invented threads: this page asks nobody for anything
 </script>
-<script>`).replace("await call(FEED", "await WAITDECK_STILL(FEED");
-if (!still.includes("await WAITDECK_STILL(") || still === page || still.includes("__WAITDECK_")) throw new Error("ui/map.html no longer has the marks this script expects");
+<script>`],
+  ["</html>", '<script src="i18n.js"></script>\n<script src="nav.js"></script>\n</html>'],
+].reduce((text, [from, to]) => swap(text, from, to), page);
 await writeFile(new URL("map.html", out), still);
-console.log("docs/preview/index.html, docs/preview/map.html");
+
+// The words of the public page, so that it can be read before its script runs and by search engines.
+const front = new URL("docs/index.html", root), { site } = globalThis.WAITDECK_I18N.en;
+await writeFile(front, (await readFile(front, "utf8")).replace(/(data-t="(\w+)"[^>]*>)[^<]*/g, (_, tag, key) => {
+  if (!site[key]) throw new Error(`docs/index.html asks for a sentence that ui/i18n.js does not have: ${key}`);
+  return tag + site[key].replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+}));
+console.log("docs/index.html, docs/preview/index.html, docs/preview/map.html");
