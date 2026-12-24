@@ -7,25 +7,34 @@
     ja: { yes: "はい", no: "いいえ", done: "完了" }, ko: { yes: "네", no: "아니요", done: "완료" }, pl: { yes: "Tak", no: "Nie", done: "Zrobione" }, "pt-BR": { yes: "Sim", no: "Não", done: "Feito" },
     ru: { yes: "Да", no: "Нет", done: "Готово" }, sv: { yes: "Ja", no: "Nej", done: "Klart" }, zh: { yes: "是", no: "否", done: "已完成" },
   };
-  // The small words that every text has. The ones of another alphabet are told by their letters.
+  const set = (words) => new Set(words.split(" "));
+  // The small words that every text has. English and Spanish go first: another language needs more of its own than they have.
+  const ES = set("el la los las que de del para por con una es está esta son pero como cuando hay ya más sin tu lo se al"), EN = set("the and is to of for with it you your this that are should do does which what before have has was in on");
+  // Theirs too, but only against the other languages: "en" may be the English for a language, and "I" a numeral.
+  const ES_TOO = set("un en y o e os da dos mas le les no"), EN_TOO = set("i a can want would as no die men plus");
   const SMALL = Object.entries({
-    es: "el la los las que de del para por con una es está esta son pero como cuando hay ya más sin tu lo se al",
-    en: "the and is to of for with it you your this that are should do does which what before have has was in on i can want would",
-    de: "der die das und ist ich nicht ein eine einen zu den dem mit für auf im du wir soll sind auch oder noch wird aber",
-    fr: "le la les des et est un une pour dans qui pas sur je vous tu avec du de ce il au ou sont cette mais plus que",
-    pl: "i w z na nie się jest że czy jak od po ale są lub tego ma być przez teraz już dla",
-    "pt-BR": "o os um uma e é em não com para da das dos que se mas ou são está você eu isso ao já foi de",
-    sv: "och att det är en ett som på för med av inte jag du den har vill ska kan eller men så till",
-  }).map(([lang, words]) => [lang, new Set(words.split(" "))]);
-  const LETTERS = [["ja", /[\u3040-\u30ff]/gu], ["ko", /\p{Script=Hangul}/gu], ["ru", /\p{Script=Cyrillic}/gu], ["zh", /\p{Script=Han}/gu]];
+    de: "der die das und ist ich nicht ein eine einen zu den dem mit für auf im in was du wir soll sind auch oder noch wird aber",
+    fr: "le la les des et est un une en y pour dans qui pas sur je vous tu avec du de ce il se son au ou sont cette mais plus que",
+    pl: "i o w z na nie się jest że czy jak od do to po ale są lub tego ma być przez teraz już dla",
+    "pt-BR": "o os um uma e é em não com para por como da das do dos no na que se mas ou são está você eu isso ao já foi de",
+    sv: "och att det de är en ett som på för med av inte jag du den har vill ska kan eller men så till",
+  }).map(([lang, words]) => [lang, set(words)]);
+  const QUOTED = /"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»|「[^」\n]*」/g;
 
-  /** The language of a text, or null when it does not say. Code does not count: it is always in English. */
+  /** The language of a text, or null when it does not say. Code does not count, it is always in English; nor does what is quoted. */
   function langOf(text) {
-    const plain = String(text ?? "").replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").toLowerCase(), words = plain.match(/\p{L}+/gu) ?? [];
-    const latin = plain.match(/\p{Script=Latin}+/gu)?.length ?? 0;
-    for (const [lang, letters] of LETTERS) if ((plain.match(letters)?.length ?? 0) > latin) return lang; // Japanese goes first: it also has Chinese letters
-    const [[lang, most], [, next]] = SMALL.map(([l, small]) => [l, words.filter((w) => small.has(w)).length + (l === "es" && /[¿¡]/.test(text ?? "") ? 2 : 0)]).sort((a, b) => b[1] - a[1]);
-    return most > next ? lang : null;
+    const whole = String(text ?? "").replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").toLowerCase(), bare = whole.replace(QUOTED, " ");
+    const plain = /\p{L}/u.test(bare) ? bare : whole, words = plain.match(/\p{L}+/gu) ?? [], count = (...sets) => words.filter((w) => sets.some((s) => s.has(w))).length;
+    const others = SMALL.map(([lang, small]) => [lang, count(small)]).sort((a, b) => b[1] - a[1]), [[other, most], [, next]] = others;
+    const mark = /[¿¡]/.test(plain) ? 2 : 0, es = count(ES) + mark, en = count(EN);
+
+    // Another alphabet. It counts by words, about two letters each in Chinese and Japanese, and names in Latin letters do not outweigh it.
+    const find = (letters) => plain.match(letters)?.length ?? 0, latin = find(/\p{Script=Latin}+/gu), kana = find(/[\u3040-\u30ff]/gu), han = find(/\p{Script=Han}/gu);
+    const need = es || en || most ? latin : latin / 2;
+    for (const [lang, size] of [["ja", kana * 4 > han ? (kana + han) / 2 : 0], ["ko", find(/\p{Script=Hangul}+/gu)], ["ru", find(/\p{Script=Cyrillic}+/gu)], ["zh", han / 2]]) if (size > need) return lang;
+
+    if (!mark && most > Math.max(1, count(ES, ES_TOO), count(EN, EN_TOO)) && most > next) return other;
+    return es === en ? null : es > en ? "es" : "en";
   }
 
   /** "Fixed window: simpler, but…" -> its name and the rest, only if the names tell all the options apart. */

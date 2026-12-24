@@ -387,3 +387,26 @@ test("in German the round speaks German, J answers yes, and the reply still spea
   p.press("round", "t3:alpha"); p.key("j"); p.press("confirm"); p.wait(1000);
   assert.equal(p.find(".q textarea").value, "Yes");
 });
+
+test("of two languages chosen in a row the last one stays, whatever order their words arrive in", async () => {
+  const p = await world(A()).open(), said = () => p.doc.documentElement.getAttribute("lang") ?? p.doc.documentElement.lang;
+  p.type("[data-act=lang]", "de"); p.type("[data-act=lang]", "es"); p.arrive("de");
+  assert.equal(said(), "es");
+  p.type("[data-act=lang]", "fr"); p.type("[data-act=lang]", "pl"); p.arrive("pl"); p.arrive("fr", false);
+  assert.equal(said(), "pl");
+});
+
+test("a language chosen in another tab changes the words and nothing of what was written", async () => {
+  const p = await world(make("alpha", "What name do you want?")).open();
+  p.press("round", "t3:alpha"); p.type(".q textarea", "Valencia");
+  p.elsewhere("de"); p.arrive("de");
+  assert.equal(p.doc.documentElement.lang, "de");
+  assert.equal(p.find(".q textarea").value, "Valencia");
+});
+
+test("with no sessions yet the language can still be chosen", async () => {
+  const w = world(A()); w.sessions = [];
+  const p = await w.open();
+  p.type("[data-act=lang]", "es");
+  assert.match(p.text(), /Aún no hay sesiones|sesiones/);
+});

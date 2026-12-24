@@ -692,5 +692,11 @@
     document.head.append(script);
   }
 
-  globalThis.WAITDECK_LANGS = { names, known, use, fill };
+  /** A `use` of its own for each page part: if two languages are asked for in a row, only the last one is drawn, whatever order they arrive in. */
+  function latest() {
+    let last = 0;
+    return (lang, done) => { const mine = ++last; use(lang, (l) => { if (mine === last) done(l); }); };
+  }
+
+  globalThis.WAITDECK_LANGS = { names, known, latest, fill };
 })();

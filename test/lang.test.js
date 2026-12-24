@@ -33,6 +33,13 @@ test("no language lacks a sentence, has one too many or leaves one empty", () =>
   }
 });
 
+test("one of something is said in the singular", () => {
+  for (const [l, k, args, text] of [["de", "steps", [1, 1], "1 von 1 Schritt erledigt"], ["fr", "steps", [1, 3], "1 étape sur 3 faite"], ["pt-BR", "steps", [1, 1], "1 de 1 passo feito"], ["sv", "steps", [1, 1], "1 av 1 steg klart"], ["sv", "fDone", [1], "klar"],
+    ["fr", "round.progress", [1, 1, 1], "1 avec réponse, 1 passée, 1 restante"], ["pt-BR", "round.progress", [1, 1, 1], "1 respondida, 1 pulada, falta 1"], ["sv", "round.progress", [1, 1, 1], "1 besvarad, 1 överhoppad, 1 kvar"],
+    ["ru", "round.nGone", [1], "1 агент продолжил без вас"], ["pl", "round.nGone", [1], "1 agent poszedł dalej bez ciebie"], ["ja", "round.itAsks", [12], "質問が12件あります"]])
+    assert.equal(Object.fromEntries(flat(I18N[l]))[k](...args), text, `${l} ${k}`);
+});
+
 test("a sentence with a number, a name or a time shows it in every language", () => {
   const event = new Proxy({}, { get: (_, k) => ({ file: "F1le", wait: "W4it", others: 7, app: "4pp", reset: "R3set", usedPercent: 83, lines: 412, files: 6, times: 9 })[k] });
   const say = (f, ...args) => [f(...args)].flat().join(" ");
@@ -99,6 +106,10 @@ test("the map carries the words of one language, and has all of them", () => {
     assert.ok(words.out("Codex", "18:00").includes("18:00") && words.out("Codex").includes("Codex") && !words.out("Codex").includes("undefined"), l);
     assert.ok(own.readerFailed("Codex", "timeout").includes("Codex") && own.readerFailed("Codex", "timeout").includes("timeout"), l);
   }
+  // No tool says a language: the browser will, and it may not be the one of this program.
+  const any = mapPage({ port: 1, token: "k" });
+  for (const l of MORE) assert.match(any, new RegExp(`MORE(\\.${l}|\\["${l}"\\]) = \\{`), l);
+  new vm.Script(any.split("<script>")[1].split("</script>")[0]);
   const page = mapPage({ port: 1, token: "k", lang: "fr" });
   assert.ok(page.includes("MORE.fr = {") && !page.includes("MORE.de") && !page.includes("__WAITDECK"));
   new vm.Script(page.split("<script>")[1].split("</script>")[0]);

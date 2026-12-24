@@ -47,7 +47,7 @@ code, pre { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: .9
 .tabs button:hover { border-color: var(--edge); }
 .tabs [aria-pressed=true] { border-color: var(--ink); color: var(--ink); }
 .find { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.find input, .find select { height: 34px; border: 1px solid var(--soft); border-radius: 3px; background: var(--strip); padding: 0 9px; max-width: 170px; }
+.find input, .find select, .message .lang { height: 34px; border: 1px solid var(--soft); border-radius: 3px; background: var(--strip); padding: 0 9px; max-width: 170px; }
 .find input { width: 170px; }
 .find input::placeholder, textarea::placeholder { color: var(--soft); opacity: 1; }
 
@@ -361,6 +361,7 @@ nav.bar :focus-visible { outline-offset: -4px; }
 .message ul { margin: 6px 0 12px; }
 .message code, .where code { background: var(--rule); padding: 2px 6px; }
 .message p + p { margin-top: 6px; }
+.message .lang { margin-top: 16px; }
 .errors { margin: 0 0 14px; padding: 10px 16px; background: var(--strip); border-left: 6px solid var(--ink); }
 .stale .card, .stale .sign, .stale nav.bar { filter: grayscale(1); }
 .stale i.bar.working::after { animation: none; opacity: 0; }

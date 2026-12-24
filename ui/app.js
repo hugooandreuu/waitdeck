@@ -271,7 +271,7 @@
   for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) { S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev; }
   const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, { text, rev: S.draftRevs[id] }])));
   let T = globalThis.WAITDECK_I18N[S.lang] ?? globalThis.WAITDECK_I18N.en;
-  const speak = (lang) => LANGS.use(lang, (l) => { S.lang = l; T = globalThis.WAITDECK_I18N[l]; render(); });
+  const use = LANGS.latest(), speak = (lang) => use(lang, (l) => { S.lang = l; T = globalThis.WAITDECK_I18N[l]; render(); });
 
   // In the static preview the clock starts when the state was made, so an old build still reads as fresh.
   // If the server stops, the clock stops with it: nothing pretends to keep running.
@@ -322,8 +322,9 @@
         h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search, "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }),
         projects.length > 1 && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
         agents.length > 1 && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
-        h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)))));
+        languages()));
   }
+  const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
 
   // The answer to "what do I do now?": one sign with the first in line, and the queue behind it.
   function sign(v) {
@@ -544,8 +545,8 @@
   }
   function empty() {
     const A = arr(S.data.adapters), found = A.filter((a) => a.found);
-    if (found.length) return message("none", T.noSessionsTitle, h("p", null, T.noSessions(found.map((a) => a.name).join(", "))));
-    return message("none", T.emptyTitle, h("p", null, T.emptyLooked), h("ul", null, A.map((a) => h("li", null, h("b", null, a.name), " ", h("span", null, a.detail || T.notFound)))), h("p", null, T.emptyHint));
+    if (found.length) return message("none", T.noSessionsTitle, h("p", null, T.noSessions(found.map((a) => a.name).join(", "))), languages());
+    return message("none", T.emptyTitle, h("p", null, T.emptyLooked), h("ul", null, A.map((a) => h("li", null, h("b", null, a.name), " ", h("span", null, a.detail || T.notFound)))), h("p", null, T.emptyHint), languages());
   }
   function adapterErrors() {
     const E = arr(S.data.adapters).filter((a) => a.error);
@@ -1179,6 +1180,7 @@
   }
 
   if (!globalThis.WAITDECK_I18N[S.lang]) speak(S.lang);
+  addEventListener("storage", (ev) => { const to = ev.key === "waitdeck.lang" && LANGS.known(store.get("lang", null)); if (to) speak(to); }); // chosen in another tab, or in the page around the demo
   if (demo) { accept(demo); render(); setInterval(() => document.hidden || render(), 5000); }
   else {
     takeToken(); render(); load();

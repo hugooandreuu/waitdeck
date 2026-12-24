@@ -11,7 +11,7 @@
     .site-nav a:last-of-type { margin-left: auto; }
     .site-nav p { flex-basis: 100%; margin: 6px 0 8px; opacity: .75; }`;
   nav.className = "site-nav";
-  const { known, use } = globalThis.WAITDECK_LANGS;
+  const { known, latest } = globalThis.WAITDECK_LANGS, use = latest();
   let drawn = null;
   const draw = () => use(known(document.documentElement.lang) ?? "en", (lang) => {
     if (lang === drawn) return; // the page says its language again each time it draws, and the links must keep the focus

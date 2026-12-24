@@ -87,7 +87,7 @@ globalThis.WAITDECK_I18N.de = {
     tool: (x) => (x ? `Benutzt ${x}` : "Benutzt ein Werkzeug"),
     starting: () => "Startet",
   },
-  steps: (a, b) => `${a} von ${b} Schritten erledigt`,
+  steps: (a, b) => `${a} von ${b} ${b === 1 ? "Schritt" : "Schritten"} erledigt`,
   stepNow: (x) => `Jetzt: ${x}`,
 
   now: "jetzt",

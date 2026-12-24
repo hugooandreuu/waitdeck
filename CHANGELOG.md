@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Eleven languages, the same ones as T3 Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish and Chinese. It starts in the one you chose in T3 Code or Claude Code, and the page can change it. The nine new ones have not been read by a native speaker yet.
+- Eleven languages, the same ones as T3 Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish and Chinese. It starts in the one you chose in T3 Code or Claude Code, and the page can change it. The nine new ones have not been read by a native speaker yet, and questions are still found best when the agent writes in English or Spanish.
 - A public page with the round and the map working on invented data, and the ways to download Waitdeck.
 - The two previews link to each other, and the dates inside the map's sentences move with the calendar.
 - The map has a new look, on black and in the tones T3 Code gives to its own threads: each branch in the colour of its state, a solid plate for the ones that wait for you, and a bar on top with one piece per open thread. It is the same in T3 Code and in a browser.

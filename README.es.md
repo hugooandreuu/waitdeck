@@ -58,7 +58,7 @@ node bin/waitdeck.js
 - La urgencia de cada una y la frase que la explica. «Urgente: te pide que confirmes el nombre del comercio, para hoy».
 - Consejos cuando algo no va bien: dos agentes con el mismo archivo, uno que lleva mucho esperándote, una cuota a punto de acabarse, un cambio grande que nadie ha revisado, una conversación resumida varias veces.
 - No se envía nada hasta que has leído la respuesta y pulsas enviar.
-- En el idioma que tengas puesto en T3 Code o en Claude Code: español, inglés, alemán, francés, japonés, coreano, polaco, portugués, ruso, sueco o chino. En la página puedes cambiarlo. Claro y oscuro.
+- En el idioma que tengas puesto en T3 Code o en Claude Code: español, inglés, alemán, francés, japonés, coreano, polaco, portugués, ruso, sueco o chino. En la página puedes cambiarlo. Las preguntas se detectan mejor si el agente escribe en español o en inglés; en otros idiomas se puede escapar alguna. Claro y oscuro.
 
 ## El mapa
 

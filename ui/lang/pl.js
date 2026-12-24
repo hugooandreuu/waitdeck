@@ -223,7 +223,7 @@ globalThis.WAITDECK_I18N.pl = (() => {
       over: "To koniec rundy",
       nSent: (n) => `Wysłano: ${replies(n)}`, nDemo: (n) => `Na niby: ${replies(n)}`, nCopied: (n) => `Skopiowano: ${replies(n)}`, nLeft: (n) => `Na później: ${replies(n)}`,
       nSkipped: (n) => `Pominięto: ${questions(n)}`,
-      nGone: (n) => `Poszło dalej bez ciebie: ${n} ${p(n, "agent", "agentów", "agentów")}`,
+      nGone: (n) => `${n} ${p(n, "agent poszedł", "agenci poszli", "agentów poszło")} dalej bez ciebie`,
       nOf: (a, b) => `odpowiedzi: ${a} z ${b}`,
       how: { sent: "Wysłano", queued: "W kolejce", copied: "Skopiowano", demo: "Demo", left: "Nie wysłano", skipped: "Pominięto", gone: "Poszedł dalej" },
       toBoard: "Wróć do tablicy",

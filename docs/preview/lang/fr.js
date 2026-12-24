@@ -87,7 +87,7 @@ globalThis.WAITDECK_I18N.fr = {
     tool: (x) => (x ? `Utilise ${x}` : "Utilise un outil"),
     starting: () => "Démarre",
   },
-  steps: (a, b) => `${a} étapes sur ${b} faites`,
+  steps: (a, b) => (a < 2 ? `${a} étape sur ${b} faite` : `${a} étapes sur ${b} faites`),
   stepNow: (x) => `Maintenant : ${x}`,
 
   now: "maintenant",
@@ -169,7 +169,7 @@ globalThis.WAITDECK_I18N.fr = {
     itAsks: (n) => (n === 1 ? "Il vous demande une chose" : `Il vous demande ${n} choses`),
     again: "Répondre à nouveau",
     recommended: "l'agent la recommande",
-    progress: (a, s, b) => [`${a} avec réponse`, s && `${s} passées`, `${b} restantes`].filter(Boolean).join(", "),
+    progress: (a, s, b) => [`${a} avec réponse`, s && `${s} ${s < 2 ? "passée" : "passées"}`, `${b} ${b < 2 ? "restante" : "restantes"}`].filter(Boolean).join(", "),
     leave: "Quitter",
     at: (i, n) => `Question ${i} sur ${n}.`,
     of: (n) => `sur ${n}`,

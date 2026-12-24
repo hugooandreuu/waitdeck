@@ -58,6 +58,7 @@ const still = [
   ["/*__WAITDECK_WORDS__*/", mapWords.join("\n")], // here the language can be any of them
   ["<script>", `<script>
 globalThis.WAITDECK_LANG = (() => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } })();
+addEventListener("storage", (ev) => { if (ev.key === "waitdeck.lang") location.reload(); }); // another language chosen in the page around it
 globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => ${alive(map)} }); // invented threads: this page asks nobody for anything
 </script>
 <script>`],
