@@ -3,10 +3,10 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { connector, install, inT3Code, places, renewKey, setResume, status, stopService, uninstall, writeStartup } from "../src/map/install.js";
+import { connector, install, inT3Code, lockFile, places, renewKey, setResume, status, stopService, uninstall, writeStartup } from "../src/map/install.js";
 import { writeMapPage } from "../src/map/open.js";
 import { isRunning } from "../src/map/service.js";
 import { ask } from "../src/map/sign.js";
@@ -468,7 +468,7 @@ test("a map.pid of someone else is never written over", async (t) => {
   assert.equal(readFileSync(p.pid, "utf8"), "mine");
 });
 
-test("the start at sign-in belongs to a folder, not to the way its name is written", async (t) => {
+test("the start at sign-in belongs to a folder, not to the way its name is written", { skip: process.platform === "darwin" && "the Mac takes both names for one folder" }, async (t) => {
   const { base, p } = await world(t);
   const at = (name) => places({ home: join(base, name), startup: join(p.startup, "..") });
   const one = at("\u0130"), two = at("i\u0307"), link = at("link");
@@ -544,7 +544,9 @@ for (const platform of ["darwin", "linux"]) test(`${platform}: the startup file 
   assert.deepEqual(words.slice(1), [script, "serve", ...p.flags]);
   assert.match(words[0], /node/);
   // changed by hand, or someone else's
-  for (const other of [`${text}extra\n`, text.replaceAll("serve", "shell"), "mine"]) {
+  const made = (list) => FORMATS[platform].render(list);
+  for (const other of [`${text}extra\n`, text.replaceAll("serve", "shell"), "mine", made(["/usr/bin/nodemon", ...words.slice(1)]),
+    made([...words, "--help"]), made([...words.slice(0, 3), "--startup", "/x", "--home", p.home])]) {
     writeFileSync(p.startup, other);
     assert.throws(() => writeStartup(p, script), /not written by waitdeck-map/);
     assert.equal(readFileSync(p.startup, "utf8"), other);
@@ -553,6 +555,12 @@ for (const platform of ["darwin", "linux"]) test(`${platform}: the startup file 
   writeFileSync(p.startup, text);
   assert.throws(() => writeStartup(places({ home: join(base, "other"), startup: join(base, "boot"), platform }), script), /map of another folder/);
   assert.throws(() => writeStartup(p, join(base, "two\nlines", "waitdeck-map.js")), /line break/);
+  if (platform === "linux" && sep === "/") assert.throws(() => writeStartup(p, join(base, "a\\nb", "waitdeck-map.js")), /backslash/);
+  // a file that happens to have the name of our temporary one stays
+  const near = `${p.startup}.${process.pid}.tmp`;
+  writeFileSync(near, "mine");
+  writeStartup(p, script);
+  assert.equal(readFileSync(near, "utf8"), "mine");
 });
 
 test("the startup files are written as each system reads them", () => {
@@ -575,7 +583,8 @@ test("status knows whether T3 Code has this copy, and reads nothing else of its 
   assert.equal(has({ "waitdeck-map": { command: "node", args } }), "added");
   assert.equal(has({ "waitdeck-map": { enabled: false, transport: { type: "stdio", command, args } } }), "off");
   assert.equal(has({ "waitdeck-map": { transport: { type: "stdio", command, args: args.map((word) => ` ${word}`) } } }), "other");
-  assert.equal(has({ "waitdeck-map": { transport: { type: "stdio", command: join(p.home, "gone", "node"), args } } }), "other");
+  for (const wrong of [join(p.home, "gone", "node"), "invented", "", p.home, file])
+    assert.equal(has({ "waitdeck-map": { transport: { type: "stdio", command: wrong, args } } }), "other", wrong);
   assert.equal(has({ "waitdeck-map": { transport: { type: "http", url: "http://127.0.0.1:1" } } }), "other");
   writeFileSync(file, "{damaged");
   assert.equal(inT3Code(p), "unknown");
@@ -597,4 +606,15 @@ test("status says in its first line whether it is ready, and install gives the s
   assert.match(run("install"), /T3 Code already has it: nothing else to do/);
   await stopService(p);
   assert.match(run("status"), /^Ready: +no\. Run again: node .*install/);
+});
+
+test("a file of someone else where the lock goes is left alone", { skip: process.platform === "win32" && "in Windows the lock is not a file" }, async (t) => {
+  const { p, port } = await world(t);
+  const file = lockFile(p);
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, "mine, and long enough not to pass for an empty database");
+  t.after(() => rmSync(file, { force: true }));
+  await assert.rejects(install(p, { port }));
+  assert.match(readFileSync(file, "utf8"), /^mine/);
+  assert.equal(existsSync(p.app), false);
 });

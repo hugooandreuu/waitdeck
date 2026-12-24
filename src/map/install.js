@@ -2,11 +2,12 @@
 // plus one file that starts it at sign-in. An update is staged aside and swapped in, so a failure leaves the old one working.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { sqlite } from "../adapters/util.js";
 import { isMapPage } from "./open.js";
 import { areMarks, isConfig, isRunning, readConfig } from "./service.js";
 import { FORMATS } from "./startup.js";
@@ -16,6 +17,7 @@ const PARTS = ["package.json", "LICENSE", "bin", "src", "ui"];
 const MARK = ".waitdeck-installed"; // a folder without it was not made here, and is never removed
 const MARK_TEXT = "Made by waitdeck-map\n";
 // The page of a copy, made by that very copy: the service starts without it, so its absence would go unnoticed.
+const NODE = /^node(js)?(-?\d+)?(\.exe)?$/i;
 const PAGE_CHECK = 'const { mapPage } = await import(process.argv[1]); const key = "x".repeat(43); if (!mapPage({ port: 1, token: key }).includes(`const URL_ = "http://127.0.0.1:1/map/v1/state", KEY = "${key}";`)) process.exit(1);';
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -45,8 +47,8 @@ const env = (p) => ({ home: p.home, platform: process.platform });
 
 /** A whole new file or the old one, never half of it. */
 function replaceFile(file, content, options) {
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, content, options);
+  const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  writeFileSync(temp, content, { ...options, flag: "wx" }); // never over a file that was there
   try { renameSync(temp, file); } catch (error) { rmSync(temp, { force: true }); throw error; }
 }
 
@@ -114,6 +116,8 @@ export function writeStartup(p, script) {
   if (p.platform !== "win32") {
     const all = [stableNode(), script, "serve", ...p.flags];
     if (all.some((word) => /[\x00-\x1f]/.test(word))) throw new Error("A folder name has a line break or another control character: it cannot start at sign-in.");
+    // systemd, which starts these entries on many desktops, reads a backslash in a name as the start of an escape
+    if (p.platform === "linux" && sep === "/" && all.some((word) => word.includes("\\"))) throw new Error("A folder name has a backslash: it cannot start at sign-in.");
     return replaceFile(p.startup, FORMATS[p.platform === "darwin" ? "darwin" : "linux"].render(all), { mode: 0o644 });
   }
   const words = [process.execPath, script].map((word) => `""${word}""`).concat("serve", p.flags.map((w) => (w.startsWith("--") ? w : `""${w}""`)));
@@ -135,8 +139,13 @@ export function readStartup(p) {
     const format = FORMATS[p.platform === "darwin" ? "darwin" : "linux"];
     const words = format.words(text);
     const [program = "", script = "", serve, ...flags] = words;
-    if (format.render(words) !== text || !/[\\/]node[\w.-]*$/.test(program) || !/[\\/]waitdeck-map\.js$/.test(script) || serve !== "serve") throw notOurs();
-    return theMapOf(script, flags[0] === "--home" ? flags[1] : homedir());
+    // exactly what writeStartup puts there: node, our script, "serve" and the folders, in that order
+    const take = (flag) => (flags[0] === flag && flags.length > 1 ? flags.splice(0, 2)[1] : undefined);
+    if (format.render(words) !== text) throw notOurs();
+    const home = take("--home");
+    take("--startup");
+    if (flags.length || !NODE.test(program.split(/[\\/]/).pop()) || !/[\\/]waitdeck-map\.js$/.test(script) || serve !== "serve") throw notOurs();
+    return theMapOf(script, home ?? homedir());
   }
   const head = [HEAD, OLD_HEAD].find((h) => text.startsWith(`\ufeff${h}.Run "`));
   if (head && text.endsWith(TAIL)) {
@@ -310,9 +319,15 @@ export function inT3Code(p) {
   try { servers = Object.entries(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")).mcpServers ?? {}); }
   catch (error) { return error.code === "ENOENT" && existsSync(folder) ? "missing" : "unknown"; }
   const { name, args } = connector(p);
+  // a node that is there; a bare "node" is left to the PATH of T3 Code
+  const isNode = (command) => {
+    if (typeof command !== "string") return false;
+    if (!isAbsolute(command)) return /^node(\.exe)?$/i.test(command);
+    try { return NODE.test(basename(command)) && statSync(command).isFile(); } catch { return false; }
+  };
   const runs = ([, server]) => {
     const { command, args: given } = server?.transport ?? server ?? {};
-    if (typeof command !== "string" || (isAbsolute(command) && !existsSync(command))) return false;
+    if (!isNode(command)) return false;
     return Array.isArray(given) && given.length === args.length && typeof given[0] === "string" && sameFolder(given[0], args[0]) && args.every((word, i) => !i || given[i] === word);
   };
   const ours = servers.filter(runs);
@@ -329,22 +344,20 @@ async function editing(p, work) {
   }
 }
 
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === "EPERM"; } };
-
-/** Outside Windows: a file with the number of its process, made in one move so that it is never seen empty. One left by a run that was cut is taken over. */
+/**
+ * Outside Windows: the lock SQLite takes on a file. The system drops it when its process ends, however that ends, so none is
+ * ever left behind for another run to take over. The file is in a folder only this user can write in, and not in
+ * ~/.waitdeck, which uninstall may remove.
+ */
 function fileLock(file, busy) {
-  const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}`;
-  writeFileSync(temp, String(process.pid), { flag: "wx" });
-  try {
-    for (let left = 2; left; left--) {
-      try { linkSync(temp, file); return () => rmSync(file, { force: true }); }
-      catch (error) { if (error.code !== "EEXIST") throw error; }
-      const pid = Number(textOf(file) ?? 0);
-      if (pid && alive(pid)) break;
-      rmSync(file, { force: true });
-    }
-    throw busy;
-  } finally { rmSync(temp, { force: true }); }
+  const folder = dirname(file);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const found = lstatSync(folder);
+  if (!found.isDirectory() || found.uid !== process.getuid() || found.mode & 0o077) throw new Error(`${folder} is not a private folder of yours: remove it and run this again.`);
+  const Database = sqlite();
+  const db = new Database(file);
+  try { db.exec("BEGIN EXCLUSIVE"); } catch (error) { db.close(); throw error.errcode === 5 ? busy : error; } // 5: another holds it
+  return () => db.close();
 }
 
 /** In Windows a pipe, which goes away with its process, however that ends, so nothing is left locked. */
@@ -354,15 +367,17 @@ async function pipeLock(name, busy) {
   return () => new Promise((ok) => pipe.close(ok));
 }
 
+/** What one lock is called: the same folder by another way (a link, a short name) is the same folder. */
+function lockName(p, what) {
+  const real = (path) => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)); } };
+  return `waitdeck-map-${createHash("sha256").update(real(p.dir).toLowerCase()).digest("hex").slice(0, 32)}${what}`;
+}
+export const lockFile = (p, what = "") => join(tmpdir(), `waitdeck-map-${process.getuid?.() ?? 0}`, `${lockName(p, what)}.lock`);
+
 /** One at a time. */
 async function alone(p, work, what = "") {
-  // the same folder by another way (a link, a short name) is the same folder
-  const real = (path) => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)); } };
-  const dir = real(p.dir);
-  const name = `waitdeck-map-${createHash("sha256").update(dir.toLowerCase()).digest("hex").slice(0, 32)}${what}`;
-  const file = join(tmpdir(), `${name}.lock`); // outside ~/.waitdeck: uninstall may remove that folder
-  const busy = Object.assign(new Error(`Another ${what ? "change of map.json" : "install or uninstall"} is under way: wait for it to end.${process.platform === "win32" ? "" : ` If none is, delete ${file}`}`), { busy: true });
-  const release = process.platform === "win32" ? await pipeLock(name, busy) : fileLock(file, busy);
+  const busy = Object.assign(new Error(`Another ${what ? "change of map.json" : "install or uninstall"} is under way: wait for it to end.`), { busy: true });
+  const release = process.platform === "win32" ? await pipeLock(lockName(p, what), busy) : fileLock(lockFile(p, what), busy);
   // Windows does not move or remove the folder a process stands in
   const here = relative(p.dir, process.cwd());
   if (!here.startsWith("..") && !isAbsolute(here)) process.chdir(p.home);
