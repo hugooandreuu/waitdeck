@@ -64,6 +64,52 @@ path { fill: none; stroke: var(--line); stroke-width: 1.5 } path.you { stroke: v
 <script>
 "use strict";
 const URL_ = "__WAITDECK_URL__", KEY = "__WAITDECK_KEY__";
+
+/* The key never travels: each request is signed with it, and an answer counts only if it is signed too, because another program
+   could have the port. Same sums as src/map/sign.js. Written out here because crypto.subtle does not exist in every frame. */
+const utf8 = (text) => new TextEncoder().encode(text);
+const base64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const ROUND = [], START = [];
+for (let n = 2; ROUND.length < 64; n++) {
+  if (Array.from({ length: n - 2 }, (_, i) => i + 2).some((d) => n % d === 0)) continue;
+  const bits = (x) => ((x - Math.floor(x)) * 2 ** 32) | 0;
+  if (START.length < 8) START.push(bits(Math.sqrt(n)));
+  ROUND.push(bits(Math.cbrt(n)));
+}
+function sha256(bytes) {
+  const long = (bytes.length + 72) >> 6 << 6, padded = new Uint8Array(long), view = new DataView(padded.buffer), h = Int32Array.from(START), x = new Int32Array(64);
+  const turn = (v, n) => (v >>> n) | (v << (32 - n));
+  padded.set(bytes); padded[bytes.length] = 128;
+  view.setUint32(long - 8, Math.floor(bytes.length / 2 ** 29)); view.setUint32(long - 4, bytes.length * 8);
+  for (let at = 0; at < long; at += 64) {
+    for (let i = 0; i < 64; i++) x[i] = i < 16 ? view.getInt32(at + i * 4)
+      : x[i - 16] + (turn(x[i - 15], 7) ^ turn(x[i - 15], 18) ^ (x[i - 15] >>> 3)) + x[i - 7] + (turn(x[i - 2], 17) ^ turn(x[i - 2], 19) ^ (x[i - 2] >>> 10));
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      const one = (k + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + ROUND[i] + x[i]) | 0;
+      const two = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      k = g; g = f; f = e; e = (d + one) | 0; d = c; c = b; b = a; a = (one + two) | 0;
+    }
+    [a, b, c, d, e, f, g, k].forEach((v, i) => { h[i] += v; });
+  }
+  const out = new DataView(new ArrayBuffer(32));
+  h.forEach((v, i) => out.setInt32(i * 4, v));
+  return new Uint8Array(out.buffer);
+}
+function sign(text) {
+  const pad = (n) => { const block = new Uint8Array(64).fill(n); utf8(KEY).forEach((v, i) => { block[i] ^= v; }); return block; }; // the key is 43 long
+  return base64(sha256(new Uint8Array([...pad(0x5c), ...sha256(new Uint8Array([...pad(0x36), ...utf8(text)]))])));
+}
+/** Asks the service. Throws if the answer is not from who has the key; a 401 cannot be signed and only says that this page is old. */
+async function call(url, { method = "GET", body = "", signal, ...more } = {}) {
+  const stamp = Date.now(), nonce = base64(crypto.getRandomValues(new Uint8Array(16)));
+  const proof = sign(`waitdeck-map request\n${method}\n${new URL(url).pathname}\n${stamp}\n${nonce}\n${base64(sha256(utf8(body)))}`);
+  const res = await fetch(url, { method, ...(body && { body }), headers: { ...more.headers, Authorization: `Waitdeck ${stamp}.${nonce}.${proof}` }, credentials: "omit", cache: "no-store", redirect: "error", signal });
+  if (res.status === 401) return { status: 401 };
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (res.headers.get("X-Waitdeck-Proof") !== sign(`waitdeck-map answer\n${nonce}\n${res.status}\n${base64(sha256(bytes))}`)) throw new Error();
+  return { status: res.status, ok: res.ok, json: () => JSON.parse(new TextDecoder().decode(bytes)) };
+}
 const WORDS = {
   es: { permission: "espera tu permiso", input: "espera tu respuesta", asks: "te pregunta", quota: "sin cuota, a medias", cut: "se quedó a medias", unseen: "terminado, sin ver", working: "trabajando", done: "terminado", unknown: "no se sabe", new: "sin empezar",
     yours: (n) => n === 1 ? "1 te toca" : `${n} te tocan`, none: "Nada te espera", going: (n) => `${n} trabajando`, open: (n) => n === 1 ? "1 abierto" : `${n} abiertos`,
@@ -259,15 +305,13 @@ async function resumeThread(id, rev) {
   draw();
   let status = "check";
   try {
-    const res = await fetch(new URL("resume", URL_), {
-      method: "POST", headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ id, rev, attempt, lang }), credentials: "omit", cache: "no-store", redirect: "error",
-      signal: AbortSignal.timeout(90_000),
+    const res = await call(new URL("resume", URL_), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, rev, attempt, lang }), signal: AbortSignal.timeout(90_000),
     });
-    if (res.status === 409) status = (await res.json()).error === "quota" ? null : "changed"; // the quota is told by the map itself
-    else if ([400, 401, 403, 413, 415].includes(res.status)) status = "failed";
+    if (res.status === 409) status = res.json().error === "quota" ? null : "changed"; // the quota is told by the map itself
+    else if ([400, 401, 403, 413, 415, 425].includes(res.status)) status = "failed";
     else if (res.ok) {
-      const { result, detail } = await res.json();
+      const { result, detail } = res.json();
       if (result === "delivered" || result === "queued") status = "delivered";
       else if (detail === "send_failed" || detail === "invalid_reply") status = "failed";
     }
@@ -317,10 +361,10 @@ async function read() {
   if (busy) return;
   const mine = busy = new AbortController(), late = setTimeout(() => mine.abort(), 20000);
   try {
-    const res = await fetch(FEED, { headers: { Authorization: `Bearer ${KEY}` }, credentials: "omit", cache: "no-store", redirect: "error", signal: mine.signal });
+    const res = await call(FEED, { signal: mine.signal });
     if (res.status === 401) trouble = "key";
     else if (!res.ok) throw new Error();
-    else { const fresh = await res.json(); if (fresh.schema !== 1) trouble = "key"; else { trouble = null; if (!fresh.error || !data) { data = fresh; if (!fresh.error) forget(); } else data = { ...data, canResume: false, error: fresh.error }; } }
+    else { const fresh = res.json(); if (fresh.schema !== 1) trouble = "key"; else { trouble = null; if (!fresh.error || !data) { data = fresh; if (!fresh.error) forget(); } else data = { ...data, canResume: false, error: fresh.error }; } }
   } catch { if (shown()) trouble = "down"; } finally { busy = null; clearTimeout(late); }
   draw();
   if (shown()) timer = setTimeout(read, 3000);

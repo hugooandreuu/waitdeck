@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { connector, install, keepPid, places, removeStartup, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
 import { createMapService, isRunning, readConfig } from "../src/map/service.js";
+import { ask } from "../src/map/sign.js";
 import { createMcp, serveStdio } from "../src/map/mcp.js";
 import { openPage, writeMapPage } from "../src/map/open.js";
 
@@ -60,11 +61,9 @@ async function ensure() {
 
 /** Whether the service that is on is recent enough to serve the page in a browser. */
 async function servesBrowser() {
-  const { port: at, token } = readConfig(env);
   try {
-    const res = await fetch(`http://127.0.0.1:${at}/map/v1/all`, { headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(20_000) });
-    await res.body?.cancel();
-    return res.status !== 404;
+    const { status } = await ask(readConfig(env), "/map/v1/all", { signal: AbortSignal.timeout(20_000) });
+    return status !== 404 && status !== 401; // the ones before signing do not know this kind of request
   } catch { return true; } // slow is not old: the page says what happens
 }
 

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { connector, install, places, setResume, status, stopService, uninstall, writeStartup } from "../src/map/install.js";
 import { writeMapPage } from "../src/map/open.js";
 import { isRunning } from "../src/map/service.js";
+import { ask } from "../src/map/sign.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const windows = { skip: process.platform !== "win32" && "installing is only for Windows for now" };
@@ -144,7 +145,7 @@ test("from the command line, to the sign-in file and back, without ever printing
   // the service that is on takes the permission without a restart
   const press = async () => {
     const { token } = json(p.config);
-    return (await fetch(`http://127.0.0.1:${port}/map/v1/resume`, { method: "POST", body: "{}", headers: { Origin: "null", Authorization: `Bearer ${token}`, "Content-Type": "application/json" } })).status;
+    return (await ask({ port, token }, "/map/v1/resume", { method: "POST", body: "{}", headers: { Origin: "null", "Content-Type": "application/json" } })).status;
   };
   assert.equal(await press(), 403);
   said += run(p.script, "allow-resume") + run(p.script, "status");

@@ -41,13 +41,13 @@ const placed = demoSessions(now).map((s, i) => {
 const map = { ...buildMap({ sessions: placed, now }), failed: [] };
 const page = await readFile(new URL("ui/map.html", root), "utf8");
 const still = page.replace("__WAITDECK_URL__", "http://127.0.0.1/map/v1/state").replace("__WAITDECK_KEY__", "none").replace("<script>", () => `<script>
-globalThis.fetch = async () => { // invented threads: this page asks nobody for anything
+globalThis.WAITDECK_STILL = async () => { // invented threads: this page asks nobody for anything
   const shift = Date.now() - ${now};
   const text = JSON.stringify(${JSON.stringify(map).replaceAll("<", "\\u003c")}, (_, v) => (typeof v === "string" && /^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$/.test(v) ? new Date(Date.parse(v) + shift).toISOString() : v));
-  return new Response(text);
+  return { ok: true, status: 200, json: () => JSON.parse(text) };
 };
 </script>
-<script>`);
-if (still === page || still.includes("__WAITDECK_")) throw new Error("ui/map.html no longer has the marks this script expects");
+<script>`).replace("await call(FEED", "await WAITDECK_STILL(FEED");
+if (!still.includes("await WAITDECK_STILL(") || still === page || still.includes("__WAITDECK_")) throw new Error("ui/map.html no longer has the marks this script expects");
 await writeFile(new URL("map.html", out), still);
 console.log("docs/preview/index.html, docs/preview/map.html");

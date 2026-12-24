@@ -62,15 +62,61 @@ path { fill: none; stroke: var(--line); stroke-width: 1.5 } path.you { stroke: v
 <div id="notes" role="status"></div>
 <main id="tree"></main>
 <script>
-globalThis.fetch = async () => { // invented threads: this page asks nobody for anything
-  const shift = Date.now() - 1798109858004;
-  const text = JSON.stringify({"schema":1,"generatedAt":"2026-12-24T10:57:38.004Z","error":null,"canResume":false,"totals":{"yours":6,"working":2,"open":9},"quota":[],"projects":[{"id":"orchard-shop","name":"orchard-shop","groups":[{"id":"Payments","name":"Payments","threads":[{"id":"checkout","title":"Checkout: Apple Pay","state":"asks","yours":true,"since":"2026-12-24T09:21:38.004Z","line":"I need you to confirm the merchant name that shows on the payment sheet before the release today.","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:slow-page","title":"Product page loads slowly","state":"permission","yours":true,"since":"2026-12-24T10:45:38.004Z","line":"","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000002","app":"Claude Code"},{"id":"codex:zoom","title":"Gallery: zoom on double tap","state":"working","yours":false,"since":"2026-12-24T10:31:38.004Z","line":"Add double-tap zoom to the product gallery","href":null,"agents":0,"reviewCut":false,"old":false,"command":"codex resume 00000000-0000-4000-8000-000000000003","app":"Codex"}]}]},{"id":"field-notes","name":"field-notes","groups":[{"id":"Writing","name":"Writing","threads":[{"id":"talk","title":"Conference talk outline","state":"asks","yours":true,"since":"2026-12-23T05:57:38.004Z","line":"Send me the two screenshots you want on the opening slide before 2026-12-30.","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"},{"id":"tags","title":"Tidy up the tags","state":"asks","yours":true,"since":"2026-12-20T13:21:38.004Z","line":"Whenever you have a moment, which do you prefer for the empty ones?","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:importer","title":"Importer for old notebooks","state":"done","yours":false,"since":"2026-12-24T04:51:38.004Z","line":"The importer is ready: 1,204 notes in, 3 skipped because they had no date.","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000009","app":"Claude Code"}]}]},{"id":"tide-api","name":"tide-api","groups":[{"id":"Database","name":"Database","threads":[{"id":"sessions","title":"Move sessions to Postgres","state":"working","yours":false,"since":"2026-12-24T10:09:38.004Z","line":"Go with it, one release at a time","href":null,"agents":2,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:limits","title":"Rate limits per customer","state":"asks","yours":true,"since":"2026-12-23T09:57:38.004Z","line":"Which algorithm do you prefer?","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000007","app":"Claude Code"},{"id":"codex:node26","title":"Upgrade to Node 26","state":"quota","yours":true,"since":"2026-12-24T10:02:38.004Z","line":"Upgrade the service to Node 26 and fix what breaks","href":null,"agents":0,"reviewCut":false,"old":false,"command":"codex resume 00000000-0000-4000-8000-000000000008","app":"Codex"}]}]}],"failed":[]}, (_, v) => (typeof v === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? new Date(Date.parse(v) + shift).toISOString() : v));
-  return new Response(text);
+globalThis.WAITDECK_STILL = async () => { // invented threads: this page asks nobody for anything
+  const shift = Date.now() - 1798115161238;
+  const text = JSON.stringify({"schema":1,"generatedAt":"2026-12-24T12:26:01.238Z","error":null,"canResume":false,"totals":{"yours":6,"working":2,"open":9},"quota":[],"projects":[{"id":"orchard-shop","name":"orchard-shop","groups":[{"id":"Payments","name":"Payments","threads":[{"id":"checkout","title":"Checkout: Apple Pay","state":"asks","yours":true,"since":"2026-12-24T10:50:01.238Z","line":"I need you to confirm the merchant name that shows on the payment sheet before the release today.","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:slow-page","title":"Product page loads slowly","state":"permission","yours":true,"since":"2026-12-24T12:14:01.238Z","line":"","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000002","app":"Claude Code"},{"id":"codex:zoom","title":"Gallery: zoom on double tap","state":"working","yours":false,"since":"2026-12-24T12:00:01.238Z","line":"Add double-tap zoom to the product gallery","href":null,"agents":0,"reviewCut":false,"old":false,"command":"codex resume 00000000-0000-4000-8000-000000000003","app":"Codex"}]}]},{"id":"field-notes","name":"field-notes","groups":[{"id":"Writing","name":"Writing","threads":[{"id":"talk","title":"Conference talk outline","state":"asks","yours":true,"since":"2026-12-23T07:26:01.238Z","line":"Send me the two screenshots you want on the opening slide before 2026-12-30.","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"},{"id":"tags","title":"Tidy up the tags","state":"asks","yours":true,"since":"2026-12-20T14:50:01.238Z","line":"Whenever you have a moment, which do you prefer for the empty ones?","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:importer","title":"Importer for old notebooks","state":"done","yours":false,"since":"2026-12-24T06:20:01.238Z","line":"The importer is ready: 1,204 notes in, 3 skipped because they had no date.","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000009","app":"Claude Code"}]}]},{"id":"tide-api","name":"tide-api","groups":[{"id":"Database","name":"Database","threads":[{"id":"sessions","title":"Move sessions to Postgres","state":"working","yours":false,"since":"2026-12-24T11:38:01.238Z","line":"Go with it, one release at a time","href":null,"agents":2,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:limits","title":"Rate limits per customer","state":"asks","yours":true,"since":"2026-12-23T11:26:01.238Z","line":"Which algorithm do you prefer?","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000007","app":"Claude Code"},{"id":"codex:node26","title":"Upgrade to Node 26","state":"quota","yours":true,"since":"2026-12-24T11:31:01.238Z","line":"Upgrade the service to Node 26 and fix what breaks","href":null,"agents":0,"reviewCut":false,"old":false,"command":"codex resume 00000000-0000-4000-8000-000000000008","app":"Codex"}]}]}],"failed":[]}, (_, v) => (typeof v === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? new Date(Date.parse(v) + shift).toISOString() : v));
+  return { ok: true, status: 200, json: () => JSON.parse(text) };
 };
 </script>
 <script>
 "use strict";
 const URL_ = "http://127.0.0.1/map/v1/state", KEY = "none";
+
+/* The key never travels: each request is signed with it, and an answer counts only if it is signed too, because another program
+   could have the port. Same sums as src/map/sign.js. Written out here because crypto.subtle does not exist in every frame. */
+const utf8 = (text) => new TextEncoder().encode(text);
+const base64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const ROUND = [], START = [];
+for (let n = 2; ROUND.length < 64; n++) {
+  if (Array.from({ length: n - 2 }, (_, i) => i + 2).some((d) => n % d === 0)) continue;
+  const bits = (x) => ((x - Math.floor(x)) * 2 ** 32) | 0;
+  if (START.length < 8) START.push(bits(Math.sqrt(n)));
+  ROUND.push(bits(Math.cbrt(n)));
+}
+function sha256(bytes) {
+  const long = (bytes.length + 72) >> 6 << 6, padded = new Uint8Array(long), view = new DataView(padded.buffer), h = Int32Array.from(START), x = new Int32Array(64);
+  const turn = (v, n) => (v >>> n) | (v << (32 - n));
+  padded.set(bytes); padded[bytes.length] = 128;
+  view.setUint32(long - 8, Math.floor(bytes.length / 2 ** 29)); view.setUint32(long - 4, bytes.length * 8);
+  for (let at = 0; at < long; at += 64) {
+    for (let i = 0; i < 64; i++) x[i] = i < 16 ? view.getInt32(at + i * 4)
+      : x[i - 16] + (turn(x[i - 15], 7) ^ turn(x[i - 15], 18) ^ (x[i - 15] >>> 3)) + x[i - 7] + (turn(x[i - 2], 17) ^ turn(x[i - 2], 19) ^ (x[i - 2] >>> 10));
+    let [a, b, c, d, e, f, g, k] = h;
+    for (let i = 0; i < 64; i++) {
+      const one = (k + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + ROUND[i] + x[i]) | 0;
+      const two = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      k = g; g = f; f = e; e = (d + one) | 0; d = c; c = b; b = a; a = (one + two) | 0;
+    }
+    [a, b, c, d, e, f, g, k].forEach((v, i) => { h[i] += v; });
+  }
+  const out = new DataView(new ArrayBuffer(32));
+  h.forEach((v, i) => out.setInt32(i * 4, v));
+  return new Uint8Array(out.buffer);
+}
+function sign(text) {
+  const pad = (n) => { const block = new Uint8Array(64).fill(n); utf8(KEY).forEach((v, i) => { block[i] ^= v; }); return block; }; // the key is 43 long
+  return base64(sha256(new Uint8Array([...pad(0x5c), ...sha256(new Uint8Array([...pad(0x36), ...utf8(text)]))])));
+}
+/** Asks the service. Throws if the answer is not from who has the key; a 401 cannot be signed and only says that this page is old. */
+async function call(url, { method = "GET", body = "", signal, ...more } = {}) {
+  const stamp = Date.now(), nonce = base64(crypto.getRandomValues(new Uint8Array(16)));
+  const proof = sign(`waitdeck-map request\n${method}\n${new URL(url).pathname}\n${stamp}\n${nonce}\n${base64(sha256(utf8(body)))}`);
+  const res = await fetch(url, { method, ...(body && { body }), headers: { ...more.headers, Authorization: `Waitdeck ${stamp}.${nonce}.${proof}` }, credentials: "omit", cache: "no-store", redirect: "error", signal });
+  if (res.status === 401) return { status: 401 };
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (res.headers.get("X-Waitdeck-Proof") !== sign(`waitdeck-map answer\n${nonce}\n${res.status}\n${base64(sha256(bytes))}`)) throw new Error();
+  return { status: res.status, ok: res.ok, json: () => JSON.parse(new TextDecoder().decode(bytes)) };
+}
 const WORDS = {
   es: { permission: "espera tu permiso", input: "espera tu respuesta", asks: "te pregunta", quota: "sin cuota, a medias", cut: "se quedó a medias", unseen: "terminado, sin ver", working: "trabajando", done: "terminado", unknown: "no se sabe", new: "sin empezar",
     yours: (n) => n === 1 ? "1 te toca" : `${n} te tocan`, none: "Nada te espera", going: (n) => `${n} trabajando`, open: (n) => n === 1 ? "1 abierto" : `${n} abiertos`,
@@ -266,15 +312,13 @@ async function resumeThread(id, rev) {
   draw();
   let status = "check";
   try {
-    const res = await fetch(new URL("resume", URL_), {
-      method: "POST", headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ id, rev, attempt, lang }), credentials: "omit", cache: "no-store", redirect: "error",
-      signal: AbortSignal.timeout(90_000),
+    const res = await call(new URL("resume", URL_), {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, rev, attempt, lang }), signal: AbortSignal.timeout(90_000),
     });
-    if (res.status === 409) status = (await res.json()).error === "quota" ? null : "changed"; // the quota is told by the map itself
-    else if ([400, 401, 403, 413, 415].includes(res.status)) status = "failed";
+    if (res.status === 409) status = res.json().error === "quota" ? null : "changed"; // the quota is told by the map itself
+    else if ([400, 401, 403, 413, 415, 425].includes(res.status)) status = "failed";
     else if (res.ok) {
-      const { result, detail } = await res.json();
+      const { result, detail } = res.json();
       if (result === "delivered" || result === "queued") status = "delivered";
       else if (detail === "send_failed" || detail === "invalid_reply") status = "failed";
     }
@@ -324,10 +368,10 @@ async function read() {
   if (busy) return;
   const mine = busy = new AbortController(), late = setTimeout(() => mine.abort(), 20000);
   try {
-    const res = await fetch(FEED, { headers: { Authorization: `Bearer ${KEY}` }, credentials: "omit", cache: "no-store", redirect: "error", signal: mine.signal });
+    const res = await WAITDECK_STILL(FEED, { signal: mine.signal });
     if (res.status === 401) trouble = "key";
     else if (!res.ok) throw new Error();
-    else { const fresh = await res.json(); if (fresh.schema !== 1) trouble = "key"; else { trouble = null; if (!fresh.error || !data) { data = fresh; if (!fresh.error) forget(); } else data = { ...data, canResume: false, error: fresh.error }; } }
+    else { const fresh = res.json(); if (fresh.schema !== 1) trouble = "key"; else { trouble = null; if (!fresh.error || !data) { data = fresh; if (!fresh.error) forget(); } else data = { ...data, canResume: false, error: fresh.error }; } }
   } catch { if (shown()) trouble = "down"; } finally { busy = null; clearTimeout(late); }
   draw();
   if (shown()) timer = setTimeout(read, 3000);

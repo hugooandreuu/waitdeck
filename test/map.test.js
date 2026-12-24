@@ -9,6 +9,7 @@ import { session } from "../src/adapters/util.js";
 import { buildMap, lineOf } from "../src/map/data.js";
 import { createMcp, mapPage } from "../src/map/mcp.js";
 import { createMapService, isRunning, readConfig } from "../src/map/service.js";
+import { ask, LATE_MS, PROOF, signAnswer, signRequest } from "../src/map/sign.js";
 
 const NOW = Date.parse("2026-03-10T12:00:00.000Z");
 const back = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
@@ -16,6 +17,8 @@ const thread = (id, fields = {}, place = {}) => session("t3", id, {
   title: id, state: "done", since: back(10), createdAt: back(100), lastActivityAt: back(10), lastText: "It is done and the tests pass.", turns: [{ asked: `do ${id}` }], ...fields,
   place: { environmentId: "env", projectId: "p", projectName: "Shop", groupId: null, groupName: null, visitedAt: back(5), endedAt: back(10), accounts: {}, ...place },
 });
+/** What the page sends: a request signed at the time these tests live in. */
+const signed = (token, path, method = "GET", body = "") => signRequest({ token, method, path: `/map/v1/${path}`, body, now: NOW });
 const all = (map) => map.projects.flatMap((p) => p.groups.flatMap((g) => g.threads));
 const only = (...sessions) => all(buildMap({ sessions, now: NOW }))[0];
 const interrupted = (fields = {}, place = {}) => thread("cut", { state: "error", reply: "now", ...fields }, place);
@@ -38,12 +41,11 @@ async function resumeService(t, send = async () => ({ result: "delivered" })) {
     url = `http://127.0.0.1:${fixture.port}/map/v1/`;
   };
   await fixture.start();
-  const auth = { Authorization: `Bearer ${token}`, Origin: "null" };
-  fixture.state = () => fetch(url + "state", { headers: auth }).then((res) => res.json());
-  fixture.call = (body, headers = {}, method = "POST") => fetch(url + "resume", {
-    method, headers: { ...auth, "Content-Type": "application/json", ...headers },
-    body: typeof body === "string" ? body : JSON.stringify(body),
-  });
+  fixture.state = () => fetch(url + "state", { headers: { Authorization: signed(token, "state"), Origin: "null" } }).then((res) => res.json());
+  fixture.call = (body, headers = {}, method = "POST") => {
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    return fetch(url + "resume", { method, headers: { Authorization: signed(token, "resume", method, text), Origin: "null", "Content-Type": "application/json", ...headers }, body: text });
+  };
   fixture.body = async () => ({ id: "cut", rev: all(await fixture.state())[0].resume.rev, attempt: "one", lang: "es" });
   return fixture;
 }
@@ -70,9 +72,9 @@ test("resuming is opt-in and accepts only a small authenticated JSON request", a
     for (const chunk of chunks) req.write(chunk);
     req.end();
   });
-  assert.equal(await raw({ Host: "elsewhere.test", Authorization: `Bearer ${"k".repeat(43)}`, "Content-Type": "application/json" }, [JSON.stringify(body)]), 403);
-  assert.equal(await raw({ Authorization: `Bearer ${"k".repeat(43)}`, "Content-Type": "application/json" }, [JSON.stringify(body)]), 403); // no page sends without an origin
-  assert.equal(await raw({ Origin: "null", Authorization: `Bearer ${"k".repeat(43)}`, "Content-Type": "application/json" }, [" ".repeat(300), " ".repeat(300)]), 413);
+  assert.equal(await raw({ Host: "elsewhere.test", Authorization: signed("k".repeat(43), "resume", "POST", JSON.stringify(body)), "Content-Type": "application/json" }, [JSON.stringify(body)]), 403);
+  assert.equal(await raw({ Authorization: signed("k".repeat(43), "resume", "POST", JSON.stringify(body)), "Content-Type": "application/json" }, [JSON.stringify(body)]), 403); // no page sends without an origin
+  assert.equal(await raw({ Origin: "null", Authorization: signed("k".repeat(43), "resume", "POST", " ".repeat(600)), "Content-Type": "application/json" }, [" ".repeat(300), " ".repeat(300)]), 413);
   const pre = await f.call(undefined, { "Access-Control-Request-Method": "POST" }, "OPTIONS");
   assert.deepEqual([pre.status, pre.headers.get("access-control-allow-origin"), pre.headers.get("access-control-allow-methods"),
     pre.headers.get("access-control-allow-headers")], [204, "null", "POST", "Authorization, Content-Type"]);
@@ -297,12 +299,13 @@ test("the service answers only this computer, a frame without origin and the key
   const call = (method, headers, path = "/map/v1/state") => new Promise((ok, fail) => {
     request({ host: "127.0.0.1", port, method, path, agent: false, headers }, (res) => { let body = ""; res.on("data", (d) => { body += d; }); res.on("end", () => ok({ code: res.statusCode, headers: res.headers, body })); }).on("error", fail).end();
   });
-  const key = { Authorization: `Bearer ${token}` };
+  const key = { get Authorization() { return signed(token, "state"); } }; // a new one each time
   const good = await call("GET", { ...key, Origin: "null" });
   assert.equal(good.code, 200);
   assert.equal(good.headers["access-control-allow-origin"], "null");
   assert.equal(JSON.parse(good.body).totals.open, 1);
   assert.equal((await call("GET", { Origin: "null" })).code, 401);
+  assert.equal((await call("GET", { Origin: "null", Authorization: `Bearer ${token}` })).code, 401); // the bare key is no longer a way in
   assert.equal((await call("GET", { ...key, Origin: "https://evil.test" })).code, 403);
   assert.equal((await call("GET", { ...key, Host: `evil.test:${port}` })).code, 403);
   assert.equal((await call("POST", { ...key, Origin: "null" })).code, 405);
@@ -322,12 +325,68 @@ test("whoever else has the port never receives the key, and is not taken for the
   assert.ok(got.length === 1 && !got[0].includes(token));
 });
 
+test("a signed request is good once, for its address, its body and half a minute, and not after a restart", async (t) => {
+  const f = await resumeService(t), token = "k".repeat(43);
+  f.enabled = true;
+  const go = (path, Authorization, body) => fetch(`http://127.0.0.1:${f.port}/map/v1/${path}`, { method: body === undefined ? "GET" : "POST", body, headers: { Authorization, Origin: "null", "Content-Type": "application/json" } });
+  const once = signed(token, "state"), first = await go("state", once);
+  assert.equal(first.headers.get(PROOF), signAnswer(token, once.split(".")[1], 200, await first.text()));
+  assert.equal(first.headers.get("access-control-expose-headers"), PROOF);
+  const again = await go("state", once);
+  assert.deepEqual([again.status, await again.text()], [425, ""]);
+  assert.equal((await go("all", signed(token, "state"))).status, 401);
+  assert.equal((await go("state", signed("x".repeat(43), "state"))).status, 401);
+  for (const away of [-LATE_MS - 1, LATE_MS + 1]) assert.equal((await go("state", signRequest({ token, path: "/map/v1/state", now: NOW + away }))).status, 425);
+  const body = JSON.stringify(await f.body());
+  assert.equal((await go("resume", signed(token, "resume", "POST", body), body.replace('"es"', '"en"'))).status, 401);
+  // Taken by whoever had the port, and used on the real service when it comes back.
+  const kept = signRequest({ token, method: "POST", path: "/map/v1/resume", body, now: NOW - 5_000 });
+  await f.start();
+  assert.equal((await go("resume", kept, body)).status, 425);
+  assert.equal(f.sent.length, 0);
+});
+
+test("the page signs like the service, never sends the key and believes only a signed answer", async (t) => {
+  const token = "Ab-_".repeat(10) + "xyz", seen = [];
+  const tab = browser(true, { token });
+  tab.world.bytes = null;
+  const { createHash, createHmac, randomBytes } = await import("node:crypto");
+  for (const size of [0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 70_001]) {
+    tab.world.bytes = randomBytes(size);
+    assert.equal(tab.run("base64(sha256(bytes))"), createHash("sha256").update(tab.world.bytes).digest("base64url"), `${size} bytes`);
+  }
+  tab.world.text = "ñ € 🙂\n".repeat(30);
+  assert.equal(tab.run("sign(text)"), createHmac("sha256", token).update(tab.world.text).digest("base64url"));
+
+  const service = createMapService({ env: { home: "nowhere", now: () => Date.now() }, key: () => token, adapter: { detect: async () => ({ found: true }), list: async () => [thread("a")] } });
+  const port = await service.listen(0);
+  t.after(() => service.server.close());
+  tab.world.fetch = (url, options) => { seen.push(String(url) + JSON.stringify(options)); return fetch(url, { ...options, headers: { ...options.headers, Origin: "null" } }); }; // as a browser does
+  tab.world.at = `http://127.0.0.1:${port}/map/v1/state`;
+  assert.equal(await tab.run("call(at).then((r) => r.json().totals.open)"), 1);
+  assert.equal(await tab.run('call(at.replace("state", "resume"), { method: "POST", body: "{}" }).then((r) => r.status)'), 403);
+  assert.ok(seen.length === 2 && !seen.join().includes(token));
+
+  // Somebody else in the port: an answer without proof, and a true one kept from another request.
+  const kept = await ask({ port, token }, "/map/v1/state");
+  assert.equal(kept.proved, true);
+  for (const proof of [undefined, kept.headers.get(PROOF)]) {
+    const other = createServer((req, res) => { seen.push(req.url + JSON.stringify(req.headers)); res.writeHead(200, proof && { [PROOF]: proof }); res.end(kept.text); });
+    await new Promise((ok) => other.listen(0, "127.0.0.1", ok));
+    t.after(() => other.close());
+    tab.world.at = `http://127.0.0.1:${other.address().port}/map/v1/state`;
+    assert.equal(await tab.run("call(at).then(() => 'believed', () => 'refused')"), "refused");
+    assert.equal((await ask({ port: other.address().port, token }, "/map/v1/state")).proved, false);
+  }
+  assert.ok(!seen.join().includes(token));
+});
+
 test("a reader that fails gives a code, never its message", async (t) => {
   const token = "k".repeat(43);
   const service = createMapService({ env: { home: "nowhere", now: () => NOW }, key: () => token, adapter: { detect: async () => ({ found: true }), list: async () => { throw new Error("C:\\private"); } } });
   const port = await service.listen(0);
   t.after(() => service.server.close());
-  const body = await (await fetch(`http://127.0.0.1:${port}/map/v1/state`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  const body = JSON.parse((await ask({ port, token }, "/map/v1/state", { now: NOW })).text);
   assert.deepEqual([body.error, body.projects], ["unreadable", []]);
 });
 
@@ -387,7 +446,7 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
     get firstChild() { return this.children[0]; },
   });
   const world = vm.createContext({
-    navigator: { language: "es" }, URL, URLSearchParams, location: { search: "" }, AbortSignal, crypto,
+    navigator: { language: "es" }, URL, URLSearchParams, location: { search: "" }, AbortSignal, crypto, TextEncoder, TextDecoder, btoa,
     document: {
       documentElement: make("html"), createElement: make, addEventListener: (k, h) => { handlers[k] = h; },
       getElementById(id) { if (!nodes.has(id)) nodes.set(id, make("div")); return nodes.get(id); },
@@ -400,7 +459,7 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   const run = (source) => vm.runInContext(source, world);
   run(code);
   world.fixture = buildMap({ sessions: [interrupted({ title: "Test thread" })], now: NOW, canResume: true });
-  run("let reads = 0; read = () => { reads++; }; size = branches = () => {}; data = fixture; draw(true);");
+  run("let reads = 0; call = (url, options) => fetch(url, options); read = () => { reads++; }; size = branches = () => {}; data = fixture; draw(true);");
   const row = () => nodes.get("tree").children[0].children[1].children[0].children[1].children[0];
   const action = () => row().children[1];
   const click = () => handlers.click({ target: action() });
@@ -421,17 +480,17 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   run("draw(true)");
   click();
   assert.equal(posts.length, 1);
-  await settle({ ok: true, json: async () => ({ result: "failed", detail: "send_failed" }) });
+  await settle({ ok: true, json: () => ({ result: "failed", detail: "send_failed" }) });
   assert.equal(row().children[2].textContent, "No se pudo enviar");
   let prevented = false;
   handlers.keydown({ key: "Enter", target: action(), repeat: true, preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
   click();
-  await settle({ status: 409, json: async () => ({ error: "changed" }) });
+  await settle({ status: 409, json: () => ({ error: "changed" }) });
   assert.equal(row().children[2].textContent, "El hilo cambió");
   assert.equal(run("reads"), 2);
   click();
-  await settle({ ok: true, json: async () => ({ result: "failed", detail: "check_thread_before_retry" }) });
+  await settle({ ok: true, json: () => ({ result: "failed", detail: "check_thread_before_retry" }) });
   run("draw(true)");
   assert.equal(action().textContent, "Míralo en el hilo antes de repetir");
   click();
@@ -451,7 +510,7 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   display([interrupted({ moment: 2 })]);
   click();
   assert.equal(posts.at(-1)[1].lang, "en");
-  await settle({ ok: true, json: async () => ({ result: "delivered" }) });
+  await settle({ ok: true, json: () => ({ result: "delivered" }) });
   assert.equal(action().textContent, "Sent");
   run("data = { ...fixture, canResume: false }; draw(true);");
   assert.equal(action(), undefined);
@@ -475,13 +534,13 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   arrive([interrupted({ moment: 4 })]);
   assert.deepEqual(text(), ["Resume"]);
   click();
-  await settle({ status: 409, json: async () => ({ error: "changed" }) });
+  await settle({ status: 409, json: () => ({ error: "changed" }) });
   arrive([interrupted({ moment: 5 })]);
   assert.deepEqual(text(), ["Resume", run("w().changed")]); // told once, next to the thread as it is now
   arrive([interrupted({ moment: 6 })]);
   assert.deepEqual(text(), ["Resume"]);
   click();
-  await settle({ status: 409, json: async () => ({ error: "quota" }) });
+  await settle({ status: 409, json: () => ({ error: "quota" }) });
   assert.deepEqual(text(), ["Resume"]);
   run('trouble = "down"; draw(true);');
   assert.equal(action().attrs["aria-disabled"], "true");
@@ -547,7 +606,7 @@ async function mapService(t, options) {
   const service = createMapService({ env: { home: "nowhere", now: () => NOW }, key: () => token, ...options });
   const port = await service.listen(0);
   t.after(() => service.server.close());
-  const call = (path, headers = {}) => fetch(`http://127.0.0.1:${port}/map/v1/${path}`, { headers: { Authorization: `Bearer ${token}`, Origin: "null", ...headers } });
+  const call = (path, headers = {}) => fetch(`http://127.0.0.1:${port}/map/v1/${path}`, { headers: { Authorization: signed(token, path), Origin: "null", ...headers } });
   return { token, port, call };
 }
 
@@ -597,14 +656,14 @@ test("a session that T3 Code started is not shown twice by the real readers", as
     adapter: reader("t3", "T3 Code", async () => [thread("a")]) });
   const port = await service.listen(0);
   t.after(() => service.server.close());
-  const map = await (await fetch(`http://127.0.0.1:${port}/map/v1/all`, { headers: { Authorization: `Bearer ${"k".repeat(43)}` } })).json();
+  const map = JSON.parse((await ask({ port, token: "k".repeat(43) }, "/map/v1/all")).text);
   assert.deepEqual(all(map).map((x) => x.id).sort(), ["a", `claude:${ID}`, `codex:${ID}`]);
   assert.deepEqual(map.failed, []);
 });
 
 /** The page's whole script in a made-up browser. `loose` is a tab of its own; otherwise T3 Code's frame. */
-function browser(loose, { language = "es", clipboard } = {}) {
-  const code = mapPage({ port: 1, token: "fixture" }).split("<script>")[1].split("</script>")[0];
+function browser(loose, { language = "es", clipboard, token = "fixture" } = {}) {
+  const code = mapPage({ port: 1, token }).split("<script>")[1].split("</script>")[0];
   const handlers = {}, nodes = new Map(), asked = [], told = [], opened = [], written = [];
   const make = (tag) => ({
     tag, className: "", children: [], dataset: {}, style: {}, textContent: "",
@@ -613,7 +672,7 @@ function browser(loose, { language = "es", clipboard } = {}) {
     getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, height: 0 }; }, get firstChild() { return this.children[0]; },
   });
   const world = vm.createContext({
-    navigator: { language, clipboard: { writeText: clipboard ?? (async (text) => { written.push(text); }) } }, URL, URLSearchParams, location: { search: "" }, AbortSignal, AbortController, crypto,
+    navigator: { language, clipboard: { writeText: clipboard ?? (async (text) => { written.push(text); }) } }, URL, URLSearchParams, location: { search: "" }, AbortSignal, AbortController, crypto, TextEncoder, TextDecoder, btoa,
     document: { documentElement: make("html"), body: make("body"), createElement: make, createElementNS: (_, tag) => make(tag), visibilityState: "visible",
       addEventListener: (k, h) => { handlers[k] = h; }, querySelectorAll: () => [],
       getElementById(id) { if (!nodes.has(id)) nodes.set(id, make("div")); return nodes.get(id); } },
@@ -634,7 +693,7 @@ function browser(loose, { language = "es", clipboard } = {}) {
   const rows = () => find(nodes.get("tree"), (n) => n.className.startsWith("thread "));
   const texts = () => [...nodes.values()].flatMap((root) => find(root, () => true).map((n) => n.textContent));
   const click = (target) => handlers.click({ target });
-  return { asked, told, opened, written, show, rows, texts, click, find, nodes, run: (source) => vm.runInContext(source, world) };
+  return { world, asked, told, opened, written, show, rows, texts, click, find, nodes, run: (source) => vm.runInContext(source, world) };
 }
 
 test("in a browser tab the page asks for every program, tells no parent, opens links apart and copies commands", async () => {

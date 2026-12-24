@@ -1,7 +1,7 @@
 // The map's own local service. The page inside T3 Code asks it, so the map stays alive when the agent that opened it is gone.
-// It only listens on this computer and only answers with the key. Sending a continuation is opt-in.
+// It only listens on this computer and only answers what is signed with the key, which never travels. Sending a continuation is opt-in.
 import { createServer } from "node:http";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import t3 from "../adapters/t3.js";
@@ -9,6 +9,7 @@ import claude from "../adapters/claude.js";
 import codex from "../adapters/codex.js";
 import { collect, within } from "../state.js";
 import { buildMap, SCHEMA } from "./data.js";
+import { createGate, PROOF, signAnswer } from "./sign.js";
 
 export const PORT = 39393;
 const PATH = "/map/v1/state";
@@ -53,17 +54,17 @@ function accountNames(env) {
   } catch { return {}; }
 }
 
-async function smallJson(req) {
-  if (Number(req.headers["content-length"]) > MAX_BODY) return [413];
+/** The bytes of a small body, or null if it is too long. */
+async function smallBody(req) {
+  if (Number(req.headers["content-length"]) > MAX_BODY) return null;
   const chunks = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > MAX_BODY) return [413];
+    if (size > MAX_BODY) return null;
     chunks.push(chunk);
   }
-  try { return [200, JSON.parse(Buffer.concat(chunks).toString("utf8"))]; }
-  catch { return [400]; }
+  return Buffer.concat(chunks);
 }
 
 /** Whether this is what `sentMarks` keeps: a list of digests, under the name of the program, so that no other file passes for it. */
@@ -98,7 +99,7 @@ function sentMarks(env) {
 /** The key and permission to resume are read on every request. */
 export function createMapService({ env, key, resume = () => false, adapter = t3, others = [claude, codex] }) {
   let cache = null, pending = null, rest = null, asking = null;
-  const tries = new Map(), marks = sentMarks(env);
+  const tries = new Map(), marks = sentMarks(env), gate = createGate(() => env.now());
   const canResume = () => resume() === true;
   const read = () => {
     if (cache && Math.abs(env.now() - cache.at) < FRESH_MS) return cache;
@@ -202,27 +203,31 @@ export function createMapService({ env, key, resume = () => false, adapter = t3,
     const posting = req.url === RESUME;
     if (posting && origin !== "null") return answer(403); // only the page sends
     const method = posting ? "POST" : "GET";
-    const cors = origin === "null" ? { "Access-Control-Allow-Origin": "null" } : {};
+    const cors = origin === "null" ? { "Access-Control-Allow-Origin": "null", "Access-Control-Expose-Headers": PROOF } : {};
     if (req.method === "OPTIONS") return answer(204, "", { ...cors, "Access-Control-Allow-Methods": method,
       "Access-Control-Allow-Headers": posting ? "Authorization, Content-Type" : "Authorization", "Access-Control-Max-Age": "600" });
     if (req.method !== method) return answer(405, "", cors);
-    const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
-    if (!timingSafeEqual(digest(given), digest(token))) return answer(401, "", cors);
+    let say = (code, body = "") => answer(code, body, cors);
     try {
-      if (req.url === ALL) return answer(200, JSON.stringify(await everything()), cors);
+      const sent = posting ? await smallBody(req) : "";
+      if (sent === null) return answer(413, "", { ...cors, Connection: "close" });
+      const asked = gate(token, req.headers.authorization, method, req.url, sent);
+      if (!asked) return say(401);
+      say = (code, body = "") => answer(code, body, { ...cors, [PROOF]: signAnswer(token, asked.nonce, code, body) });
+      if (asked.late) return say(425);
+      if (req.url === ALL) return say(200, JSON.stringify(await everything()));
       if (!posting) {
         const { sessions, names, error } = await read();
-        return answer(200, JSON.stringify(buildMap({ sessions, names, now: env.now(), error, canResume: canResume() && !error })), cors);
+        return say(200, JSON.stringify(buildMap({ sessions, names, now: env.now(), error, canResume: canResume() && !error })));
       }
-      if (!canResume()) return answer(403, "", cors);
+      if (!canResume()) return say(403);
       if (!/^application\/json(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?$/i.test(req.headers["content-type"] ?? ""))
-        return answer(415, "", cors);
-      const [code, body] = await smallJson(req);
-      if (code !== 200) return answer(code, "", code === 413 ? { ...cors, Connection: "close" } : cors);
-      if (!canResume()) return answer(403, "", cors);
+        return say(415);
+      let body;
+      try { body = JSON.parse(sent.toString("utf8")); } catch { return say(400); }
       const [status, result] = await sendOnce(body);
-      return answer(status, JSON.stringify(result), cors);
-    } catch { answer(500, "", cors); }
+      return say(status, JSON.stringify(result));
+    } catch { say(500); }
   });
   return {
     server,
