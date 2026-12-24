@@ -31,6 +31,12 @@ path { fill: none; stroke: var(--line); stroke-width: 1.5 } path.you { stroke: v
 .label { justify-self: start; overflow-wrap: anywhere } .label.none { color: var(--soft) }
 .thread, .more { display: block; width: 100%; padding: 5px 8px; border-radius: 6px }
 .thread:hover, .more:hover { background: var(--raise) }
+.thread-row { display: flex; align-items: center }
+.thread-row .thread { flex: 1; min-width: 0 }
+.resume, .resume-note { flex: 0 1 auto; max-width: 40%; margin-left: 6px; padding: 3px 6px; font-size: 12px; color: var(--soft); overflow-wrap: anywhere }
+.resume { border-radius: 6px; color: var(--text) }
+.resume:not([aria-disabled=true]):hover { background: var(--raise) }
+.resume[aria-disabled=true] { color: var(--soft); cursor: default }
 .top { display: flex; gap: 12px; align-items: baseline }
 .title { font-weight: 500; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .state { margin-left: auto; flex: none; color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums }
@@ -60,17 +66,19 @@ const WORDS = {
     yours: (n) => n === 1 ? "1 te toca" : `${n} te tocan`, none: "Nada te espera", going: (n) => `${n} trabajando`, open: (n) => n === 1 ? "1 abierto" : `${n} abiertos`,
     agents: (n) => n === 1 ? "1 subagente" : `${n} subagentes`, review: "revisión cortada, sin repetir", ungrouped: "Sin grupo", close: (n) => `+${n} para cerrar`, less: "Plegar",
     out: (a, t) => t ? `${a} sin cuota hasta ${t}.` : `${a} sin cuota, sin hora de vuelta.`, full: "Ampliar", inline: "Reducir", empty: "No hay hilos abiertos.", loading: "Leyendo tus hilos…",
+    resume: "Retomar", sending: "Enviando…", delivered: "Enviado", failed: "No se pudo enviar", check: "Míralo en el hilo antes de repetir", changed: "El hilo cambió", autoResume: "Se retomará solo",
     down: "El servicio del mapa no responde. Pide «abre el mapa» en un hilo y se enciende.", old: "Sin conexión con el servicio: lo que ves puede ser antiguo.", key: "Este mapa es de una instalación anterior. Pide «abre el mapa» otra vez.",
     not_found: "No encuentro T3 Code en este ordenador.", format_changed: "T3 Code ha cambiado su forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer los hilos de T3 Code.", timeout: "Leer los hilos está tardando demasiado.", now: "ahora", tree: "Mapa de hilos" },
   en: { permission: "needs your permission", input: "needs your answer", asks: "asks you", quota: "out of quota, unfinished", cut: "left unfinished", unseen: "finished, not seen", working: "working", done: "finished", unknown: "unknown", new: "not started",
     yours: (n) => `${n} waiting for you`, none: "Nothing waits for you", going: (n) => `${n} working`, open: (n) => `${n} open`,
     agents: (n) => n === 1 ? "1 subagent" : `${n} subagents`, review: "review cut, not repeated", ungrouped: "No group", close: (n) => `+${n} to close`, less: "Fold",
     out: (a, t) => t ? `${a} is out of quota until ${t}.` : `${a} is out of quota, with no return time.`, full: "Expand", inline: "Shrink", empty: "No open threads.", loading: "Reading your threads…",
+    resume: "Resume", sending: "Sending…", delivered: "Sent", failed: "Could not send", check: "Check the thread before retrying", changed: "The thread changed", autoResume: "Will resume automatically",
     down: "The map's service does not answer. Ask “open the map” in a thread to start it.", old: "No connection to the service: what you see may be old.", key: "This map belongs to an earlier installation. Ask “open the map” again.",
     not_found: "T3 Code is not on this computer.", format_changed: "T3 Code changed how it stores threads and this map does not understand it yet.", unreadable: "The threads of T3 Code cannot be read right now.", timeout: "Reading the threads is taking too long.", now: "now", tree: "Thread map" },
 };
-let lang = /^es/i.test(navigator.language) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, timer = 0, busy = null;
-const open = new Set(), $ = (id) => document.getElementById(id), w = () => WORDS[lang];
+let lang = /^es/i.test(navigator.language) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
+const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => WORDS[lang];
 // Everything that comes from a conversation goes in as text, never as HTML.
 const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text !== undefined) e.textContent = text; return e; };
 
@@ -114,11 +122,37 @@ function threadNode(t) {
   const said = el("div", "said", [t.agents && w().agents(t.agents), t.line].filter(Boolean).join(" · "));
   if (t.reviewCut) said.prepend(el("span", "flag", w().review), t.agents || t.line ? " · " : "");
   if (said.textContent) node.append(said);
-  return node;
+  const row = el("div", `thread-row${t.yours ? " yours" : ""}`);
+  row.append(node);
+  if (data.canResume) {
+    const previous = resumes.get(t.id), rev = t.resume?.rev;
+    const status = previous && (!rev || rev === previous.rev || previous.status === "sending") ? previous.status : null;
+    const note = status && w()[status], retryable = status === "failed" || status === "changed";
+    if (t.resume?.auto) row.append(el("span", "resume-note", w().autoResume));
+    else if (rev) {
+      const quota = t.resume.quota;
+      const label = quota ? w().out(quota.account, quota.until && clock(quota.until)) : w().resume;
+      const button = el("button", "resume", quota || retryable ? label : note || label);
+      button.dataset.key = `resume:${t.id}`;
+      button.dataset.resume = t.id;
+      button.dataset.rev = rev;
+      button.setAttribute("aria-label", `${button.textContent} · ${t.title}`);
+      button.setAttribute("aria-live", "polite");
+      if (quota || trouble || (status && !retryable)) button.setAttribute("aria-disabled", "true");
+      row.append(button);
+    }
+    const feedbackText = (!rev || retryable) && note;
+    if (feedbackText) {
+      const feedback = el("span", "resume-note", feedbackText);
+      feedback.setAttribute("role", "status");
+      row.append(feedback);
+    }
+  }
+  return row;
 }
 function draw(force) {
   if (held) return; // a click under way must find its button where it was
-  const print = JSON.stringify([data && { ...data, generatedAt: 0 }, trouble, lang, mode, modes, [...open], Math.floor(Date.now() / 60000)]);
+  const print = JSON.stringify([data && { ...data, generatedAt: 0 }, trouble, lang, mode, modes, [...open], [...resumes], Math.floor(Date.now() / 60000)]);
   if (!force && print === drawn) return;
   drawn = print;
   document.documentElement.lang = lang;
@@ -182,12 +216,60 @@ function size() { const height = Math.ceil(document.body.getBoundingClientRect()
 let width = 0;
 new ResizeObserver(() => { if (innerWidth !== width) { width = innerWidth; if (data) branches(); } size(); }).observe(document.body);
 
-/* One click, one action: go to the thread. T3 Code only follows it while the click is recent, so nothing is waited for before. */
+/* What the button said counts until the thread moves on. "Changed" moves on once: it is told next to the thread as it is now. */
+function forget() {
+  const threads = new Map(data.projects.flatMap((p) => p.groups).flatMap((g) => g.threads).map((t) => [t.id, t]));
+  for (const [id, was] of resumes) {
+    const t = threads.get(id), rev = t?.resume?.rev;
+    if (was.status === "sending") continue;
+    if (!["cut", "quota"].includes(t?.state)) resumes.delete(id);
+    else if (rev && rev !== was.rev) was.status === "changed" && !was.told ? resumes.set(id, { ...was, rev, told: true }) : resumes.delete(id);
+  }
+}
+async function resumeThread(id, rev) {
+  const previous = resumes.get(id);
+  if (!data?.canResume || trouble || previous?.status === "sending" ||
+    (previous?.rev === rev && !["failed", "changed"].includes(previous.status))) return;
+  const attempt = [...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, "0")).join("");
+  resumes.set(id, { rev, status: "sending" });
+  draw();
+  let status = "check";
+  try {
+    const res = await fetch(new URL("resume", URL_), {
+      method: "POST", headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id, rev, attempt, lang }), credentials: "omit", cache: "no-store", redirect: "error",
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (res.status === 409) status = (await res.json()).error === "quota" ? null : "changed"; // the quota is told by the map itself
+    else if ([400, 401, 403, 413, 415].includes(res.status)) status = "failed";
+    else if (res.ok) {
+      const { result, detail } = await res.json();
+      if (result === "delivered" || result === "queued") status = "delivered";
+      else if (detail === "send_failed" || detail === "invalid_reply") status = "failed";
+    }
+  } catch { /* The service may already have sent it. */ }
+  if (status) resumes.set(id, { rev, status }); else resumes.delete(id);
+  draw();
+  read();
+}
+
+/* T3 Code only follows a link while the click is recent, so nothing is waited for before it. */
 addEventListener("pointerdown", () => { held = true; });
-for (const name of ["pointerup", "pointercancel", "blur"]) addEventListener(name, () => setTimeout(() => { held = false; draw(); }));
+const release = () => setTimeout(() => { held = false; draw(); });
+for (const name of ["pointerup", "pointercancel", "blur"]) addEventListener(name, release);
+document.addEventListener("keydown", (event) => {
+  if (!event.target.dataset?.resume || !["Enter", " "].includes(event.key)) return;
+  if (event.repeat) event.preventDefault();
+  else held = byKey = true;
+});
+document.addEventListener("keyup", (event) => {
+  if (byKey && ["Enter", " "].includes(event.key)) { byKey = false; release(); } // the focus may have moved meanwhile
+});
 document.addEventListener("click", (event) => {
   const b = event.target.closest("button"); if (!b) return;
-  if (b.dataset.href) ask("ui/open-link", { url: b.dataset.href }).catch(() => {});
+  if (b.dataset.resume) {
+    if (b.getAttribute("aria-disabled") !== "true") resumeThread(b.dataset.resume, b.dataset.rev);
+  } else if (b.dataset.href) ask("ui/open-link", { url: b.dataset.href }).catch(() => {});
   else if (b.dataset.key === "mode") ask("ui/request-display-mode", { mode: mode === "fullscreen" ? "inline" : "fullscreen" }).then((r) => host({ displayMode: r?.mode }), () => {});
   else if (b.dataset.fold) { open.has(b.dataset.fold) ? open.delete(b.dataset.fold) : open.add(b.dataset.fold); held = false; draw(); }
 });
@@ -203,7 +285,7 @@ async function read() {
     const res = await fetch(URL_, { headers: { Authorization: `Bearer ${KEY}` }, credentials: "omit", cache: "no-store", redirect: "error", signal: mine.signal });
     if (res.status === 401) trouble = "key";
     else if (!res.ok) throw new Error();
-    else { const fresh = await res.json(); if (fresh.schema !== 1) trouble = "key"; else { trouble = null; if (!fresh.error || !data) data = fresh; else data = { ...data, error: fresh.error }; } }
+    else { const fresh = await res.json(); if (fresh.schema !== 1) trouble = "key"; else { trouble = null; if (!fresh.error || !data) { data = fresh; if (!fresh.error) forget(); } else data = { ...data, canResume: false, error: fresh.error }; } }
   } catch { if (shown()) trouble = "down"; } finally { busy = null; clearTimeout(late); }
   draw();
   if (shown()) timer = setTimeout(read, 3000);

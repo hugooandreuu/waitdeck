@@ -282,6 +282,8 @@ test("a T3 sign-in waits until the user writes or a turn ends well, and a messag
   assert.equal(await state(), "done", "a later turn that ends well does");
   db.exec(`UPDATE ${P}messages SET payload_json = '{"createdBy":"agent","text":"/compact"}' WHERE message_id = 'wake'`);
   assert.equal(await state(), "waiting_input", "but not one that only compacts");
+  db.exec(`UPDATE ${P}messages SET payload_json = '{"createdBy":"user","idleCompaction":{},"text":"/compact"}' WHERE message_id = 'wake'`);
+  assert.equal(await state(), "waiting_input", "even when T3 Code signs it as the user");
   db.exec(`DELETE FROM ${P}runs WHERE run_id = 'run-2'`);
   insert(P + "messages", ROOT, "reply", "run-1", "user", at(35), '{"createdBy":"user","text":"Signed in."}');
   assert.equal(await state(), "working", "the user answers in the same turn");
@@ -324,5 +326,37 @@ test("T3 cards that ask the user, turns that were undone and the quota of each a
   insert(P + "turn_items", ROOT, "run-3", "error", last, JSON.stringify({ failure: { class: "usage_limit", resetAt: "2026-02-02T15:00:00.000Z" } }));
   insert(P + "runs", ROOT, "run-4", 4, "running", last, null, '{"providerInstanceId":"two"}');
   assert.deepEqual((await now()).place.accounts, { one: { goodAt: later }, two: { cutAt: last, resetAt: "2026-02-02T15:00:00.000Z" } });
+
+  const end = "2026-02-02T10:30:40.000Z";
+  db.exec(`UPDATE ${P}runs SET status = 'failed', completed_at = '${end}', payload_json = '{"providerInstanceId":"three"}' WHERE run_id = 'run-4'`);
+  insert(P + "messages", ROOT, "words", "run-4", "assistant", end, '{"text":"You\'ve hit your session limit."}');
+  const cut = await now();
+  assert.deepEqual([cut.stateReason, cut.place.lastRun, cut.place.accounts.three], ["quota", "run-4", { cutAt: end, resetAt: null }], "a limit told only in words counts for its account");
   db.close();
+});
+
+test("T3 exposes the thread's current account and only auto-resumes the failed run named in its recovery entry", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  const set = db.prepare(`UPDATE ${P}threads SET payload_json = ? WHERE thread_id = ?`);
+  const details = (runId, autoResume = true, providerInstanceId = "selected") =>
+    JSON.stringify({ providerInstanceId, limitRecovery: { runId, autoResume, resetAt: END } });
+  insert(P + "threads", ROOT, "demo", "Fixture", AT, END, null, null, details("failed"));
+  insert(P + "runs", ROOT, "failed", 1, "failed", AT, END, '{"providerInstanceId":"previous"}');
+  insert(P + "turn_items", ROOT, "failed", "error", END, '{"failure":{"class":"usage_limit"}}');
+  try {
+    const [first] = await t3.list(env);
+    assert.deepEqual([first.place.nextAccount, first.place.autoResume, first.place.accounts.previous.cutAt], ["selected", true, END]);
+    set.run(details("earlier", true, "switched"), ROOT);
+    const [next] = await t3.listFresh(env);
+    assert.deepEqual([next.place.nextAccount, next.place.autoResume], ["switched", false]);
+    set.run(details("failed", false), ROOT);
+    assert.equal((await t3.read(env, ROOT)).place.autoResume, false);
+    set.run(details("failed"), ROOT);
+    insert(P + "runs", ROOT, "newer", 2, "failed", END, END, "{}");
+    assert.equal((await t3.read(env, ROOT)).place.autoResume, false);
+  } finally {
+    db.exec("DROP TABLE projection_projects");
+    await assert.rejects(t3.list(env), { code: "format_changed" });
+    db.close();
+  }
 });

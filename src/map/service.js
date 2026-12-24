@@ -1,8 +1,8 @@
 // The map's own local service. The page inside T3 Code asks it, so the map stays alive when the agent that opened it is gone.
-// It only reads, only listens on this computer and only answers with the key. It has nothing that writes, sends or closes.
+// It only listens on this computer and only answers with the key. Sending a continuation is opt-in.
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import t3 from "../adapters/t3.js";
 import { within } from "../state.js";
@@ -10,8 +10,11 @@ import { buildMap, SCHEMA } from "./data.js";
 
 export const PORT = 39393;
 const PATH = "/map/v1/state";
+const RESUME = "/map/v1/resume";
 const HELLO = "/map/v1/hello/";
 const FRESH_MS = 1_000;
+const LOOK_MS = 15_000;
+const MAX_BODY = 512;
 const digest = (text) => createHash("sha256").update(text).digest();
 /** What only this service can answer to a number it has never seen: it proves it has the key without the key travelling. */
 const proof = (token, nonce) => createHmac("sha256", token).update(`waitdeck-map ${SCHEMA} ${nonce}`).digest("base64url");
@@ -21,9 +24,9 @@ const folder = (env) => join(env.home, ".waitdeck");
 export function readConfig(env) {
   const file = join(folder(env), "map.json");
   const parse = () => {
-    const { port, token } = JSON.parse(readFileSync(file, "utf8"));
+    const { port, token, resume } = JSON.parse(readFileSync(file, "utf8"));
     if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[\w-]{43}$/.test(token)) throw new Error(`${file} is damaged: delete it and open the map again.`);
-    return { port, token };
+    return { port, token, resume: resume === true };
   };
   try { return parse(); } catch (error) { if (error.code !== "ENOENT") throw error; }
   mkdirSync(folder(env), { recursive: true, mode: 0o700 });
@@ -41,23 +44,111 @@ function accountNames(env) {
   } catch { return {}; }
 }
 
-/** `key` is asked for on every request, so that a new key counts at once. */
-export function createMapService({ env, key, adapter = t3 }) {
+async function smallJson(req) {
+  if (Number(req.headers["content-length"]) > MAX_BODY) return [413];
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > MAX_BODY) return [413];
+    chunks.push(chunk);
+  }
+  try { return [200, JSON.parse(Buffer.concat(chunks).toString("utf8"))]; }
+  catch { return [400]; }
+}
+
+/**
+ * The cut turns that already got their message, on disk so that a restart does not forget them. It is noted before sending and
+ * only taken back after a sure failure: whatever is in doubt is never sent twice.
+ */
+function sentMarks(env) {
+  const file = join(folder(env), "map-sent.json");
+  const load = () => {
+    let text;
+    try { text = readFileSync(file, "utf8"); } catch (error) { if (error.code === "ENOENT") return []; throw error; }
+    const marks = JSON.parse(text);
+    if (!Array.isArray(marks)) throw new Error("damaged");
+    return marks;
+  };
+  const save = (marks) => {
+    mkdirSync(folder(env), { recursive: true, mode: 0o700 });
+    writeFileSync(`${file}.tmp`, JSON.stringify(marks.slice(-500)), { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+  };
+  return {
+    has: (mark) => load().includes(mark),
+    add: (mark) => save([...load(), mark]),
+    remove: (mark) => save(load().filter((m) => m !== mark)),
+  };
+}
+
+/** The key and permission to resume are read on every request. */
+export function createMapService({ env, key, resume = () => false, adapter = t3 }) {
   let cache = null, pending = null;
+  const tries = new Map(), marks = sentMarks(env);
+  const canResume = () => resume() === true;
   const read = () => {
-    if (cache && Math.abs(env.now() - cache.at) < FRESH_MS) return cache.body;
+    if (cache && Math.abs(env.now() - cache.at) < FRESH_MS) return cache;
     pending ??= (async () => {
       let sessions = [], error = null;
       try {
-        if ((await adapter.detect(env)).found) sessions = await within(adapter.list(env), 15_000);
+        if ((await adapter.detect(env)).found) sessions = await within(adapter.list(env), LOOK_MS);
         else error = "not_found";
       } catch (e) { error = ["format_changed", "timeout"].includes(e?.code) ? e.code : "unreadable"; } // a code only: the message could carry a path
-      const now = env.now();
-      cache = { at: now, body: JSON.stringify(buildMap({ sessions, names: accountNames(env), now, error })) };
-      return cache.body;
+      cache = { at: env.now(), sessions, names: accountNames(env), error };
+      return cache;
     })().finally(() => { pending = null; });
     return pending;
   };
+
+  async function send({ id, rev, lang }) {
+    let sessions;
+    try { sessions = await within((adapter.listFresh ?? adapter.list).call(adapter, env), LOOK_MS); }
+    catch { return [200, { result: "failed", detail: "send_failed" }]; }
+    cache = null;
+    if (!canResume()) return [403, { error: "disabled" }];
+    const map = buildMap({ sessions, names: accountNames(env), now: env.now(), canResume: true });
+    const target = map.projects.flatMap((p) => p.groups).flatMap((g) => g.threads).find((t) => t.id === id);
+    if (target?.resume?.rev !== rev) return [409, { error: "changed" }];
+    if (target.resume.quota) return [409, { error: "quota" }];
+    // The turn that was cut, whatever the account is now or the message that T3 Code has not turned into a turn yet.
+    const source = sessions.find((s) => s.nativeId === id);
+    const mark = digest(JSON.stringify([id, source.place?.lastRun ?? rev])).toString("base64url");
+    try {
+      if (marks.has(mark)) return [200, { result: "failed", detail: "check_thread_before_retry" }];
+      marks.add(mark);
+    } catch { return [200, { result: "failed", detail: "send_failed" }]; } // what cannot be noted is not sent
+    let result, detail;
+    try { ({ result, detail } = await adapter.send(env, id, lang === "es" ? "sigue" : "continue")); }
+    catch { return [200, { result: "failed", detail: "check_thread_before_retry" }]; }
+    finally { cache = null; }
+    if (result === "delivered" || result === "queued") return [200, { result, detail: null }];
+    if (!["send_failed", "invalid_reply"].includes(detail)) return [200, { result: "failed", detail: "check_thread_before_retry" }];
+    try { marks.remove(mark); } catch { /* it stays as sent: the user is told to look */ }
+    return [200, { result: "failed", detail }];
+  }
+
+  async function sendOnce(body) {
+    const { id, rev, attempt, lang } = body ?? {};
+    if (!body || Object.keys(body).length !== 4 || typeof id !== "string" || !id || id.length > 128 ||
+      typeof rev !== "string" || !/^[\w-]{16}$/.test(rev) ||
+      typeof attempt !== "string" || !/^[\w-]{1,64}$/.test(attempt) || !["es", "en"].includes(lang))
+      return [400, { error: "bad_request" }];
+    // Two copies of the page can use different attempt IDs for the same interrupted turn.
+    const mark = JSON.stringify([id, rev]);
+    const known = tries.get(mark);
+    if (known) return known;
+    const answer = send({ id, rev, lang });
+    tries.set(mark, answer);
+    let keep = false;
+    try {
+      const [, { result, detail }] = await answer;
+      keep = result === "delivered" || result === "queued" || detail === "check_thread_before_retry";
+      return answer;
+    } finally {
+      if (!keep) tries.delete(mark);
+    }
+  }
 
   const server = createServer(async (req, res) => {
     const { port } = server.address();
@@ -73,13 +164,30 @@ export function createMapService({ env, key, adapter = t3 }) {
     try { token = key(); } catch { return answer(500); }
     const nonce = req.method === "GET" && req.url.startsWith(HELLO) ? req.url.slice(HELLO.length) : "";
     if (/^[\w-]{22}$/.test(nonce)) return answer(200, JSON.stringify({ proof: proof(token, nonce) }));
-    if (req.url !== PATH) return answer(404);
+    if (req.url !== PATH && req.url !== RESUME) return answer(404);
+    const posting = req.url === RESUME;
+    if (posting && origin !== "null") return answer(403); // only the page sends
+    const method = posting ? "POST" : "GET";
     const cors = origin === "null" ? { "Access-Control-Allow-Origin": "null" } : {};
-    if (req.method === "OPTIONS") return answer(204, "", { ...cors, "Access-Control-Allow-Methods": "GET", "Access-Control-Allow-Headers": "Authorization", "Access-Control-Max-Age": "600" });
-    if (req.method !== "GET") return answer(405, "", cors);
+    if (req.method === "OPTIONS") return answer(204, "", { ...cors, "Access-Control-Allow-Methods": method,
+      "Access-Control-Allow-Headers": posting ? "Authorization, Content-Type" : "Authorization", "Access-Control-Max-Age": "600" });
+    if (req.method !== method) return answer(405, "", cors);
     const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
     if (!timingSafeEqual(digest(given), digest(token))) return answer(401, "", cors);
-    try { answer(200, await read(), cors); } catch { answer(500, "", cors); }
+    try {
+      if (!posting) {
+        const { sessions, names, error } = await read();
+        return answer(200, JSON.stringify(buildMap({ sessions, names, now: env.now(), error, canResume: canResume() && !error })), cors);
+      }
+      if (!canResume()) return answer(403, "", cors);
+      if (!/^application\/json(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?$/i.test(req.headers["content-type"] ?? ""))
+        return answer(415, "", cors);
+      const [code, body] = await smallJson(req);
+      if (code !== 200) return answer(code, "", code === 413 ? { ...cors, Connection: "close" } : cors);
+      if (!canResume()) return answer(403, "", cors);
+      const [status, result] = await sendOnce(body);
+      return answer(status, JSON.stringify(result), cors);
+    } catch { answer(500, "", cors); }
   });
   return {
     server,

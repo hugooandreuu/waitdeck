@@ -92,9 +92,9 @@ function statements(db) {
     cards: db.prepare("SELECT type, run_id, coalesce(json_extract(payload_json, '$.startedAt'), updated_at) created_at FROM " + P +
       "turn_items WHERE thread_id = ? AND type IN ('secret_request','link_request') AND status = 'waiting' ORDER BY updated_at DESC"),
     // The last thing that leaves a sign-in card behind: the user wrote, or a turn ended well. T3 Code's own "/compact" is neither.
-    moved: db.prepare("SELECT max(at) at FROM (SELECT max(created_at) at FROM " + P + "messages WHERE thread_id = ?1 AND role = 'user' " +
-      "AND json_extract(payload_json, '$.createdBy') = 'user' AND json_extract(payload_json, '$.scheduledTaskId') IS NULL " +
-      "UNION ALL SELECT max(r.requested_at) FROM " + P + "runs r WHERE r.thread_id = ?1 AND r.status = 'completed' AND NOT EXISTS (SELECT 1 FROM " +
+    moved: db.prepare("SELECT max(at) at FROM (SELECT max(created_at) at FROM " + P + "messages WHERE thread_id = :thread AND role = 'user' " +
+      "AND json_extract(payload_json, '$.createdBy') = 'user' AND json_extract(payload_json, '$.scheduledTaskId') IS NULL AND json_extract(payload_json, '$.idleCompaction') IS NULL " +
+      "UNION ALL SELECT max(r.requested_at) FROM " + P + "runs r WHERE r.thread_id = :thread AND r.status = 'completed' AND NOT EXISTS (SELECT 1 FROM " +
       P + "messages m WHERE m.message_id = json_extract(r.payload_json, '$.userMessageId') AND lower(trim(json_extract(m.payload_json, '$.text'))) = '/compact'))"),
     plan: db.prepare("SELECT run_id, json_extract(payload_json, '$.steps') steps FROM " + P + "plans WHERE thread_id = ? ORDER BY rowid DESC"),
     items: db.prepare("SELECT type, run_id, updated_at, " +
@@ -200,10 +200,13 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     waiting?.kind, waiting?.created_at, ...(state === "working" ? [] : [last?.message_id, long && createHash("sha256").update(long).digest("base64url")])];
   const since = waiting ? iso(waiting.created_at) : ACTIVE.has(latest?.status) ? iso(latest.requested_at) :
     working ? iso(latest?.completed_at) ?? iso(activeSubs.since) : iso(latest?.completed_at) ?? iso(latest?.requested_at);
+  const recovery = p.limitRecovery;
+  const stateReason = state === "error" ? errorReason(latest.status, failure, answers.get(latest.run_id)?.text ?? "") : null;
+  if (stateReason === "quota" && failure !== "usage_limit") note(account.get(latest.run_id), { cutAt: iso(latest.completed_at), resetAt: null }); // only its words told it
   return session("t3", tid, {
     title: row.title || "Untitled", project: group, cwd, branch: p.branch || null,
     createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(lastText, 20000), moment,
-    stateReason: state === "error" ? errorReason(latest.status, failure, answers.get(latest.run_id)?.text ?? "") : null,
+    stateReason,
     model: modelName(p.modelSelection?.model),
     parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,
     openUrl: environment ? "t3code://threads/" + encodeURIComponent(environment) + "/" + encodeURIComponent(tid) : null,
@@ -214,6 +217,9 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     place: {
       environmentId: environment || null, projectId: row.project_id ?? null, projectName: project?.title ?? null,
       groupId: p.group?.id ?? null, groupName: p.group?.name ?? null, accounts,
+      nextAccount: p.providerInstanceId ?? null, lastRun: latest?.run_id ?? null,
+      // T3 may keep the recovery entry after it has started a newer run.
+      autoResume: recovery?.autoResume === true && latest?.status === "failed" && recovery.runId === latest.run_id,
       visitedAt: iso(p.lastVisitedAt), snoozedUntil: iso(p.snoozedUntil), pinned: Boolean(p.pinnedAt), endedAt: iso(latest?.completed_at),
     },
   });
@@ -227,7 +233,7 @@ const projectOf = (row, p, projects) => {
 /** A password is asked for while its turn waits. A sign-in is asked for without waiting, until something moves past it. */
 function cardOf(cards, runs, q, tid) {
   const card = cards.find((c) => c.type === "secret_request" ? runs.some((r) => r.run_id === c.run_id && ACTIVE.has(r.status))
-    : !(iso(q.moved.get(tid).at) > iso(c.created_at)));
+    : !(iso(q.moved.get({ ":thread": tid }).at) > iso(c.created_at)));
   return card && { kind: "user_input", created_at: card.created_at };
 }
 const statusOf = (row, q, now, gone, runs = q.runs.all(row.thread_id)) => ({ runs,
@@ -242,6 +248,10 @@ export default {
   id: "t3",
   name: "T3 Code",
   async detect(env) { return detectPath(dbPath(env)); },
+  async listFresh(env) {
+    releaseSnapshot(env);
+    return this.list(env);
+  },
   async list(env, retried = false) {
     const file = dbPath(env);
     if (!existsSync(file)) { releaseSnapshot(env); return []; }

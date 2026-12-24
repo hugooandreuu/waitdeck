@@ -1,6 +1,7 @@
 // Turns the threads T3 Code has open into the small object the map draws: project, group, thread, and one line for each.
 // Only that line leaves the conversations. No messages, commands, folders or files.
 import { readAsks } from "../core/asks.js";
+import { revisionOf } from "../state.js";
 
 export const SCHEMA = 1;
 const HOUR = 3_600_000;
@@ -65,11 +66,14 @@ function quotas(sessions, names, now) {
     const a = all.get(id) ?? {};
     if (seen.goodAt && !(ms(a.goodAt) >= ms(seen.goodAt))) a.goodAt = seen.goodAt;
     if (seen.cutAt && !(ms(a.cutAt) >= ms(seen.cutAt))) Object.assign(a, { cutAt: seen.cutAt, resetAt: seen.resetAt });
+    if (seen.resetAt && !(ms(a.told) >= ms(seen.resetAt))) a.told = seen.resetAt;
     all.set(id, a);
   }
+  // A cut that gives no hour still falls in the window that another one told.
+  for (const a of all.values()) if (!a.resetAt && ms(a.told) > ms(a.cutAt)) a.resetAt = a.told;
   return [...all].filter(([, a]) => a.cutAt && !(ms(a.goodAt) > ms(a.cutAt)))
-    .map(([id, a]) => ({ account: names[id] ?? id.replace(/^[a-z]/, (c) => c.toUpperCase()), until: a.resetAt ?? null, end: a.resetAt ? ms(a.resetAt) : ms(a.cutAt) + WEEK }))
-    .filter((q) => q.end > now).sort((a, b) => !a.until - !b.until || a.end - b.end).map(({ account, until }) => ({ account, until }));
+    .map(([id, a]) => ({ id, account: Object.hasOwn(names, id) ? names[id] : id.replace(/^[a-z]/, (c) => c.toUpperCase()), until: a.resetAt ?? null, end: a.resetAt ? ms(a.resetAt) : ms(a.cutAt) + WEEK }))
+    .filter((q) => q.end > now).sort((a, b) => !a.until - !b.until || a.end - b.end);
 }
 
 /** A review that was cut and that no later one of the same parent replaced. */
@@ -84,7 +88,7 @@ function link(environmentId, threadId) {
   return environmentId ? `https://app.t3.codes/threads/${part(environmentId)}/${part(threadId)}` : null;
 }
 
-export function buildMap({ sessions, now, names = {}, error = null }) {
+export function buildMap({ sessions, now, names = {}, error = null, canResume = false }) {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const rootOf = (s) => {
     const seen = new Set();
@@ -97,6 +101,8 @@ export function buildMap({ sessions, now, names = {}, error = null }) {
     if (root !== s) helpers.set(root.id, [...(helpers.get(root.id) ?? []), s]);
   }
   const projects = new Map();
+  const limits = quotas(sessions, names, now);
+  const quotaByAccount = new Map(limits.map(({ id, account, until }) => [id, { account, until }]));
   const totals = { yours: 0, working: 0, open: 0 };
   for (const s of sessions) {
     if (s.closed || rootOf(s) !== s || ms(s.place?.snoozedUntil) > now) continue;
@@ -108,6 +114,14 @@ export function buildMap({ sessions, now, names = {}, error = null }) {
       agents: mine.filter((c) => !c.closed && c.state === "working").length, reviewCut: reviewCut(mine),
       old: at.state === "done" && now - ms(at.since) > OLD,
     };
+    if (canResume && (at.state === "cut" || at.state === "quota")) {
+      if (s.place?.autoResume) thread.resume = { auto: true };
+      else if (!s.queued && s.reply === "now") {
+        const account = s.place?.nextAccount ?? null;
+        const rev = revisionOf({ ...s, moment: [s.moment, account] });
+        thread.resume = { rev, quota: quotaByAccount.get(account) ?? null };
+      }
+    }
     totals.open++;
     if (thread.yours) totals.yours++;
     if (thread.state === "working" || thread.agents) totals.working++;
@@ -126,5 +140,5 @@ export function buildMap({ sessions, now, names = {}, error = null }) {
     groups.sort((a, b) => !a.name - !b.name || best(a) - best(b) || a.name.localeCompare(b.name));
     return { ...p, groups };
   }).sort((a, b) => Math.min(...a.groups.map(best)) - Math.min(...b.groups.map(best)) || a.name.localeCompare(b.name));
-  return { schema: SCHEMA, generatedAt: new Date(now).toISOString(), error, totals, quota: quotas(sessions, names, now), projects: list };
+  return { schema: SCHEMA, generatedAt: new Date(now).toISOString(), error, canResume, totals, quota: limits.map(({ account, until }) => ({ account, until })), projects: list };
 }
