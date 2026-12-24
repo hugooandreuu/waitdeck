@@ -1,6 +1,6 @@
 # Waitdeck
 
-**[See it with invented data](docs/preview/index.html)** · **[See the map](docs/preview/map.html)** · [Español](README.es.md)
+**[See it with invented data](https://hugooandreuu.github.io/waitdeck/preview/index.html)** · **[See the map](https://hugooandreuu.github.io/waitdeck/preview/map.html)** · [Español](README.es.md)
 
 ![Waitdeck: the questions waiting for you on top, one card per agent below](docs/waitdeck.png)
 

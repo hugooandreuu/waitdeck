@@ -1,6 +1,6 @@
 # Waitdeck
 
-**[Míralo con datos inventados](docs/preview/index.html)** · **[Mira el mapa](docs/preview/map.html)** · [English](README.md)
+**[Míralo con datos inventados](https://hugooandreuu.github.io/waitdeck/preview/index.html)** · **[Mira el mapa](https://hugooandreuu.github.io/waitdeck/preview/map.html)** · [English](README.md)
 
 ![Waitdeck: arriba las preguntas que te esperan y debajo una tarjeta por agente](docs/waitdeck.png)
 
