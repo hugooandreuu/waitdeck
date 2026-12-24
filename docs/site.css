@@ -25,8 +25,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .brand svg { width: 28px; height: 28px; }
 .bar nav { display: flex; gap: 22px; margin-left: auto; }
 .bar nav a { text-decoration: none; } .bar nav a:hover { text-decoration: underline; }
-.lang button { padding: 6px 8px; color: var(--soft); font-size: 15px; }
-.lang [aria-pressed=true] { color: var(--ink); font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.lang { font: inherit; font-size: 15px; color: var(--ink); background: var(--strip); border: 1px solid var(--soft); border-radius: 3px; height: 34px; padding: 0 6px; max-width: 150px; }
 
 .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px 64px; align-items: end; padding: clamp(28px, 5vw, 72px) 0 clamp(36px, 4vw, 60px); }
 .lead { max-width: 56ch; margin-bottom: 22px; }

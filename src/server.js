@@ -2,6 +2,7 @@
 import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { LANGS, toolsLang } from "./lang.js";
 import { buildState, collect, revisionOf, within } from "./state.js";
 
 const UI = new URL("../ui/", import.meta.url);
@@ -11,6 +12,7 @@ const FILES = {
   "/app.js": ["app.js", "text/javascript"],
   "/i18n.js": ["i18n.js", "text/javascript"],
   "/reply.js": ["reply.js", "text/javascript"],
+  ...Object.fromEntries(LANGS.filter((l) => l !== "en" && l !== "es").map((l) => [`/lang/${l}.js`, [`lang/${l}.js`, "text/javascript"]])),
 };
 const HEADERS = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -115,7 +117,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     const path = req.url.split("?")[0];
     if (req.method === "GET" && Object.hasOwn(FILES, path)) {
       const [name, type] = FILES[path];
-      return reply(200, type, await readFile(new URL(name, UI)));
+      const file = await readFile(new URL(name, UI)), lang = path === "/" && toolsLang(env);
+      return reply(200, type, lang ? String(file).replace('<html lang="en"', `$& data-lang="${lang}"`) : file); // one of LANGS, never what the setting says
     }
     if (!path.startsWith("/api/")) return json(404, { error: "not_found" });
 

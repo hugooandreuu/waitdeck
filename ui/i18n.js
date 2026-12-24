@@ -1,4 +1,5 @@
-// Every sentence the page can show, in English and Spanish. Same keys in both (test/ui.test.js checks it).
+// Every sentence the page can show, in English and Spanish. The other languages are in lang/, one file each, with the same
+// keys (test/lang.test.js checks it). At the end, how a language is found and loaded.
 (() => {
   "use strict";
   const en = {
@@ -663,5 +664,33 @@
     },
   };
 
-  globalThis.WAITDECK_I18N = { en, es };
+  const I18N = globalThis.WAITDECK_I18N = { en, es };
+
+  // The same languages as T3 Code, each under its own name.
+  const names = { en: "English", de: "Deutsch", es: "Español", fr: "Français", ja: "日本語", ko: "한국어", pl: "Polski", "pt-BR": "Português (Brasil)", ru: "Русский", sv: "Svenska", zh: "中文（简体）" };
+  const spoken = { en: "english", de: "german", es: "spanish", fr: "french", ja: "japanese", ko: "korean", pl: "polish", "pt-BR": "portuguese", ru: "russian", sv: "swedish", zh: "chinese" };
+  const folder = globalThis.document?.currentScript?.src ?? "";
+
+  /** The language that a setting or a browser means ("fr-CA", "japanese", "Español"), or null if there are no words for it. */
+  function known(said) {
+    const text = String(said ?? "").trim().toLowerCase().replaceAll("_", "-");
+    if (/^zh-(hant|tw|hk|mo)|traditional|繁/.test(text)) return null; // the words here are in simplified Chinese
+    const words = text.split(/[^\p{L}]+/u);
+    return Object.keys(names).find((l) => (/^[a-z]{2}(-|$)/.test(text) ? words[0] === l.slice(0, 2) : words.includes(spoken[l]) || words.includes(names[l].toLowerCase().split(/[ （]/)[0]))) ?? null;
+  }
+
+  /** What a language file does not say yet is said in English. */
+  const fill = (from, over = {}) => Object.fromEntries(Object.entries(from).map(([k, v]) => [k, v && typeof v === "object" ? fill(v, over[k]) : over[k] ?? v]));
+
+  /** done(lang) once its words are here. If they cannot be read, English. */
+  function use(lang, done) {
+    if (I18N[lang]) return done(lang);
+    const script = document.createElement("script");
+    script.src = new URL(`lang/${lang}.js`, folder).href;
+    script.onload = () => { if (I18N[lang]) I18N[lang] = fill(en, I18N[lang]); done(I18N[lang] ? lang : "en"); };
+    script.onerror = () => done("en");
+    document.head.append(script);
+  }
+
+  globalThis.WAITDECK_LANGS = { names, known, use, fill };
 })();

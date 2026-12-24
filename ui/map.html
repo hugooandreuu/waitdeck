@@ -133,6 +133,9 @@ const WORDS = {
     down: "The map's service does not answer. Ask “open the map” in a thread to start it.", old: "No connection to the service: what you see may be old.", key: "This map belongs to an earlier installation. Ask “open the map” again.",
     not_found: "T3 Code is not on this computer.", format_changed: "T3 Code changed how it stores threads and this map does not understand it yet.", unreadable: "The threads of T3 Code cannot be read right now.", timeout: "Reading the threads is taking too long.", now: "now", tree: "Thread map" },
 };
+// Another language comes written in by the program (src/map/mcp.js), from ui/lang/: this page can load nothing.
+const MORE = {};
+/*__WAITDECK_WORDS__*/
 // Opened as a file in a browser there is no T3 Code around: nothing is told to a parent, and every program is asked for.
 const LOOSE = typeof parent !== "undefined" && parent === globalThis;
 const FEED = LOOSE ? new URL("all", URL_) : URL_;
@@ -145,8 +148,10 @@ const LOOSE_WORDS = {
     readerFailed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
 };
 let copied = null;
-let lang = /^es/i.test(navigator.language) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
-const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => (LOOSE ? { ...WORDS[lang], ...LOOSE_WORDS[lang] } : WORDS[lang]);
+const SET = "__WAITDECK_LANG__"; // the language of the person's tools, if they chose one
+const langOf = (said) => (/^zh-(hant|tw|hk|mo)/i.test(said) ? null : ["es", ...Object.keys(MORE)].find((l) => l.slice(0, 2) === String(said).slice(0, 2).toLowerCase())) ?? "en";
+let lang = langOf(SET || navigator.language), mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
+const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => ({ ...WORDS.en, ...(WORDS[lang] ?? MORE[lang]), ...(LOOSE && { ...LOOSE_WORDS.en, ...(LOOSE_WORDS[lang] ?? MORE[lang].tab) }) });
 // Everything that comes from a conversation goes in as text, never as HTML.
 const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text !== undefined) e.textContent = text; return e; };
 
@@ -156,7 +161,7 @@ const tell = (message) => { if (!LOOSE) parent.postMessage({ jsonrpc: "2.0", ...
 const ask = (method, params) => new Promise((ok, fail) => { const id = `map-${next++}`; waiting.set(id, { ok, fail }); tell({ id, method, params }); });
 function host(context = {}) {
   for (const [name, value] of Object.entries(context.styles?.variables ?? {})) if (value) document.documentElement.style.setProperty(name, value);
-  if (context.locale) lang = /^es/i.test(context.locale) ? "es" : "en";
+  if (context.locale && !SET) lang = langOf(context.locale);
   if (context.displayMode) mode = context.displayMode;
   if (context.availableDisplayModes) modes = context.availableDisplayModes;
   draw(true);
@@ -173,7 +178,8 @@ addEventListener("message", ({ source, data: m }) => {
 /* Drawing */
 function ago(at) {
   const min = Math.floor((Date.now() - Date.parse(at)) / 60000);
-  return !(min >= 1) ? w().now : min < 60 ? `${min} min` : min < 2880 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`;
+  const [m, h, d] = w().units ?? ["min", "h", "d"];
+  return !(min >= 1) ? w().now : min < 60 ? `${min} ${m}` : min < 2880 ? `${Math.floor(min / 60)} ${h}` : `${Math.floor(min / 1440)} ${d}`;
 }
 function clock(at) {
   const date = new Date(at), today = date.toDateString() === new Date().toDateString();
@@ -312,7 +318,7 @@ async function resumeThread(id, rev) {
   let status = "check";
   try {
     const res = await call(new URL("resume", URL_), {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, rev, attempt, lang }), signal: AbortSignal.timeout(90_000),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, rev, attempt, lang: lang === "es" ? "es" : "en" }), signal: AbortSignal.timeout(90_000),
     });
     if (res.status === 409) status = res.json().error === "quota" ? null : "changed"; // the quota is told by the map itself
     else if ([400, 403, 413, 415, 425].includes(res.status)) status = "failed"; // not 401: it is not signed, so it proves nothing

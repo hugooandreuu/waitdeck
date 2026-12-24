@@ -11,8 +11,9 @@
     .site-nav a:last-of-type { margin-left: auto; }
     .site-nav p { flex-basis: 100%; margin: 6px 0 8px; opacity: .75; }`;
   nav.className = "site-nav";
-  const draw = () => {
-    const T = globalThis.WAITDECK_I18N[document.documentElement.lang === "es" ? "es" : "en"].site;
+  const { known, use } = globalThis.WAITDECK_LANGS;
+  const draw = () => use(known(document.documentElement.lang) ?? "en", (lang) => {
+    const T = globalThis.WAITDECK_I18N[lang].site;
     nav.setAttribute("aria-label", T.nav);
     nav.replaceChildren(...[["../", "Waitdeck"], ["index.html", T.round], ["map.html", T.map], ["../#start", T.get]].map(([href, text]) => {
       const a = document.createElement("a");
@@ -21,7 +22,7 @@
       return a;
     }));
     if (here === "map.html") nav.append(Object.assign(document.createElement("p"), { textContent: T.invented })); // the round says it itself
-  };
+  });
   document.head.append(style);
   document.body.prepend(nav);
   draw();
