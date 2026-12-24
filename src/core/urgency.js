@@ -1,6 +1,8 @@
 // What the last answer of an agent needs from you, and by when. A reading aid: it never triggers anything.
 // Session state wins; the text is only read when the agent is done. English and Spanish rules run together,
-// on lowercased, accent-free sentences. Every repetition is bounded: agent output can be long and hostile.
+// on lowercased, accent-free sentences; ask-words.js adds what they miss in the other languages. Every repetition is bounded: agent output can be long and hostile.
+
+import { requestElsewhere, asksElsewhere, closerElsewhere, youElsewhere, offerElsewhere, agreedElsewhere, WHY } from "./ask-words.js";
 
 const MAX_TEXT = 20000;
 const DAY = 86_400_000;
@@ -15,7 +17,7 @@ export const REQUESTS = [
   // Offers: nothing is blocked, so they are never urgent without a date.
   ["offer", /(?:\bwant me to\b|\bshould i\b|\bshall i\b|\bwould you like\b)[^?]{0,200}\?|¿(?:quieres que|borro|limpio|te parece|lo tienes claro|lo hago|sigo con)\b/],
   ["tell", /\bdime(?:lo|la)?\b|\btell me\b|\blet me know\b/],
-  ["question", /¿|\?["')\]]{0,3}$/],
+  ["question", /¿|[?？]["')\]]{0,3}$/],
 ];
 
 export const CONDITIONAL = /^(?:[-–—] ?)?(?:(?:y|o|pero|and|or|but|also|so) )?(?:si(?![\p{L}])|if\b|in case\b|should you\b)/u;
@@ -89,8 +91,8 @@ function paragraphs(text) {
 }
 
 function sentences(paragraph) {
-  const own = paragraph.replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|"[^"\n]{0,300}"/g, "…");
-  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+/);
+  const own = paragraph.replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, "…");
+  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+|(?<=[。？！])(?!$)/);
 }
 
 /** Day number of a calendar date, or null if it does not exist. Without a year, the next one that makes sense. */
@@ -162,14 +164,17 @@ function ask(text, written, today) {
     list.forEach((raw, position) => {
       const sentence = fold(raw);
       // "if it fails, tell me" asks for nothing; "if you agree, confirm" does.
-      if (CONDITIONAL.test(raw.toLowerCase()) && !raw.includes("?") && !AGREEMENT.test(sentence)) return;
-      if (POLITE.test(sentence) || CLOSER.test(sentence)) return;
+      if (CONDITIONAL.test(raw.toLowerCase()) && !raw.includes("?") && !AGREEMENT.test(sentence) && !agreedElsewhere(raw)) return;
+      if (POLITE.test(sentence) || CLOSER.test(sentence) || closerElsewhere(raw)) return;
       // "I don't need the logo, but I need the fonts": only what follows the "but" still counts.
       const wanted = NEGATED.test(sentence) ? (sentence.split(/, (?:but|pero) /)[1] ?? "") : sentence;
       let code = REQUESTS.find(([, pattern]) => pattern.test(wanted))?.[0];
+      if (!code && asksElsewhere(raw)) code = "question";
+      if (!code && requestElsewhere(raw)) code = "tell";
+      if (code === "question" && offerElsewhere(raw)) code = "offer";
       if (!code) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.
-      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence)) || (RHETORICAL.test(sentence) && position < list.length - 1))) return;
+      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !youElsewhere(raw)) || ((RHETORICAL.test(sentence) || WHY.test(raw.toLowerCase())) && position < list.length - 1))) return;
       const due = deadline(sentence, written, spanish);
       let level = 2;
       if (due !== null) level = due - today <= 2 ? 3 : 2;

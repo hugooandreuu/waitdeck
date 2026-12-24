@@ -58,7 +58,7 @@ node bin/waitdeck.js
 - An urgency for each one and the sentence that explains it. "Urgent: it asks you to confirm the merchant name, for today."
 - Advice when something is off: two agents editing the same file, one waiting for you for a long time, a quota about to run out, a large change nobody reviewed, a conversation compacted several times.
 - Nothing is sent until you have read the reply and pressed send.
-- In the language you chose in T3 Code or Claude Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. You can change it on the page. Questions are found best when the agent writes in English or Spanish; in other languages some may be missed. Light and dark.
+- In the language you chose in T3 Code or Claude Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. You can change it on the page. It finds the questions of agents that write in any of them, best in English and Spanish; in the others some may be missed. Light and dark.
 
 ## The map
 

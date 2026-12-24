@@ -6,6 +6,9 @@ import {
   readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, CLOSER, TO_READER, proseLines,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
+import {
+  requestElsewhere, asksElsewhere, closerElsewhere, pickElsewhere, backElsewhere, youElsewhere, offerElsewhere, agreedElsewhere, questionElsewhere, WHY, ANSWERED, ADVICE,
+} from "./ask-words.js";
 
 const MAX_TEXT = 20000;
 const MAX_ASKS = 12;
@@ -15,7 +18,7 @@ const ASKED = new Set(["confirm", "approval", "decide", "your_step", "needs_some
 
 const ITEM = /^([ \t]{0,20})(?:([-*+•])|(\d{1,2})[.)]|\(?([a-hA-H])\))[ \t]+(?=\S)/;
 const OPTION_LINE = /^([ \t]{0,20})(?=(?:\*\*)?(?:option|opción|opcion) [a-h1-9](?![\p{L}\d]))/iu;
-const SPANS = /`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|"[^"\n]{0,300}"/g;
+const SPANS = /`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g;
 const URL_TEXT = /\b(?:https?:\/\/|www\.)[^\s)\]]{1,2000}/g;
 const INLINE_NUMBER = /([.?!:;] )\d{1,2}[.)] (?=[¿*\p{Lu}])/gu;
 
@@ -37,7 +40,7 @@ const POINTS_BACK = /\b(?:which (?:one|of|do you|would you)|cual|cuales|choose|p
 const LEAD = /^¿?(?:(?:y|and|so|entonces) )?(?:(?:te referias|te refieres) a |(?:prefieres|quieres) (?:que )?|(?:pongo|uso|usamos|dejo|hago|abro) |(?:did you mean|do you mean|do you want|would you like|would you prefer|do you prefer|should i use|should we use|should i|should we|shall i) (?:to )?)/;
 
 const RECOMMENDS = /\b(?:(?:i would|i'd|i) (?:go with|recommend|suggest|pick|choose|lean towards?)|my (?:recommendation|pick|vote)|(?:yo )?(?:recomiendo|recomendaria|iria (?:con|a por)|elegiria|usaria|me quedo con)|mi (?:recomendacion|voto))\b/;
-const TAGGED = / ?[([](?:recommended|recomendad[oa]|my (?:pick|recommendation)|i(?:'d| would) (?:go with this|pick this|choose this)|mi recomendacion)[)\]]| ?[-–—:,] (?:recommended|recomendad[oa])\.?$/i;
+const TAGGED = / ?[([](?:recommended|recomendad[oa]|my (?:pick|recommendation)|i(?:'d| would) (?:go with this|pick this|choose this)|mi recomendacion|empfohlen|recommandée?|polecan[aey]|recomendad[oa]|рекомендуется|рекомендую|rekommenderas|推奨|おすすめ|추천|推荐)[)\]]|(?:（|\()(?:推奨|おすすめ|お勧め|추천|推荐)(?:）|\))| ?[-–—:,] (?:recommended|recomendad[oa])\.?$/i;
 const ORDINALS = [/\b(?:first|primer[oa]?)\b/, /\b(?:second|segund[oa])\b/, /\b(?:third|tercer[oa]?)\b/, /\b(?:fourth|cuart[oa])\b/, /\b(?:fifth|quint[oa])\b/, /\b(?:sixth|sext[oa])\b/];
 const SMALL_WORDS = new Set(["the", "and", "with", "for", "this", "that", "one", "option", "opcion", "los", "las", "una", "con", "por", "para", "que", "del", "would", "recommend", "recomiendo"]);
 
@@ -73,14 +76,14 @@ function blocks(text) {
       if (!list) out.push(list = { items: [], under });
       const last = list.items.at(-1);
       // Deeper items, and bullets under a numbered question, are the options of the item above.
-      if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:]\**$/.test(last.text)))) hang(last, item);
+      if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:？：]\**$/.test(last.text)))) hang(last, item);
       else list.items.push(item);
       open = item;
     } else if (list && open && /^[ \t]{2}/.test(line)) open.text += ` ${trimmed}`;
     else if (!list && open) open.text += ` ${trimmed}`;
     else {
       list = null;
-      if (trimmed.length <= 80 && /^(?:[^?]{1,80}:\**|\*\*[^?*]{1,80}\*\*)$/.test(trimmed)) under = label(trimmed);
+      if (trimmed.length <= 80 && /^(?:[^?？]{1,80}[:：]\**|\*\*[^?*]{1,80}\*\*)$/.test(trimmed)) under = label(trimmed);
       out.push(open = { text: trimmed, under });
     }
   }
@@ -90,7 +93,7 @@ function blocks(text) {
 // A final mark closes the sentence around the link, unless it is clearly part of the address.
 const hideUrl = (m) => (/[^=&/?][?.!]$/.test(m) ? "x".repeat(m.length - 1) + m.at(-1) : "x".repeat(m.length));
 
-const label = (t) => cut(clean(t.slice(0, 500)).replace(/[\s:.]{1,20}$/, ""), 80);
+const label = (t) => cut(clean(t.slice(0, 500)).replace(/[\s:：.]{1,20}$/, ""), 80);
 
 /** Sentences with their original words and a same-length copy where code, quotes and links say nothing. */
 function sentences(text) {
@@ -106,21 +109,21 @@ function sentences(text) {
     if (seen) out.push({ raw, seen, low: fold(seen) });
     from = to;
   };
-  for (const m of masked.matchAll(/[.?!]["')\]*_]{0,6}(?=\s)/g)) push(m.index + m[0].length);
+  for (const m of masked.matchAll(/[.?!]["')\]*_]{0,6}(?=\s)|[。？！]["')\]*_）]{0,6}/g)) push(m.index + m[0].length);
   push(masked.length);
   return out;
 }
 
-const isQuestion = (s) => /\?["')\]]{0,3}$/.test(s.seen);
+const isQuestion = (s) => /[?？]["')\]）]{0,3}$/.test(s.seen) || asksElsewhere(s.seen);
 
 /** "question", "todo" or null. */
 function kindOfSentence(s) {
   if (POLITE.test(s.low)) return null;
-  if (isQuestion(s)) return CLOSER.test(s.low) ? null : "question";
-  if (CONDITIONAL.test(s.seen.toLowerCase()) && !AGREEMENT.test(s.low)) return null;
+  if (isQuestion(s)) return CLOSER.test(s.low) || closerElsewhere(s.seen) ? null : "question";
+  if (CONDITIONAL.test(s.seen.toLowerCase()) && !AGREEMENT.test(s.low) && !agreedElsewhere(s.seen)) return null;
   const wanted = (NEGATED.test(s.low) ? (s.low.split(/, (?:but|pero) /)[1] ?? "") : s.low).replace(DESCRIBES, "");
   const code = REQUESTS.find(([, pattern]) => pattern.test(wanted))?.[0];
-  if (!code || code === "offer" || code === "question") return null;
+  if (!code || code === "offer" || code === "question") return requestElsewhere(s.seen) ? "todo" : null;
   return /^(?:let me know|tell me|dime|dimelo|avisame)[.!]?$/.test(s.low) ? null : "todo";
 }
 
@@ -140,7 +143,7 @@ const markOf = (item) => item.letter ?? (item.number === null ? null : String(it
 /** The items as options, or null if they do not look like a clean set of 2 to 6 that can be shown whole. */
 function asOptions(items) {
   if (!items || items.length < 2 || items.length > 6) return null;
-  if (items.some((i) => [i, ...below(i)].some((x) => /\?\**$/.test(x.text) || !optionText(x)))) return null;
+  if (items.some((i) => [i, ...below(i)].some((x) => /[?？]\**$/.test(x.text) || !optionText(x)))) return null;
   const options = items.map((i) => ({ text: wholeOption(i), recommended: TAGGED.test(i.text), mark: markOf(i) }));
   return options.some((o) => o.text.length > MAX_OPTION) ? null : options.map((o) => ({ ...o, full: fold(o.text) }));
 }
@@ -200,7 +203,7 @@ function eitherOr(s) {
 function questionKind(s) {
   if (/ (?:or|o) (?:not|no)\?/.test(s.low)) return "yesno";
   if (WH.test(s.low) || / (?:or|o|u) /.test(s.low)) return "open";
-  return YESNO.test(s.low) ? "yesno" : "open";
+  return YESNO.test(s.low) && !/ ou /.test(s.low) ? "yesno" : questionElsewhere(s.seen) ?? "open"; // "Uso A ou B?" is Portuguese
 }
 
 function extract(text, written) {
@@ -230,7 +233,7 @@ function extract(text, written) {
     let used = false;
     // Only recommendations after this sentence? Stops at the first other one, so long paragraphs stay cheap.
     const onlyAdviceAfter = (position) => {
-      for (let i = position + 1; i < list.length; i++) if (isQuestion(list[i]) || !RECOMMENDS.test(list[i].low)) return false;
+      for (let i = position + 1; i < list.length; i++) if (isQuestion(list[i]) || !(RECOMMENDS.test(list[i].low) || ADVICE.test(list[i].seen.toLowerCase()))) return false;
       return true;
     };
     list.forEach((s, position) => {
@@ -241,30 +244,31 @@ function extract(text, written) {
       if (kind === "todo" && found.at(-1)?.kind === "choice" && /^(?:let me know|tell me|dime|avisame)(?: \S+){0,3}[.!]?$/.test(s.low)) return;
       const following = list[position + 1] ?? around.next?.[0];
       if (kind === "question") {
-        const offer = /^¿?(?:want me|should i|shall i|do you want|quieres|lo hago)/.test(s.low);
-        const answered = following && (ANSWER.test(following.seen.toLowerCase())
-          || ((RHETORICAL.test(s.low) || SELF_TOLD.test(s.low)) && kindOfSentence(following) === null));
+        const offer = /^¿?(?:want me|should i|shall i|do you want|quieres|lo hago)/.test(s.low) || offerElsewhere(s.seen);
+        const reader = TO_READER.test(s.low) || youElsewhere(s.seen), picks = PICKS.test(s.low) || pickElsewhere(s.seen);
+        const answered = following && (ANSWER.test(following.seen.toLowerCase()) || ANSWERED.test(following.seen.toLowerCase())
+          || ((RHETORICAL.test(s.low) || SELF_TOLD.test(s.low) || WHY.test(s.seen.toLowerCase())) && kindOfSentence(following) === null));
         // A bold question with its explanation under it is a title.
-        const title = !offer && !TO_READER.test(s.low) && s.raw.startsWith("**") && /\?\*\*$/.test(s.raw) && following && !PICKS.test(s.low)
+        const title = !offer && !reader && s.raw.startsWith("**") && /[?？]\*\*$/.test(s.raw) && following && !picks
           && !around.kids && !RECOMMENDS.test(following.low) && !/^(?:si me|if you)\b/.test(following.low) && kindOfSentence(following) === null;
         // Early questions in running text are usually resolved by the rest of the answer.
-        const early = around.fromEnd > 3 && !offer && !TO_READER.test(s.low) && !PICKS.test(s.low) && !around.listed;
+        const early = around.fromEnd > 3 && !offer && !reader && !picks && !around.listed;
         if (answered || title || early) { dismissed = true; return; }
       }
       // Options: the list right below (or above) the question.
       let options = null;
-      if (around.kids && (PICKS.test(s.low) || around.labelled) && onlyAdviceAfter(position)) {
+      if (around.kids && (PICKS.test(s.low) || pickElsewhere(s.seen) || around.labelled) && onlyAdviceAfter(position)) {
         options = asOptions(around.kids);
         if (options) used = true;
       }
-      if (!options && position === 0 && POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) options = asOptions(around.before);
+      if (!options && position === 0 && ((POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) || backElsewhere(s.seen))) options = asOptions(around.before);
       const inline = !options && kind === "question" ? eitherOr(s) : null;
       options ??= inline;
       const at = { number: around.number ?? null, context: position > 0 ? label(list[position - 1].raw) : around.under ?? "" };
       if (options) {
         recommend(options, [...list, ...(around.next ?? []), ...(inline ? [] : around.previous ?? [])]);
         add("choice", s, options, at);
-      } else if (kind === "todo" && around.kids && s.seen.endsWith(":") && position === list.length - 1) {
+      } else if (kind === "todo" && around.kids && /[:：]$/.test(s.seen) && position === list.length - 1) {
         // "I need you to tell me:" says nothing without its list: one request per point, unless the points ask by themselves.
         const points = around.kids.map((i) => [i, ...below(i)].flatMap((x) => sentences(x.text)));
         if (points.some((p) => p.some(kindOfSentence))) return;
@@ -305,7 +309,7 @@ function extract(text, written) {
     if (next?.items && !used) {
       const after = all[index + 2];
       const pointing = after && !after.items && sentences(after.text)[0];
-      if (pointing && isQuestion(pointing) && POINTS_BACK.test(pointing.low) && asOptions(next.items)) pending.add(next);
+      if (pointing && isQuestion(pointing) && (POINTS_BACK.test(pointing.low) || backElsewhere(pointing.seen)) && asOptions(next.items)) pending.add(next);
     }
   });
   return { found, dismissed };
