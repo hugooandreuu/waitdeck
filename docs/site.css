@@ -42,7 +42,7 @@ main > section + section { margin-top: clamp(56px, 7vw, 104px); }
 .hero + .live { margin-top: 0 !important; }
 .says { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 28px; align-items: baseline; margin-bottom: 16px; }
 iframe { display: block; width: 100%; height: min(820px, 88vh); border: 1px solid var(--edge); border-radius: 4px; background: var(--strip); }
-iframe.fits { height: 640px; background: light-dark(#fff, #161616); } /* the --bg of ui/map.html */
+iframe.fits { height: 640px; background: #000; }
 
 #start > h2, main > section > h2 { margin-bottom: 22px; }
 .ways { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.85fr); gap: 32px 40px; }
