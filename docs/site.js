@@ -15,14 +15,18 @@
     picker.value = lang;
     picker.setAttribute("aria-label", globalThis.WAITDECK_I18N[lang].language);
   }
-  const speak = (to) => use(to, (l) => { lang = l; draw(); });
+  const speak = (to, then) => use(to, (l) => { lang = l; draw(); then?.(); });
+  /** This page and both demos in the same language. */
+  const follow = (to) => speak(to, () => {
+    for (const frame of all("iframe")) if (frame.contentDocument?.documentElement.lang !== lang) frame.contentWindow.location.reload();
+  });
   picker.replaceChildren(...Object.entries(names).map(([l, name]) => Object.assign(document.createElement("option"), { value: l, lang: l, textContent: name })));
   speak(known(read() ?? navigator.language) ?? "en");
   picker.addEventListener("change", () => {
     try { localStorage.setItem(KEY, JSON.stringify(picker.value)); } catch { /* private window: only this page changes */ }
-    speak(picker.value);
-    for (const frame of all("iframe")) frame.contentWindow.location.reload();
+    follow(picker.value);
   });
+  addEventListener("storage", (ev) => { const to = ev.key === KEY && known(read()); if (to && to !== lang) follow(to); }); // changed inside the round
 
   document.addEventListener("click", async ({ target }) => {
     const copy = target.closest("[data-copy]");

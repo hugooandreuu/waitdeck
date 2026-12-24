@@ -22,7 +22,7 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; m
 header b { font: 700 clamp(30px, 4.4vw, 52px)/1.05 var(--big); color: var(--text) }
 header button { margin-left: auto; padding: 4px 10px; border-radius: 6px; background: var(--row) }
 header button:hover { background: var(--raise); color: var(--text) }
-.all { display: flex; gap: 3px; flex: 0 0 100%; height: 10px; margin-top: 12px } .all i { flex: 1; min-width: 1px; background: var(--c, var(--line)) }
+.all { display: flex; gap: 3px; flex: 0 0 100%; height: 10px; margin-top: 12px } .all i { flex: 1; min-width: 0; background: var(--c, var(--line)) }
 .note { color: var(--soft); margin-bottom: 10px } .note.bad { color: var(--red) }
 #tree { position: relative } #tree.stale { opacity: .55 }
 svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible }
@@ -32,16 +32,16 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .groups { padding-left: 26px }
 .group { display: grid; grid-template-columns: 92px minmax(0, 1fr); column-gap: 40px; align-items: center; margin-top: 12px }
 .label { justify-self: start; font: 700 15px/1.25 var(--big); overflow-wrap: anywhere } .label.none { color: var(--soft); font-weight: 400 }
-.thread-row { display: flex; align-items: center; margin: 4px 0 4px var(--in) } .thread-row.yours { margin-left: 0 }
-.thread { flex: 1; min-width: 0; min-height: 54px; display: grid; grid-template-columns: var(--time) minmax(0, 1fr); align-content: center; background: var(--row) }
+.thread-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 4px 0 4px var(--in) } .thread-row.yours { margin-left: 0 }
+.thread { flex: 1 1 300px; min-width: 0; min-height: 54px; display: grid; grid-template-columns: var(--time) minmax(0, 1fr); align-content: center; background: var(--row) }
 .thread.yours { background: color-mix(in srgb, var(--c) 17%, #000) }
 .thread:hover { background: var(--raise) } .thread.yours:hover { background: color-mix(in srgb, var(--c) 28%, #000) }
 .thread.still { cursor: default } .thread.still:hover { background: var(--row) } .thread.still.yours:hover { background: color-mix(in srgb, var(--c) 17%, #000) }
 .since { grid-row: 1 / span 2; display: grid; place-items: center; min-height: 54px; background: var(--raise); color: var(--c, var(--soft)); font: 700 17px/1 var(--big); white-space: nowrap }
 .yours > .since { background: var(--c); color: #000 }
-.top { grid-column: 2; display: flex; gap: 12px; align-items: baseline; align-self: end; min-width: 0; padding: 7px 16px 0 } .top:last-child { grid-row: 1 / span 2; align-self: center; padding: 7px 16px }
-.title { font-weight: 600; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.state { margin-left: auto; flex: none; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
+.top { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; align-self: end; min-width: 0; padding: 7px 16px 0 } .top:last-child { grid-row: 1 / span 2; align-self: center; padding: 7px 16px }
+.title { flex: 1 1 11em; font-weight: 600; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.state { flex: none; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
 .said { grid-column: 2; margin: 0 16px 8px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere } .yours .said { color: var(--text) }
 .flag { color: var(--red) }
 .done .title { color: var(--soft); font-weight: 400 }
@@ -51,7 +51,7 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .more { display: block; margin: 4px 0 4px var(--in); padding: 6px 12px; color: var(--soft) } .more:hover { background: var(--raise); color: var(--text) }
 .resume, .resume-note { flex: 0 1 auto; max-width: 40%; margin-left: 4px; font-size: 13px; overflow-wrap: anywhere }
 .resume-note { padding: 3px 8px; color: var(--soft) } .resume-note.command { user-select: all; max-width: 60% }
-.resume { align-self: stretch; padding: 0 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
+.resume { align-self: stretch; padding: 8px 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
 .resume[aria-disabled=true] { background: none; color: var(--soft); font-weight: 400; cursor: default }
 @media (min-width: 1000px) {
   :root { --in: 28px; --time: 76px } body { padding: 28px 32px 36px }
@@ -62,7 +62,7 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 @media (max-width: 520px) {
   :root { --in: 8px; --time: 54px } body { padding-inline: 12px } .since { font-size: 14px }
   .groups { padding-left: 16px } .group { grid-template-columns: 1fr } .threads { padding-left: 18px }
-  .top { flex-wrap: wrap; gap: 0 12px; padding-inline: 12px } .top:last-child { padding-inline: 12px } .title { flex-basis: 100% } .state { margin-left: 0 } .said { margin-inline: 12px }
+  .top { padding-inline: 12px } .top:last-child { padding-inline: 12px } .title { flex-basis: 100% } .said { margin-inline: 12px }
 }
 </style>
 <header id="head"></header>
@@ -71,10 +71,10 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 <script>
 globalThis.WAITDECK_LANG = (() => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } })();
 globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => (() => {
-  const shift = Date.now() - 1798145015988, noon = (day) => Date.parse(day + "T12:00:00Z");
+  const shift = Date.now() - 1798147069137, noon = (day) => Date.parse(day + "T12:00:00Z");
   const days = noon(new Date().toLocaleDateString("en-CA")) - noon("2026-12-24"); // whole days, so "today" stays today
   const isDate = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/, someDay = /\b\d{4}-\d\d-\d\d\b/g; // a day may be inside a sentence
-  return JSON.parse("{\"schema\":1,\"generatedAt\":\"2026-12-24T20:43:35.988Z\",\"error\":null,\"canResume\":false,\"totals\":{\"yours\":6,\"working\":2,\"open\":9},\"quota\":[],\"projects\":[{\"id\":\"orchard-shop\",\"name\":\"orchard-shop\",\"groups\":[{\"id\":\"Payments\",\"name\":\"Payments\",\"threads\":[{\"id\":\"checkout\",\"title\":\"Checkout: Apple Pay\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-24T19:07:35.988Z\",\"line\":\"I need you to confirm the merchant name that shows on the payment sheet before the release today.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:slow-page\",\"title\":\"Product page loads slowly\",\"state\":\"permission\",\"yours\":true,\"since\":\"2026-12-24T20:31:35.988Z\",\"line\":\"\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000002\",\"app\":\"Claude Code\"},{\"id\":\"codex:zoom\",\"title\":\"Gallery: zoom on double tap\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T20:17:35.988Z\",\"line\":\"Add double-tap zoom to the product gallery\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000003\",\"app\":\"Codex\"}]}]},{\"id\":\"field-notes\",\"name\":\"field-notes\",\"groups\":[{\"id\":\"Writing\",\"name\":\"Writing\",\"threads\":[{\"id\":\"talk\",\"title\":\"Conference talk outline\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T15:43:35.988Z\",\"line\":\"Send me the two screenshots you want on the opening slide before 2026-12-30.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"},{\"id\":\"tags\",\"title\":\"Tidy up the tags\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-20T23:07:35.988Z\",\"line\":\"Whenever you have a moment, which do you prefer for the empty ones?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:importer\",\"title\":\"Importer for old notebooks\",\"state\":\"done\",\"yours\":false,\"since\":\"2026-12-24T14:37:35.988Z\",\"line\":\"The importer is ready: 1,204 notes in, 3 skipped because they had no date.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000009\",\"app\":\"Claude Code\"}]}]},{\"id\":\"tide-api\",\"name\":\"tide-api\",\"groups\":[{\"id\":\"Database\",\"name\":\"Database\",\"threads\":[{\"id\":\"sessions\",\"title\":\"Move sessions to Postgres\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T19:55:35.988Z\",\"line\":\"Go with it, one release at a time\",\"href\":null,\"agents\":2,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:limits\",\"title\":\"Rate limits per customer\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T19:43:35.988Z\",\"line\":\"Which algorithm do you prefer?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000007\",\"app\":\"Claude Code\"},{\"id\":\"codex:node26\",\"title\":\"Upgrade to Node 26\",\"state\":\"quota\",\"yours\":true,\"since\":\"2026-12-24T19:48:35.988Z\",\"line\":\"Upgrade the service to Node 26 and fix what breaks\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000008\",\"app\":\"Codex\"}]}]}],\"failed\":[]}", (_, v) =>
+  return JSON.parse("{\"schema\":1,\"generatedAt\":\"2026-12-24T21:17:49.137Z\",\"error\":null,\"canResume\":false,\"totals\":{\"yours\":6,\"working\":2,\"open\":9},\"quota\":[],\"projects\":[{\"id\":\"orchard-shop\",\"name\":\"orchard-shop\",\"groups\":[{\"id\":\"Payments\",\"name\":\"Payments\",\"threads\":[{\"id\":\"checkout\",\"title\":\"Checkout: Apple Pay\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-24T19:41:49.137Z\",\"line\":\"I need you to confirm the merchant name that shows on the payment sheet before the release today.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:slow-page\",\"title\":\"Product page loads slowly\",\"state\":\"permission\",\"yours\":true,\"since\":\"2026-12-24T21:05:49.137Z\",\"line\":\"\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000002\",\"app\":\"Claude Code\"},{\"id\":\"codex:zoom\",\"title\":\"Gallery: zoom on double tap\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T20:51:49.137Z\",\"line\":\"Add double-tap zoom to the product gallery\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000003\",\"app\":\"Codex\"}]}]},{\"id\":\"field-notes\",\"name\":\"field-notes\",\"groups\":[{\"id\":\"Writing\",\"name\":\"Writing\",\"threads\":[{\"id\":\"talk\",\"title\":\"Conference talk outline\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T16:17:49.137Z\",\"line\":\"Send me the two screenshots you want on the opening slide before 2026-12-30.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"},{\"id\":\"tags\",\"title\":\"Tidy up the tags\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-20T23:41:49.137Z\",\"line\":\"Whenever you have a moment, which do you prefer for the empty ones?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:importer\",\"title\":\"Importer for old notebooks\",\"state\":\"done\",\"yours\":false,\"since\":\"2026-12-24T15:11:49.137Z\",\"line\":\"The importer is ready: 1,204 notes in, 3 skipped because they had no date.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000009\",\"app\":\"Claude Code\"}]}]},{\"id\":\"tide-api\",\"name\":\"tide-api\",\"groups\":[{\"id\":\"Database\",\"name\":\"Database\",\"threads\":[{\"id\":\"sessions\",\"title\":\"Move sessions to Postgres\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T20:29:49.137Z\",\"line\":\"Go with it, one release at a time\",\"href\":null,\"agents\":2,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:limits\",\"title\":\"Rate limits per customer\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T20:17:49.137Z\",\"line\":\"Which algorithm do you prefer?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000007\",\"app\":\"Claude Code\"},{\"id\":\"codex:node26\",\"title\":\"Upgrade to Node 26\",\"state\":\"quota\",\"yours\":true,\"since\":\"2026-12-24T20:22:49.137Z\",\"line\":\"Upgrade the service to Node 26 and fix what breaks\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000008\",\"app\":\"Codex\"}]}]}],\"failed\":[]}", (_, v) =>
     typeof v !== "string" ? v
       : isDate.test(v) ? new Date(Date.parse(v) + shift).toISOString()
       : v.replace(someDay, (day) => new Date(noon(day) + days).toISOString().slice(0, 10)));
@@ -145,6 +145,114 @@ const WORDS = {
     down: "The map's service does not answer. Ask “open the map” in a thread to start it.", old: "No connection to the service: what you see may be old.", key: "This map belongs to an earlier installation. Ask “open the map” again.",
     not_found: "T3 Code is not on this computer.", format_changed: "T3 Code changed how it stores threads and this map does not understand it yet.", unreadable: "The threads of T3 Code cannot be read right now.", timeout: "Reading the threads is taking too long.", now: "now", tree: "Thread map" },
 };
+// Another language comes written in by the program (src/map/mcp.js), from ui/lang/: this page can load nothing.
+const MORE = {};
+MORE.de = { permission: "braucht deine Erlaubnis", input: "braucht deine Antwort", asks: "fragt dich", quota: "Kontingent leer, unfertig", cut: "unfertig geblieben", unseen: "fertig, nicht gesehen", working: "in Arbeit", done: "fertig", unknown: "unbekannt", new: "nicht begonnen",
+  yours: (n) => n === 1 ? "1 wartet auf dich" : `${n} warten auf dich`, none: "Nichts wartet auf dich", going: (n) => `${n} in Arbeit`, open: (n) => `${n} offen`,
+  agents: (n) => n === 1 ? "1 Subagent" : `${n} Subagenten`, review: "Prüfung abgebrochen, nicht wiederholt", ungrouped: "Ohne Gruppe", close: (n) => `+${n} zum Schließen`, less: "Einklappen",
+  out: (a, t) => t ? `Kontingent von ${a} leer bis ${t}.` : `Kontingent von ${a} leer, Ende unbekannt.`, full: "Vergrößern", inline: "Verkleinern", empty: "Keine offenen Threads.", loading: "Deine Threads werden gelesen…",
+  resume: "Fortsetzen", sending: "Wird gesendet…", delivered: "Gesendet", failed: "Senden ging nicht", check: "Sieh im Thread nach, bevor du es wiederholst", changed: "Der Thread hat sich geändert", autoResume: "Geht von selbst weiter",
+  down: "Der Dienst der Karte antwortet nicht. Bitte in einem Thread „öffne die Karte“, dann startet er.", old: "Keine Verbindung zum Dienst: Was du siehst, kann alt sein.", key: "Diese Karte gehört zu einer früheren Installation. Bitte noch einmal „öffne die Karte“.",
+  not_found: "T3 Code ist nicht auf diesem Computer.", format_changed: "T3 Code speichert Threads jetzt anders, und diese Karte versteht es noch nicht.", unreadable: "Die Threads von T3 Code sind gerade nicht lesbar.", timeout: "Das Lesen der Threads dauert zu lange.", now: "jetzt", tree: "Karte der Threads",
+  units: ["min", "h", "T"],
+  tab: { down: "Der Dienst der Karte antwortet nicht. Führ „waitdeck-map open“ aus, um ihn zu starten.", key: "Diese Karte gehört zu einer früheren Installation. Führ „waitdeck-map open“ noch einmal aus.",
+    not_found: "T3 Code, Claude Code und Codex sind nicht auf diesem Computer.", format_changed: "Threads werden jetzt anders gespeichert, und diese Karte versteht es noch nicht.", unreadable: "Deine Threads sind gerade nicht lesbar.", timeout: "Das Lesen der Threads dauert zu lange.",
+    readerFailed: (app, code) => `${app} war nicht lesbar (${code}).`, noProject: "Kein Projekt", copied: "Befehl kopiert. Füge ihn in ein Terminal ein, im Ordner des Projekts.", byHand: "Von Hand kopieren:" } };
+
+MORE.fr = { permission: "attend votre autorisation", input: "attend votre réponse", asks: "vous demande", quota: "quota épuisé, inachevé", cut: "resté inachevé", unseen: "terminé, pas vu", working: "en cours", done: "terminé", unknown: "inconnu", new: "pas commencé",
+  yours: (n) => n === 1 ? "1 vous attend" : `${n} vous attendent`, none: "Rien ne vous attend", going: (n) => `${n} en cours`, open: (n) => n === 1 ? "1 ouvert" : `${n} ouverts`,
+  agents: (n) => n === 1 ? "1 sous-agent" : `${n} sous-agents`, review: "relecture interrompue, non refaite", ungrouped: "Sans groupe", close: (n) => `+${n} à fermer`, less: "Replier",
+  out: (a, t) => t ? `${a} n'a plus de quota jusqu'à ${t}.` : `${a} n'a plus de quota, retour inconnu.`, full: "Agrandir", inline: "Réduire", empty: "Aucun fil ouvert.", loading: "Lecture de vos fils…",
+  resume: "Reprendre", sending: "Envoi…", delivered: "Envoyé", failed: "Envoi impossible", check: "Vérifiez dans le fil avant de recommencer", changed: "Le fil a changé", autoResume: "Reprendra tout seul",
+  down: "Le service de la carte ne répond pas. Demandez « ouvre la carte » dans un fil pour le lancer.", old: "Pas de connexion au service : ce que vous voyez peut être ancien.", key: "Cette carte vient d'une installation précédente. Demandez encore « ouvre la carte ».",
+  not_found: "T3 Code n'est pas sur cet ordinateur.", format_changed: "T3 Code a changé sa façon d'enregistrer les fils et cette carte ne la comprend pas encore.", unreadable: "Les fils de T3 Code ne peuvent pas être lus pour l'instant.", timeout: "La lecture des fils prend trop de temps.", now: "maintenant", tree: "Carte des fils",
+  units: ["min", "h", "j"],
+  tab: { down: "Le service de la carte ne répond pas. Lancez « waitdeck-map open » pour le démarrer.", key: "Cette carte vient d'une installation précédente. Lancez encore « waitdeck-map open ».",
+    not_found: "T3 Code, Claude Code et Codex ne sont pas sur cet ordinateur.", format_changed: "La façon d'enregistrer les fils a changé et cette carte ne la comprend pas encore.", unreadable: "Vos fils ne peuvent pas être lus pour l'instant.", timeout: "La lecture des fils prend trop de temps.",
+    readerFailed: (app, code) => `${app} n'a pas pu être lu (${code}).`, noProject: "Sans projet", copied: "Commande copiée. Collez-la dans un terminal, dans le dossier du projet.", byHand: "Copiez à la main :" } };
+
+MORE.ja = { permission: "あなたの許可待ち", input: "あなたの回答待ち", asks: "質問があります", quota: "利用枠切れ、未完了", cut: "途中で停止", unseen: "完了、未確認", working: "作業中", done: "完了", unknown: "不明", new: "未開始",
+  yours: (n) => `${n}件があなた待ち`, none: "あなたを待っているものはありません", going: (n) => `${n}件が作業中`, open: (n) => `${n}件が開いています`,
+  agents: (n) => `サブエージェント${n}件`, review: "レビューが中断、再実行なし", ungrouped: "グループなし", close: (n) => `ほか${n}件は閉じられます`, less: "折りたたむ",
+  out: (a, t) => t ? `${a}は${t}まで利用枠がありません。` : `${a}は利用枠がなく、回復時刻は不明です。`, full: "拡大", inline: "縮小", empty: "開いているスレッドはありません。", loading: "スレッドを読み込み中…",
+  resume: "再開", sending: "送信中…", delivered: "送信しました", failed: "送信できませんでした", check: "再試行の前にスレッドを確認してください", changed: "スレッドが変わりました", autoResume: "自動で再開します",
+  down: "マップのサービスが応答しません。スレッドで「マップを開いて」と頼むと起動します。", old: "サービスに接続できません。表示が古い可能性があります。", key: "このマップは以前のインストールのものです。もう一度「マップを開いて」と頼んでください。",
+  not_found: "このコンピューターにT3 Codeがありません。", format_changed: "T3 Codeのスレッドの保存方法が変わり、このマップはまだ対応していません。", unreadable: "今はT3 Codeのスレッドを読み取れません。", timeout: "スレッドの読み込みに時間がかかりすぎています。", now: "現在", tree: "スレッドのマップ",
+  units: ["分", "時間", "日"],
+  tab: { down: "マップのサービスが応答しません。「waitdeck-map open」を実行して起動してください。", key: "このマップは以前のインストールのものです。もう一度「waitdeck-map open」を実行してください。",
+    not_found: "このコンピューターにT3 Code、Claude Code、Codexがありません。", format_changed: "スレッドの保存方法が変わり、このマップはまだ対応していません。", unreadable: "今はスレッドを読み取れません。", timeout: "スレッドの読み込みに時間がかかりすぎています。",
+    readerFailed: (app, code) => `${app}を読み取れませんでした（${code}）。`, noProject: "プロジェクトなし", copied: "コマンドをコピーしました。プロジェクトのフォルダーでターミナルに貼り付けてください。", byHand: "手動でコピー：" } };
+
+MORE.ko = { permission: "내 허가를 기다림", input: "내 답을 기다림", asks: "질문이 있음", quota: "한도 소진, 미완료", cut: "도중에 멈춤", unseen: "완료, 아직 안 봄", working: "작업 중", done: "완료", unknown: "알 수 없음", new: "시작 전",
+  yours: (n) => `나를 기다림 ${n}개`, none: "나를 기다리는 것이 없습니다", going: (n) => `작업 중 ${n}개`, open: (n) => `열림 ${n}개`,
+  agents: (n) => `하위 에이전트 ${n}개`, review: "검토 중단, 다시 하지 않음", ungrouped: "그룹 없음", close: (n) => `닫아도 되는 것 ${n}개`, less: "접기",
+  out: (a, t) => t ? `${a}: ${t}까지 사용 한도 없음.` : `${a}: 사용 한도 없음, 돌아오는 시각은 알 수 없음.`, full: "확대", inline: "축소", empty: "열린 스레드가 없습니다.", loading: "스레드를 읽는 중…",
+  resume: "재개", sending: "보내는 중…", delivered: "보냄", failed: "보내지 못했습니다", check: "다시 시도하기 전에 스레드를 확인하세요", changed: "스레드가 바뀌었습니다", autoResume: "자동으로 재개됩니다",
+  down: "지도 서비스가 응답하지 않습니다. 스레드에서 “지도 열어 줘”라고 하면 시작됩니다.", old: "서비스에 연결되지 않았습니다. 보이는 내용이 오래됐을 수 있습니다.", key: "이 지도는 이전 설치의 것입니다. 다시 “지도 열어 줘”라고 하세요.",
+  not_found: "이 컴퓨터에 T3 Code가 없습니다.", format_changed: "T3 Code의 스레드 저장 방식이 바뀌어 이 지도가 아직 이해하지 못합니다.", unreadable: "지금은 T3 Code의 스레드를 읽을 수 없습니다.", timeout: "스레드를 읽는 데 너무 오래 걸립니다.", now: "지금", tree: "스레드 지도",
+  units: ["분", "시간", "일"],
+  tab: { down: "지도 서비스가 응답하지 않습니다. “waitdeck-map open”을 실행해 시작하세요.", key: "이 지도는 이전 설치의 것입니다. “waitdeck-map open”을 다시 실행하세요.",
+    not_found: "이 컴퓨터에 T3 Code, Claude Code, Codex가 없습니다.", format_changed: "스레드 저장 방식이 바뀌어 이 지도가 아직 이해하지 못합니다.", unreadable: "지금은 스레드를 읽을 수 없습니다.", timeout: "스레드를 읽는 데 너무 오래 걸립니다.",
+    readerFailed: (app, code) => `읽지 못함: ${app} (${code}).`, noProject: "프로젝트 없음", copied: "명령을 복사했습니다. 프로젝트 폴더의 터미널에 붙여 넣으세요.", byHand: "직접 복사하세요:" } };
+
+MORE.pl = { permission: "czeka na twoją zgodę", input: "czeka na twoją odpowiedź", asks: "pyta cię", quota: "limit wyczerpany, niedokończone", cut: "niedokończone", unseen: "zakończone, nieobejrzane", working: "w toku", done: "zakończone", unknown: "nie wiadomo", new: "nierozpoczęte",
+  yours: (n) => n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? `${n} czekają na ciebie` : `${n} czeka na ciebie`, none: "Nic na ciebie nie czeka", going: (n) => `${n} w toku`, open: (n) => `otwarte: ${n}`,
+  agents: (n) => n === 1 ? "1 podagent" : `${n} podagentów`, review: "przegląd przerwany, niepowtórzony", ungrouped: "Bez grupy", close: (n) => `+${n} do zamknięcia`, less: "Zwiń",
+  out: (a, t) => t ? `${a}: limit wyczerpany do ${t}.` : `${a}: limit wyczerpany, nie wiadomo do kiedy.`, full: "Powiększ", inline: "Zmniejsz", empty: "Brak otwartych wątków.", loading: "Czytanie twoich wątków…",
+  resume: "Wznów", sending: "Wysyłanie…", delivered: "Wysłano", failed: "Nie udało się wysłać", check: "Sprawdź w wątku, zanim powtórzysz", changed: "Wątek się zmienił", autoResume: "Wznowi się sam",
+  down: "Usługa mapy nie odpowiada. Poproś w wątku „otwórz mapę”, a się uruchomi.", old: "Brak połączenia z usługą: to, co widzisz, może być nieaktualne.", key: "Ta mapa pochodzi z wcześniejszej instalacji. Poproś jeszcze raz „otwórz mapę”.",
+  not_found: "Na tym komputerze nie ma T3 Code.", format_changed: "T3 Code zapisuje teraz wątki inaczej i ta mapa jeszcze tego nie rozumie.", unreadable: "Nie można teraz odczytać wątków T3 Code.", timeout: "Czytanie wątków trwa zbyt długo.", now: "teraz", tree: "Mapa wątków",
+  units: ["min", "godz.", "d"],
+  tab: { down: "Usługa mapy nie odpowiada. Uruchom ją poleceniem „waitdeck-map open”.", key: "Ta mapa pochodzi z wcześniejszej instalacji. Uruchom jeszcze raz „waitdeck-map open”.",
+    not_found: "Na tym komputerze nie ma T3 Code, Claude Code ani Codex.", format_changed: "Wątki są teraz zapisywane inaczej i ta mapa jeszcze tego nie rozumie.", unreadable: "Nie można teraz odczytać twoich wątków.", timeout: "Czytanie wątków trwa zbyt długo.",
+    readerFailed: (app, code) => `Nie udało się odczytać ${app} (${code}).`, noProject: "Bez projektu", copied: "Polecenie skopiowane. Wklej je w terminalu, w folderze projektu.", byHand: "Skopiuj ręcznie:" } };
+
+MORE["pt-BR"] = { permission: "espera sua permissão", input: "espera sua resposta", asks: "pergunta a você", quota: "sem cota, pela metade", cut: "ficou pela metade", unseen: "terminada, não vista", working: "trabalhando", done: "terminada", unknown: "desconhecido", new: "não começou",
+  yours: (n) => n === 1 ? "1 espera você" : `${n} esperam você`, none: "Nada espera você", going: (n) => `${n} trabalhando`, open: (n) => n === 1 ? "1 aberta" : `${n} abertas`,
+  agents: (n) => n === 1 ? "1 subagente" : `${n} subagentes`, review: "revisão interrompida, não repetida", ungrouped: "Sem grupo", close: (n) => `+${n} para fechar`, less: "Recolher",
+  out: (a, t) => t ? `${a} está sem cota até ${t}.` : `${a} está sem cota, sem hora de volta.`, full: "Ampliar", inline: "Reduzir", empty: "Nenhuma conversa aberta.", loading: "Lendo suas conversas…",
+  resume: "Retomar", sending: "Enviando…", delivered: "Enviado", failed: "Não foi possível enviar", check: "Confira na conversa antes de repetir", changed: "A conversa mudou", autoResume: "Vai retomar sozinha",
+  down: "O serviço do mapa não responde. Peça “abra o mapa” em uma conversa para iniciar.", old: "Sem conexão com o serviço: o que você vê pode ser antigo.", key: "Este mapa é de uma instalação anterior. Peça “abra o mapa” de novo.",
+  not_found: "O T3 Code não está neste computador.", format_changed: "O T3 Code mudou a forma de guardar as conversas e este mapa ainda não a entende.", unreadable: "Não é possível ler as conversas do T3 Code agora.", timeout: "A leitura das conversas está demorando demais.", now: "agora", tree: "Mapa de conversas",
+  tab: { down: "O serviço do mapa não responde. Execute “waitdeck-map open” para iniciar.", key: "Este mapa é de uma instalação anterior. Execute “waitdeck-map open” de novo.",
+    not_found: "T3 Code, Claude Code e Codex não estão neste computador.", format_changed: "A forma de guardar as conversas mudou e este mapa ainda não a entende.", unreadable: "Não é possível ler suas conversas agora.", timeout: "A leitura das conversas está demorando demais.",
+    readerFailed: (app, code) => `Não foi possível ler ${app} (${code}).`, noProject: "Sem projeto", copied: "Comando copiado. Cole em um terminal, na pasta do projeto.", byHand: "Copie à mão:" } };
+
+MORE.ru = { permission: "ждёт вашего разрешения", input: "ждёт вашего ответа", asks: "спрашивает вас", quota: "квота кончилась, не доделано", cut: "не доделано", unseen: "готово, не просмотрено", working: "в работе", done: "готово", unknown: "неизвестно", new: "не начато",
+  yours: (n) => n % 10 === 1 && n % 100 !== 11 ? `${n} ждёт вас` : `${n} ждут вас`, none: "Вас ничего не ждёт", going: (n) => `${n} в работе`, open: (n) => `открыто: ${n}`,
+  agents: (n) => `субагентов: ${n}`, review: "проверка прервана и не повторена", ungrouped: "Без группы", close: (n) => `+${n} закрыть`, less: "Свернуть",
+  out: (a, t) => t ? `${a}: квота исчерпана до ${t}.` : `${a}: квота исчерпана, срок неизвестен.`, full: "Развернуть", inline: "Уменьшить", empty: "Открытых бесед нет.", loading: "Читаю ваши беседы…",
+  resume: "Продолжить", sending: "Отправка…", delivered: "Отправлено", failed: "Не удалось отправить", check: "Проверьте в беседе, прежде чем повторять", changed: "Беседа изменилась", autoResume: "Продолжится сама",
+  down: "Служба карты не отвечает. Попросите в беседе «открой карту», и она запустится.", old: "Нет связи со службой: то, что вы видите, могло устареть.", key: "Эта карта от прежней установки. Попросите ещё раз «открой карту».",
+  not_found: "На этом компьютере нет T3 Code.", format_changed: "T3 Code теперь хранит беседы иначе, и эта карта пока этого не понимает.", unreadable: "Сейчас не удаётся прочитать беседы T3 Code.", timeout: "Чтение бесед занимает слишком много времени.", now: "сейчас", tree: "Карта бесед",
+  units: ["мин", "ч", "д"],
+  tab: { down: "Служба карты не отвечает. Выполните «waitdeck-map open», чтобы запустить её.", key: "Эта карта от прежней установки. Выполните «waitdeck-map open» ещё раз.",
+    not_found: "На этом компьютере нет T3 Code, Claude Code и Codex.", format_changed: "Беседы теперь хранятся иначе, и эта карта пока этого не понимает.", unreadable: "Сейчас не удаётся прочитать ваши беседы.", timeout: "Чтение бесед занимает слишком много времени.",
+    readerFailed: (app, code) => `Не удалось прочитать ${app} (${code}).`, noProject: "Без проекта", copied: "Команда скопирована. Вставьте её в терминал, в папке проекта.", byHand: "Скопируйте вручную:" } };
+
+MORE.sv = { permission: "behöver ditt tillstånd", input: "behöver ditt svar", asks: "frågar dig", quota: "slut på kvot, ofärdig", cut: "blev ofärdig", unseen: "klar, inte sedd", working: "arbetar", done: "klar", unknown: "okänt", new: "inte påbörjad",
+  yours: (n) => `${n} väntar på dig`, none: "Inget väntar på dig", going: (n) => `${n} arbetar`, open: (n) => n === 1 ? "1 öppen" : `${n} öppna`,
+  agents: (n) => n === 1 ? "1 underagent" : `${n} underagenter`, review: "granskning avbruten, inte omgjord", ungrouped: "Ingen grupp", close: (n) => `+${n} att stänga`, less: "Fäll ihop",
+  out: (a, t) => t ? `${a} har slut på kvot till ${t}.` : `${a} har slut på kvot, okänt hur länge.`, full: "Förstora", inline: "Förminska", empty: "Inga öppna trådar.", loading: "Läser dina trådar…",
+  resume: "Återuppta", sending: "Skickar…", delivered: "Skickat", failed: "Gick inte att skicka", check: "Kolla i tråden innan du försöker igen", changed: "Tråden har ändrats", autoResume: "Fortsätter av sig själv",
+  down: "Kartans tjänst svarar inte. Be om ”öppna kartan” i en tråd så startar den.", old: "Ingen kontakt med tjänsten: det du ser kan vara gammalt.", key: "Den här kartan hör till en tidigare installation. Be om ”öppna kartan” igen.",
+  not_found: "T3 Code finns inte på den här datorn.", format_changed: "T3 Code har ändrat hur trådar sparas och kartan förstår det inte än.", unreadable: "Trådarna i T3 Code går inte att läsa just nu.", timeout: "Det tar för lång tid att läsa trådarna.", now: "nu", tree: "Karta över trådar",
+  tab: { down: "Kartans tjänst svarar inte. Kör ”waitdeck-map open” för att starta den.", key: "Den här kartan hör till en tidigare installation. Kör ”waitdeck-map open” igen.",
+    not_found: "T3 Code, Claude Code och Codex finns inte på den här datorn.", format_changed: "Sättet att spara trådar har ändrats och kartan förstår det inte än.", unreadable: "Dina trådar går inte att läsa just nu.", timeout: "Det tar för lång tid att läsa trådarna.",
+    readerFailed: (app, code) => `${app} gick inte att läsa (${code}).`, noProject: "Inget projekt", copied: "Kommandot är kopierat. Klistra in det i en terminal, i projektets mapp.", byHand: "Kopiera för hand:" } };
+
+MORE.zh = { permission: "等你许可", input: "等你回答", asks: "向你提问", quota: "额度用完，未完成", cut: "中途停下", unseen: "已完成，未查看", working: "进行中", done: "已完成", unknown: "未知", new: "未开始",
+  yours: (n) => `${n} 个等你处理`, none: "没有什么在等你", going: (n) => `${n} 个进行中`, open: (n) => `${n} 个打开`,
+  agents: (n) => `${n} 个子智能体`, review: "审查中断，未重做", ungrouped: "未分组", close: (n) => `另有 ${n} 个可以关闭`, less: "收起",
+  out: (a, t) => t ? `${a} 的额度已用完，${t} 恢复。` : `${a} 的额度已用完，恢复时间未知。`, full: "放大", inline: "缩小", empty: "没有打开的对话。", loading: "正在读取你的对话…",
+  resume: "继续", sending: "正在发送…", delivered: "已发送", failed: "未能发送", check: "重试前请先查看对话", changed: "对话已变化", autoResume: "会自动继续",
+  down: "地图服务没有响应。在对话中说“打开地图”即可启动。", old: "未连接到服务：你看到的可能是旧内容。", key: "这个地图来自之前的安装。请再说一次“打开地图”。",
+  not_found: "这台电脑上没有 T3 Code。", format_changed: "T3 Code 改变了保存对话的方式，这个地图还不能识别。", unreadable: "现在无法读取 T3 Code 的对话。", timeout: "读取对话花费的时间太长。", now: "现在", tree: "对话地图",
+  units: ["分钟", "小时", "天"],
+  tab: { down: "地图服务没有响应。运行“waitdeck-map open”来启动它。", key: "这个地图来自之前的安装。请再次运行“waitdeck-map open”。",
+    not_found: "这台电脑上没有 T3 Code、Claude Code 或 Codex。", format_changed: "对话的保存方式变了，这个地图还不能识别。", unreadable: "现在无法读取你的对话。", timeout: "读取对话花费的时间太长。",
+    readerFailed: (app, code) => `无法读取 ${app}（${code}）。`, noProject: "无项目", copied: "命令已复制。请粘贴到项目文件夹的终端中。", byHand: "请手动复制：" } };
+
 // Opened as a file in a browser there is no T3 Code around: nothing is told to a parent, and every program is asked for.
 const LOOSE = true;
 const FEED = LOOSE ? new URL("all", URL_) : URL_;
@@ -157,8 +265,10 @@ const LOOSE_WORDS = {
     readerFailed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
 };
 let copied = null;
-let lang = /^es/i.test(WAITDECK_LANG) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
-const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => (LOOSE ? { ...WORDS[lang], ...LOOSE_WORDS[lang] } : WORDS[lang]);
+const SET = ""; // the language of the person's tools, if they chose one
+const langOf = (said) => (/^zh-(hant|tw|hk|mo)/i.test(said) ? null : ["es", ...Object.keys(MORE)].find((l) => l.slice(0, 2) === String(said).slice(0, 2).toLowerCase())) ?? "en";
+let lang = langOf(SET || WAITDECK_LANG), mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
+const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => ({ ...WORDS.en, ...(WORDS[lang] ?? MORE[lang]), ...(LOOSE && { ...LOOSE_WORDS.en, ...(LOOSE_WORDS[lang] ?? MORE[lang].tab) }) });
 // Everything that comes from a conversation goes in as text, never as HTML.
 const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text !== undefined) e.textContent = text; return e; };
 
@@ -168,7 +278,7 @@ const tell = (message) => { if (!LOOSE) parent.postMessage({ jsonrpc: "2.0", ...
 const ask = (method, params) => new Promise((ok, fail) => { const id = `map-${next++}`; waiting.set(id, { ok, fail }); tell({ id, method, params }); });
 function host(context = {}) {
   for (const [name, value] of Object.entries(context.styles?.variables ?? {})) if (value) document.documentElement.style.setProperty(name, value);
-  if (context.locale) lang = /^es/i.test(context.locale) ? "es" : "en";
+  if (context.locale && !SET) lang = langOf(context.locale);
   if (context.displayMode) mode = context.displayMode;
   if (context.availableDisplayModes) modes = context.availableDisplayModes;
   draw(true);
@@ -185,7 +295,8 @@ addEventListener("message", ({ source, data: m }) => {
 /* Drawing */
 function ago(at) {
   const min = Math.floor((Date.now() - Date.parse(at)) / 60000);
-  return !(min >= 1) ? w().now : min < 60 ? `${min} min` : min < 2880 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`;
+  const [m, h, d] = w().units ?? ["min", "h", "d"];
+  return !(min >= 1) ? w().now : min < 60 ? `${min} ${m}` : min < 2880 ? `${Math.floor(min / 60)} ${h}` : `${Math.floor(min / 1440)} ${d}`;
 }
 function clock(at) {
   const date = new Date(at), today = date.toDateString() === new Date().toDateString();
@@ -251,7 +362,7 @@ function draw(force) {
   if (modes.includes("fullscreen")) { const b = el("button", "", mode === "fullscreen" ? w().inline : w().full); b.dataset.key = "mode"; head.append(b); }
   // One piece for each open thread, in the colour of its state: how the day looks before reading anything.
   const order = ["permission", "input", "asks", "cut", "quota", "unseen", "working"], rank = (t) => (order.indexOf(t.state) + 1 || 99), bar = el("div", "all");
-  bar.setAttribute("aria-hidden", "true");
+  bar.setAttribute("aria-hidden", "true"); bar.style.gap = `${Math.min(3, 120 / totals.open)}px`; // with a hundred threads the gaps alone would not fit in a phone
   bar.append(...data.projects.flatMap((p) => p.groups.flatMap((g) => g.threads)).sort((a, b) => rank(a) - rank(b)).map((t) => el("i", t.state)));
   if (bar.childElementCount) head.append(bar);
   if (data.error) notes.append(el("p", "note bad", w()[data.error] ?? w().unreadable));
@@ -292,7 +403,7 @@ function branches() {
       const label = box(group.querySelector(".label")), lead = group.querySelector(".thread.yours") ?? group.querySelector(".thread.working") ?? group.querySelector(".thread");
       add(wide ? across(from.r + 8, from.y, label.l - 8, label.y) : down(from.l + 7, from.b + 2, label.l - 6, label.y), lead?.classList.contains("yours"), lead?.classList[1] ?? "");
       for (const node of group.querySelectorAll(".threads > *")) {
-        const to = box(node), you = node.classList.contains("yours");
+        const to = box(node.querySelector(".thread") ?? node), you = node.classList.contains("yours");
         add(narrow ? down(label.l + 5, label.b + 1, to.l + 2, to.y) : across(label.r + 8, label.y, to.l, to.y), you, node.querySelector(".thread")?.classList[1] ?? "");
       }
     }
@@ -324,7 +435,7 @@ async function resumeThread(id, rev) {
   let status = "check";
   try {
     const res = await call(new URL("resume", URL_), {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, rev, attempt, lang }), signal: AbortSignal.timeout(90_000),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, rev, attempt, lang: lang === "es" ? "es" : "en" }), signal: AbortSignal.timeout(90_000),
     });
     if (res.status === 409) status = res.json().error === "quota" ? null : "changed"; // the quota is told by the map itself
     else if ([400, 403, 413, 415, 425].includes(res.status)) status = "failed"; // not 401: it is not signed, so it proves nothing

@@ -108,7 +108,7 @@ Hay varias herramientas buenas que enseñan qué agente espera, y algunas permit
 
 ## Privacidad
 
-Todo se queda en tu ordenador: sin cuenta, sin telemetría y sin internet. Solo lee, salvo que lo abras con `--allow-replies`. Más en [SECURITY.md](SECURITY.md).
+Todo se queda en tu ordenador: sin cuenta, sin telemetría y sin internet. Solo lee, salvo que lo abras con `--allow-replies` o dejes que el mapa retome hilos con `node bin/waitdeck-map.js allow-resume`. Más en [SECURITY.md](SECURITY.md).
 
 ## Colaborar
 

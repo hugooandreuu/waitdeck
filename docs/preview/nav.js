@@ -12,7 +12,10 @@
     .site-nav p { flex-basis: 100%; margin: 6px 0 8px; opacity: .75; }`;
   nav.className = "site-nav";
   const { known, use } = globalThis.WAITDECK_LANGS;
+  let drawn = null;
   const draw = () => use(known(document.documentElement.lang) ?? "en", (lang) => {
+    if (lang === drawn) return; // the page says its language again each time it draws, and the links must keep the focus
+    drawn = lang;
     const T = globalThis.WAITDECK_I18N[lang].site;
     nav.setAttribute("aria-label", T.nav);
     nav.replaceChildren(...[["../", "Waitdeck"], ["index.html", T.round], ["map.html", T.map], ["../#start", T.get]].map(([href, text]) => {

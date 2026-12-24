@@ -10,7 +10,7 @@
   // The small words that every text has. The ones of another alphabet are told by their letters.
   const SMALL = Object.entries({
     es: "el la los las que de del para por con una es está esta son pero como cuando hay ya más sin tu lo se al",
-    en: "the and is to of for with it you your this that are should do does which what before have has was in on",
+    en: "the and is to of for with it you your this that are should do does which what before have has was in on i can want would",
     de: "der die das und ist ich nicht ein eine einen zu den dem mit für auf im du wir soll sind auch oder noch wird aber",
     fr: "le la les des et est un une pour dans qui pas sur je vous tu avec du de ce il au ou sont cette mais plus que",
     pl: "i w z na nie się jest że czy jak od po ale są lub tego ma być przez teraz już dla",

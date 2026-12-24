@@ -108,7 +108,7 @@ Several good tools show which agent is waiting, and some let you launch and cont
 
 ## Privacy
 
-Everything stays on your computer: no account, no telemetry, no internet. It is read-only unless you pass `--allow-replies`. Details in [SECURITY.md](SECURITY.md).
+Everything stays on your computer: no account, no telemetry, no internet. It is read-only unless you pass `--allow-replies` or let the map resume threads with `node bin/waitdeck-map.js allow-resume`. Details in [SECURITY.md](SECURITY.md).
 
 ## Contribute
 

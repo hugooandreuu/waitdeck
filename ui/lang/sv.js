@@ -184,7 +184,7 @@ globalThis.WAITDECK_I18N.sv = {
     dropLost: "Kasta dem",
     cutoff: (app) => `Det fortsätter. Resten finns i ${app}.`,
     yourReply: "Det här kommer den att läsa",
-    answers: "svar",
+    answers: () => "svar",
     sendTo: (app) => `Skicka till ${app}`,
     askAgain: "Försök igen utan att skicka dubbelt",
     absent: "Det kom inte fram",
