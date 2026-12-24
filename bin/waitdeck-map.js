@@ -7,11 +7,14 @@ import { parseArgs } from "node:util";
 import { connector, install, places, removeStartup, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
 import { createMapService, isRunning, readConfig } from "../src/map/service.js";
 import { createMcp, serveStdio } from "../src/map/mcp.js";
+import { openPage, writeMapPage } from "../src/map/open.js";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const SELF = fileURLToPath(import.meta.url);
 const HELP = `waitdeck-map ${version}
-A live map of your open T3 Code threads, inside T3 Code.
+A live map of your open threads: inside T3 Code, or in your browser with Claude Code and Codex too.
+
+  waitdeck-map open          show the map in your browser; T3 Code is not needed
 
   waitdeck-map install       Windows: copy the program to ~/.waitdeck/app, start it now and at sign-in
   waitdeck-map uninstall     remove all that; the port and key stay, unless --all
@@ -40,7 +43,8 @@ try {
 const port = values.port === undefined ? undefined : Number(values.port);
 if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) die("--port must be a number from 1 to 65535.");
 const at = places({ home: values.home, startup: values.startup, userHome: homedir() });
-const env = { home: at.home, platform: process.platform, now: () => Date.now() };
+const env = { home: at.home, platform: process.platform, now: () => Date.now(),
+  claudeHome: values.home ? undefined : process.env.CLAUDE_CONFIG_DIR, codexHome: values.home ? undefined : process.env.CODEX_HOME };
 
 /** Starts the service on its own, so that it outlives the session that needed it. */
 async function ensure() {
@@ -49,6 +53,16 @@ async function ensure() {
   spawn(process.execPath, [SELF, "serve", ...at.flags], { detached: true, stdio: "ignore", windowsHide: true, cwd: homedir() }).on("error", () => {}).unref();
   for (const end = Date.now() + 6_000; Date.now() < end;) { await pause(250); if (await isRunning(config)) return true; }
   return false;
+}
+
+/** Whether the service that is on is recent enough to serve the page in a browser. */
+async function servesBrowser() {
+  const { port: at, token } = readConfig(env);
+  try {
+    const res = await fetch(`http://127.0.0.1:${at}/map/v1/all`, { headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(20_000) });
+    await res.body?.cancel();
+    return res.status !== 404;
+  } catch { return true; } // slow is not old: the page says what happens
 }
 
 /** What to type in T3 Code, and where. */
@@ -74,6 +88,11 @@ async function run() {
     console.log(`The map is being served on this computer, port ${config.port}. Ctrl+C stops it.`);
   } else if (command === "mcp") {
     serveStdio(createMcp({ config: () => readConfig(env), version, ensure }), process.stdin, process.stdout);
+  } else if (command === "open") {
+    if (!await ensure()) die("The map's service did not start.");
+    if (!await servesBrowser()) die("The map's service that is running is from an older version. Run \"waitdeck-map install\" again, or stop it, and then \"waitdeck-map open\".");
+    const url = writeMapPage(env);
+    console.log(await openPage(url) ? "Opened in your browser." : `Open this file in your browser: ${url}`);
   } else if (command === "autostart" || command === "no-autostart") {
     if (process.platform !== "win32") die("Only on Windows for now. Elsewhere, add \"waitdeck-map serve\" to your session's startup.");
     if (command === "autostart") { writeStartup(at, SELF); console.log(`Done: ${at.startup}`); } else { removeStartup(at); console.log("Removed."); }

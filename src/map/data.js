@@ -1,5 +1,7 @@
-// Turns the threads T3 Code has open into the small object the map draws: project, group, thread, and one line for each.
-// Only that line leaves the conversations. No messages, commands, folders or files.
+// Turns the open threads into the small object the map draws: project, group, thread, and one line for each.
+// Only that line and the title leave the conversations. No messages, commands, files or whole folders.
+import { createHash } from "node:crypto";
+import { UUID } from "../adapters/util.js";
 import { readAsks } from "../core/asks.js";
 import { revisionOf } from "../state.js";
 
@@ -10,6 +12,12 @@ const LINE = 140;
 const OLD = 8 * HOUR; // a finished thread seen this long ago is only waiting to be closed
 const REVIEW = /\b(?:review(?:er|ing)?|audit(?:or|ing)?|revisa(?:r)?|revisi[oó]n|revisor|auditor[ií]a|audita(?:r)?)(?![\p{L}])/iu;
 const ms = (at) => (at ? Date.parse(at) : NaN);
+
+/** Claude Code and Codex: nobody is told what was seen, and the only way back to a session is their terminal. */
+const APPS = {
+  claude: { name: "Claude Code", resume: (id) => `claude --resume ${id}` },
+  codex: { name: "Codex", resume: (id) => `codex resume ${id}` },
+};
 
 /** Prose of a Markdown text on one line, without what cannot be read in one: code, tables, headings, addresses, folders. */
 function prose(markdown) {
@@ -55,7 +63,7 @@ function standing(s, helpers, now) {
   if (s.state === "error") return { state: s.stateReason === "quota" ? "quota" : "cut", yours: true, since: s.since, line: lineOf(s.turns.at(-1)?.asked) };
   if (ask) return { state: "asks", yours: true, since: s.since, line: short(prose(ask.text)) };
   if (s.state !== "done") return { state: s.turns.length ? "unknown" : "new", yours: false, since: s.since, line: lineOf(s.lastText) };
-  const seen = ms(s.place?.visitedAt) >= ms(s.place?.endedAt ?? s.since);
+  const seen = Object.hasOwn(APPS, s.harness) || ms(s.place?.visitedAt) >= ms(s.place?.endedAt ?? s.since);
   return { state: seen ? "done" : "unseen", yours: false, since: s.since, line: lineOf(s.lastText) };
 }
 
@@ -88,6 +96,32 @@ function link(environmentId, threadId) {
   return environmentId ? `https://app.t3.codes/threads/${part(environmentId)}/${part(threadId)}` : null;
 }
 
+/** One spelling for a folder, to compare it. It never leaves this file. */
+function folderKey(cwd) {
+  if (!cwd) return "";
+  const path = cwd.replaceAll("\\", "/").replace(/(?<=.)\/+$/, "");
+  return /^(?:[a-z]:|\/\/)/i.test(path) ? path.toLowerCase() : path;
+}
+
+/**
+ * Where a session of Claude Code or Codex goes: with the T3 Code project that works in that very folder, if there is only one.
+ * Otherwise on its own, under the name of the folder: two folders with the same name are not taken for one.
+ */
+function projectFinder(sessions) {
+  const known = new Map();
+  for (const s of sessions) {
+    const key = folderKey(s.cwd), id = s.place?.projectId;
+    if (!key || !id) continue;
+    if (!known.has(key)) known.set(key, new Map());
+    known.get(key).set(id, s.place.projectName ?? s.project);
+  }
+  return (s) => {
+    const key = folderKey(s.cwd), there = known.get(key);
+    if (there?.size === 1) return [...there][0];
+    return [`dir:${createHash("sha256").update(key).digest("base64url").slice(0, 16)}`, key ? s.project : ""];
+  };
+}
+
 export function buildMap({ sessions, now, names = {}, error = null, canResume = false }) {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const rootOf = (s) => {
@@ -104,17 +138,22 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
   const limits = quotas(sessions, names, now);
   const quotaByAccount = new Map(limits.map(({ id, account, until }) => [id, { account, until }]));
   const totals = { yours: 0, working: 0, open: 0 };
+  const elsewhere = projectFinder(sessions), shown = new Map();
   for (const s of sessions) {
     if (s.closed || rootOf(s) !== s || ms(s.place?.snoozedUntil) > now) continue;
     if (s.place?.pinned && /^(?:mapa|map)$/i.test(s.title.trim())) continue; // the thread that holds the map
     const mine = helpers.get(s.id) ?? [];
     const at = standing(s, mine.filter((c) => !c.closed), now);
+    const app = Object.hasOwn(APPS, s.harness) ? APPS[s.harness] : null;
     const thread = {
-      id: s.nativeId, title: short(s.title), ...at, href: link(s.place?.environmentId, s.nativeId),
+      id: app ? s.id : s.nativeId, title: short(s.title), ...at, href: app ? null : link(s.place?.environmentId, s.nativeId),
       agents: mine.filter((c) => !c.closed && c.state === "working").length, reviewCut: reviewCut(mine),
-      old: at.state === "done" && now - ms(at.since) > OLD,
+      // Sessions left without an end fold too: nothing but time ever closes them.
+      old: (at.state === "done" || (Boolean(app) && (at.state === "unknown" || at.state === "new"))) && now - ms(at.since) > OLD,
     };
-    if (canResume && (at.state === "cut" || at.state === "quota")) {
+    shown.set(thread, app?.name ?? "T3 Code");
+    if (app && UUID.test(s.nativeId)) thread.command = app.resume(s.nativeId);
+    if (!app && canResume && (at.state === "cut" || at.state === "quota")) {
       if (s.place?.autoResume) thread.resume = { auto: true };
       else if (!s.queued && s.reply === "now") {
         const account = s.place?.nextAccount ?? null;
@@ -125,12 +164,15 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     totals.open++;
     if (thread.yours) totals.yours++;
     if (thread.state === "working" || thread.agents) totals.working++;
-    const pid = s.place?.projectId ?? s.project, gid = s.place?.groupId ?? "";
-    if (!projects.has(pid)) projects.set(pid, { id: pid, name: s.place?.projectName ?? s.project, groups: new Map() });
+    const [pid, name] = app ? elsewhere(s) : [s.place?.projectId ?? s.project, s.place?.projectName ?? s.project];
+    const gid = s.place?.groupId ?? "";
+    if (!projects.has(pid)) projects.set(pid, { id: pid, name, groups: new Map() });
     const { groups } = projects.get(pid);
     if (!groups.has(gid)) groups.set(gid, { id: gid, name: s.place?.groupName ?? null, threads: [] });
     groups.get(gid).threads.push(thread);
   }
+  // Which program a thread is from is only worth saying when there is more than one on screen.
+  if (new Set(shown.values()).size > 1) for (const [thread, app] of shown) thread.app = app;
   const rank = (t) => RANK.indexOf(t.state) + (t.old ? 1 : 0);
   const best = (g) => Math.min(...g.threads.map(rank));
   const list = [...projects.values()].map((p) => {

@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { openPage, writeMapPage } from "../src/map/open.js";
+import { readConfig } from "../src/map/service.js";
+
+function home(t) {
+  const env = { home: mkdtempSync(join(tmpdir(), "waitdeck open ")), platform: process.platform };
+  t.after(() => rmSync(env.home, { recursive: true, force: true }));
+  return env;
+}
+
+test("the page is written whole into the private folder, again and again, and its address is a file", (t) => {
+  const env = home(t), url = writeMapPage(env), { token, port } = readConfig(env);
+  const file = join(env.home, ".waitdeck", "map.html");
+  assert.ok(url.startsWith("file://") && !url.includes(token));
+  assert.equal(fileURLToPath(url), file);
+  assert.equal(writeMapPage(env), url);
+  const page = readFileSync(file, "utf8");
+  assert.ok(page.includes(token) && page.includes(`http://127.0.0.1:${port}/map/v1/state`) && !page.includes("__WAITDECK"));
+  assert.deepEqual(readdirSync(join(env.home, ".waitdeck")).sort(), ["map.html", "map.json"]);
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
+});
+
+test("each system opens it with its own program and no shell, and the key is in no command line", async (t) => {
+  const env = home(t), url = writeMapPage(env), { token } = readConfig(env);
+  const calls = [];
+  const start = (outcome) => (command, args, options) => {
+    calls.push([command, args, options.shell]);
+    const child = Object.assign(new EventEmitter(), { unref() {} });
+    queueMicrotask(() => child.emit(outcome, new Error("none")));
+    return child;
+  };
+  for (const platform of ["win32", "darwin", "linux"]) assert.equal(await openPage(url, { platform, start: start("spawn") }), true);
+  assert.deepEqual(calls, [["rundll32.exe", ["url.dll,FileProtocolHandler", url], false], ["open", [url], false], ["xdg-open", [url], false]]);
+  assert.ok(!JSON.stringify(calls).includes(token));
+  assert.equal(await openPage(url, { platform: "linux", start: start("error") }), false);
+  assert.equal(await openPage(url, { platform: "linux", start: () => { throw new Error("no"); } }), false);
+  assert.throws(() => openPage("https://elsewhere.test", { start: start("spawn") }), /own file/);
+});

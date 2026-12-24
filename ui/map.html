@@ -48,8 +48,11 @@ path { fill: none; stroke: var(--line); stroke-width: 1.5 } path.you { stroke: v
 @keyframes on { 50% { opacity: .25 } }
 @media (prefers-reduced-motion: reduce) { .working .state::before { animation: none } }
 .more { color: var(--soft) }
+.thread.still { cursor: default } .thread.still:hover { background: none }
+.resume-note.command { user-select: all; max-width: 60% }
+[data-loose] body { padding: 16px 20px }
 @media (min-width: 1000px) {
-  body { padding: 20px 28px }
+  body, [data-loose] body { padding: 20px 28px }
   .project { display: grid; grid-template-columns: 150px minmax(0, 1fr); column-gap: 40px; align-items: center; margin-bottom: 28px }
   .groups { padding: 0 } .group { grid-template-columns: 170px minmax(0, 1fr); column-gap: 44px }
 }
@@ -77,14 +80,27 @@ const WORDS = {
     down: "The map's service does not answer. Ask “open the map” in a thread to start it.", old: "No connection to the service: what you see may be old.", key: "This map belongs to an earlier installation. Ask “open the map” again.",
     not_found: "T3 Code is not on this computer.", format_changed: "T3 Code changed how it stores threads and this map does not understand it yet.", unreadable: "The threads of T3 Code cannot be read right now.", timeout: "Reading the threads is taking too long.", now: "now", tree: "Thread map" },
 };
+// Opened as a file in a browser there is no T3 Code around: nothing is told to a parent, and every program is asked for.
+const LOOSE = typeof parent !== "undefined" && parent === globalThis;
+const FEED = LOOSE ? new URL("all", URL_) : URL_;
+const LOOSE_WORDS = {
+  es: { down: "El servicio del mapa no responde. Ejecuta «waitdeck-map open» para encenderlo.", key: "Este mapa es de una instalación anterior. Ejecuta «waitdeck-map open» otra vez.",
+    not_found: "No encuentro T3 Code, Claude Code ni Codex en este ordenador.", format_changed: "Ha cambiado la forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer tus hilos.", timeout: "Leer los hilos está tardando demasiado.",
+    failed: (app, code) => `No se ha podido leer ${app} (${code}).`, noProject: "Sin proyecto", copied: "Orden copiada. Pégala en un terminal, en la carpeta del proyecto.", byHand: "Copia a mano:" },
+  en: { down: "The map's service does not answer. Run “waitdeck-map open” to start it.", key: "This map belongs to an earlier installation. Run “waitdeck-map open” again.",
+    not_found: "T3 Code, Claude Code and Codex are not on this computer.", format_changed: "The way threads are stored changed and this map does not understand it yet.", unreadable: "Your threads cannot be read right now.", timeout: "Reading the threads is taking too long.",
+    failed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
+};
+let copied = null;
 let lang = /^es/i.test(navigator.language) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
-const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => WORDS[lang];
+const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => (LOOSE ? { ...WORDS[lang], ...LOOSE_WORDS[lang] } : WORDS[lang]);
+if (LOOSE) document.documentElement.dataset.loose = "";
 // Everything that comes from a conversation goes in as text, never as HTML.
 const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text !== undefined) e.textContent = text; return e; };
 
 /* T3 Code: the frame talks to it with messages. */
 let next = 1; const waiting = new Map();
-const tell = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+const tell = (message) => { if (!LOOSE) parent.postMessage({ jsonrpc: "2.0", ...message }, "*"); };
 const ask = (method, params) => new Promise((ok, fail) => { const id = `map-${next++}`; waiting.set(id, { ok, fail }); tell({ id, method, params }); });
 function host(context = {}) {
   if (context.theme) document.documentElement.dataset.theme = context.theme;
@@ -95,7 +111,7 @@ function host(context = {}) {
   draw(true);
 }
 addEventListener("message", ({ source, data: m }) => {
-  if (source !== parent || m?.jsonrpc !== "2.0") return;
+  if (LOOSE || source !== parent || m?.jsonrpc !== "2.0") return;
   if (m.method === "ui/notifications/host-context-changed") return host(m.params);
   if (m.method === "ui/resource-teardown") { seen = false; read(); return tell({ id: m.id, result: {} }); }
   if (m.method) { if (m.id !== undefined) tell({ id: m.id, error: { code: -32601, message: "Method not found" } }); return; }
@@ -115,15 +131,22 @@ function clock(at) {
   return date.toLocaleString(lang, today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 function threadNode(t) {
-  const node = el("button", `thread ${t.state}${t.yours ? " yours" : ""}`), top = el("div", "top");
+  const still = LOOSE && !t.href && !t.command; // in a browser, a row that can do nothing does not look like a button
+  const node = el(still ? "div" : "button", `thread ${t.state}${t.yours ? " yours" : ""}${still ? " still" : ""}`), top = el("div", "top");
   node.dataset.key = t.id; if (t.href) node.dataset.href = t.href; node.title = t.title;
-  top.append(el("span", "title", t.title), el("span", "state", `${w()[t.state]} · ${ago(t.since)}`));
+  if (LOOSE && t.command) node.dataset.command = t.command;
+  top.append(el("span", "title", t.title), el("span", "state", `${t.app ? `${t.app} · ` : ""}${w()[t.state]} · ${ago(t.since)}`));
   node.append(top);
   const said = el("div", "said", [t.agents && w().agents(t.agents), t.line].filter(Boolean).join(" · "));
   if (t.reviewCut) said.prepend(el("span", "flag", w().review), t.agents || t.line ? " · " : "");
   if (said.textContent) node.append(said);
   const row = el("div", `thread-row${t.yours ? " yours" : ""}`);
   row.append(node);
+  if (copied?.id === t.id) {
+    const note = el("span", `resume-note${copied.ok ? "" : " command"}`, copied.ok ? w().copied : `${w().byHand} ${t.command}`);
+    note.setAttribute("role", "status");
+    row.append(note);
+  }
   if (data.canResume) {
     const previous = resumes.get(t.id), rev = t.resume?.rev;
     const status = previous && (!rev || rev === previous.rev || previous.status === "sending") ? previous.status : null;
@@ -152,7 +175,7 @@ function threadNode(t) {
 }
 function draw(force) {
   if (held) return; // a click under way must find its button where it was
-  const print = JSON.stringify([data && { ...data, generatedAt: 0 }, trouble, lang, mode, modes, [...open], [...resumes], Math.floor(Date.now() / 60000)]);
+  const print = JSON.stringify([data && { ...data, generatedAt: 0 }, trouble, lang, mode, modes, [...open], [...resumes], copied, Math.floor(Date.now() / 60000)]);
   if (!force && print === drawn) return;
   drawn = print;
   document.documentElement.lang = lang;
@@ -166,12 +189,13 @@ function draw(force) {
   head.append(el("span", "", w().open(totals.open)));
   if (modes.includes("fullscreen")) { const b = el("button", "", mode === "fullscreen" ? w().inline : w().full); b.dataset.key = "mode"; head.append(b); }
   if (data.error) notes.append(el("p", "note bad", w()[data.error] ?? w().unreadable));
+  for (const f of data.failed ?? []) notes.append(el("p", "note bad", w().failed(f.app, f.code)));
   if (data.quota.length) notes.append(el("p", "note", data.quota.map((q) => w().out(q.account, q.until && clock(q.until))).join(" ")));
   tree.className = trouble ? "stale" : ""; tree.setAttribute("aria-label", w().tree);
   const kids = [];
   for (const p of data.projects) {
     const project = el("section", "project"), groups = el("div", "groups");
-    project.append(el("h2", "name", p.name), groups);
+    project.append(el("h2", "name", p.name || w().noProject), groups);
     project.firstChild.style.fontSize = "14px";
     for (const g of p.groups) {
       const group = el("div", "group"), threads = el("div", "threads"), key = `${p.id}/${g.id}`;
@@ -253,6 +277,15 @@ async function resumeThread(id, rev) {
   read();
 }
 
+/* In a browser: a session of Claude Code or Codex is not opened, its command is copied. Nothing is sent to it. */
+async function copy(id, command) {
+  let ok = true;
+  try { await navigator.clipboard.writeText(command); } catch { ok = false; } // shown in the row instead
+  const mine = copied = { id, ok };
+  if (ok) setTimeout(() => { if (copied === mine) { copied = null; draw(); } }, 8000);
+  draw(true);
+}
+
 /* T3 Code only follows a link while the click is recent, so nothing is waited for before it. */
 addEventListener("pointerdown", () => { held = true; });
 const release = () => setTimeout(() => { held = false; draw(); });
@@ -269,7 +302,9 @@ document.addEventListener("click", (event) => {
   const b = event.target.closest("button"); if (!b) return;
   if (b.dataset.resume) {
     if (b.getAttribute("aria-disabled") !== "true") resumeThread(b.dataset.resume, b.dataset.rev);
-  } else if (b.dataset.href) ask("ui/open-link", { url: b.dataset.href }).catch(() => {});
+  } else if (b.dataset.command) copy(b.dataset.key, b.dataset.command);
+  else if (b.dataset.href && LOOSE) globalThis.open(b.dataset.href, "_blank", "noopener"); // `open` here is the set of unfolded groups
+  else if (b.dataset.href) ask("ui/open-link", { url: b.dataset.href }).catch(() => {});
   else if (b.dataset.key === "mode") ask("ui/request-display-mode", { mode: mode === "fullscreen" ? "inline" : "fullscreen" }).then((r) => host({ displayMode: r?.mode }), () => {});
   else if (b.dataset.fold) { open.has(b.dataset.fold) ? open.delete(b.dataset.fold) : open.add(b.dataset.fold); held = false; draw(); }
 });
@@ -282,7 +317,7 @@ async function read() {
   if (busy) return;
   const mine = busy = new AbortController(), late = setTimeout(() => mine.abort(), 20000);
   try {
-    const res = await fetch(URL_, { headers: { Authorization: `Bearer ${KEY}` }, credentials: "omit", cache: "no-store", redirect: "error", signal: mine.signal });
+    const res = await fetch(FEED, { headers: { Authorization: `Bearer ${KEY}` }, credentials: "omit", cache: "no-store", redirect: "error", signal: mine.signal });
     if (res.status === 401) trouble = "key";
     else if (!res.ok) throw new Error();
     else { const fresh = await res.json(); if (fresh.schema !== 1) trouble = "key"; else { trouble = null; if (!fresh.error || !data) { data = fresh; if (!fresh.error) forget(); } else data = { ...data, canResume: false, error: fresh.error }; } }
@@ -293,7 +328,7 @@ async function read() {
 document.addEventListener("visibilitychange", read); addEventListener("focus", read);
 new IntersectionObserver(([entry]) => { if (seen !== entry.isIntersecting) { seen = entry.isIntersecting; read(); } }).observe(document.documentElement);
 draw(true); read();
-ask("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "waitdeck-map", version: "0.1.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } })
+if (!LOOSE) ask("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "waitdeck-map", version: "0.1.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } })
   .then((r) => { host(r?.hostContext); tell({ method: "ui/notifications/initialized", params: {} }); sent = 0; size(); }, () => {});
 </script>
 </html>

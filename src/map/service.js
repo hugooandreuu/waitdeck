@@ -5,11 +5,14 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import t3 from "../adapters/t3.js";
-import { within } from "../state.js";
+import claude from "../adapters/claude.js";
+import codex from "../adapters/codex.js";
+import { collect, within } from "../state.js";
 import { buildMap, SCHEMA } from "./data.js";
 
 export const PORT = 39393;
 const PATH = "/map/v1/state";
+const ALL = "/map/v1/all"; // T3 Code, Claude Code and Codex together, for the page in a browser
 const RESUME = "/map/v1/resume";
 const HELLO = "/map/v1/hello/";
 const FRESH_MS = 1_000;
@@ -83,8 +86,8 @@ function sentMarks(env) {
 }
 
 /** The key and permission to resume are read on every request. */
-export function createMapService({ env, key, resume = () => false, adapter = t3 }) {
-  let cache = null, pending = null;
+export function createMapService({ env, key, resume = () => false, adapter = t3, others = [claude, codex] }) {
+  let cache = null, pending = null, rest = null, asking = null;
   const tries = new Map(), marks = sentMarks(env);
   const canResume = () => resume() === true;
   const read = () => {
@@ -100,6 +103,27 @@ export function createMapService({ env, key, resume = () => false, adapter = t3 
     })().finally(() => { pending = null; });
     return pending;
   };
+
+  const readOthers = () => {
+    if (rest && Math.abs(env.now() - rest.at) < FRESH_MS) return rest;
+    asking ??= (async () => {
+      const found = await collect(others, env, LOOK_MS); // each with its own time limit and only a code if it fails
+      rest = { at: env.now(), ...found };
+      return rest;
+    })().finally(() => { asking = null; });
+    return asking;
+  };
+
+  /** Every program there is. One that fails is named with its code, and the others still show. */
+  async function everything() {
+    const [own, more] = await Promise.all([read(), readOthers()]);
+    const readers = [{ name: adapter.name ?? "T3 Code", found: own.error !== "not_found", error: own.error === "not_found" ? null : own.error }, ...more.adapters];
+    const failed = readers.filter((r) => r.error).map((r) => ({ app: r.name, code: r.error }));
+    // An error for the whole map only when nothing at all could be read.
+    const error = readers.some((r) => r.found && !r.error) ? null : failed[0]?.code ?? "not_found";
+    const map = buildMap({ sessions: [...own.sessions, ...more.sessions], names: own.names, now: env.now(), error, canResume: canResume() && !own.error });
+    return { ...map, failed: error ? [] : failed };
+  }
 
   async function send({ id, rev, lang }) {
     let sessions;
@@ -164,7 +188,7 @@ export function createMapService({ env, key, resume = () => false, adapter = t3 
     try { token = key(); } catch { return answer(500); }
     const nonce = req.method === "GET" && req.url.startsWith(HELLO) ? req.url.slice(HELLO.length) : "";
     if (/^[\w-]{22}$/.test(nonce)) return answer(200, JSON.stringify({ proof: proof(token, nonce) }));
-    if (req.url !== PATH && req.url !== RESUME) return answer(404);
+    if (req.url !== PATH && req.url !== ALL && req.url !== RESUME) return answer(404);
     const posting = req.url === RESUME;
     if (posting && origin !== "null") return answer(403); // only the page sends
     const method = posting ? "POST" : "GET";
@@ -175,6 +199,7 @@ export function createMapService({ env, key, resume = () => false, adapter = t3 
     const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
     if (!timingSafeEqual(digest(given), digest(token))) return answer(401, "", cors);
     try {
+      if (req.url === ALL) return answer(200, JSON.stringify(await everything()), cors);
       if (!posting) {
         const { sessions, names, error } = await read();
         return answer(200, JSON.stringify(buildMap({ sessions, names, now: env.now(), error, canResume: canResume() && !error })), cors);

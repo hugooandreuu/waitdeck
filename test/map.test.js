@@ -497,3 +497,184 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   timers.shift()();
   assert.equal(run("held"), false);
 });
+
+const ID = "11111111-2222-4333-8444-555555555555";
+const other = (app, id, fields = {}) => session(app, id, {
+  title: `${app} work`, state: "done", since: back(10), lastActivityAt: back(10), cwd: "/work/api", lastText: "It is done and the tests pass.", turns: [{ asked: "do it" }], ...fields,
+});
+
+test("Claude Code and Codex share the tree: no ids that clash, a mark only with more than one, a command only for a sure id", () => {
+  const map = buildMap({ now: NOW, canResume: true, sessions: [
+    thread(ID, { state: "error", reply: "now" }), other("claude", ID, { state: "error", reply: "now" }), other("codex", ID), other("codex", "x; rm -rf ~") ] });
+  const threads = all(map), by = Object.fromEntries(threads.map((t) => [t.id, t]));
+  assert.deepEqual(Object.keys(by).sort(), [ID, `claude:${ID}`, `codex:${ID}`, "codex:x; rm -rf ~"].sort());
+  assert.deepEqual([by[ID].app, by[`claude:${ID}`].app, by[`codex:${ID}`].app], ["T3 Code", "Claude Code", "Codex"]);
+  assert.deepEqual([by[`claude:${ID}`].command, by[`codex:${ID}`].command, by["codex:x; rm -rf ~"].command, by[ID].command],
+    [`claude --resume ${ID}`, `codex resume ${ID}`, undefined, undefined]);
+  assert.ok(by[ID].resume && !by[`claude:${ID}`].resume && !by[`codex:${ID}`].resume);
+  assert.equal(by[`codex:${ID}`].href, null);
+  assert.equal(all(buildMap({ sessions: [other("claude", ID), other("claude", "b")], now: NOW }))[0].app, undefined);
+  assert.equal(all(buildMap({ sessions: [thread("a")], now: NOW }))[0].app, undefined);
+});
+
+test("what nobody can mark as seen is not \"unseen\", and what was left long ago folds", () => {
+  assert.equal(only(other("claude", "a")).state, "done");
+  assert.equal(only(other("codex", "a", { since: back(600) })).old, true);
+  assert.equal(only(other("codex", "a", { since: back(600), state: "unknown" })).old, true);
+  assert.equal(only(other("codex", "a", { since: back(600), state: "error" })).old, false);
+  assert.equal(only(thread("a", { since: back(600), state: "unknown" })).old, false);
+  assert.equal(all(buildMap({ sessions: [other("claude", "a", { closed: true })], now: NOW })).length, 0);
+});
+
+test("a folder joins a T3 Code project only when it is surely the same, and no whole path travels", () => {
+  const place = (projectId, projectName, id, cwd) => thread(id, { cwd }, { projectId, projectName });
+  const names = (...sessions) => {
+    const map = buildMap({ sessions, now: NOW });
+    assert.ok(!/work|home|Users/i.test(JSON.stringify(map.projects.map((p) => [p.id, p.name]))), "no folders above the last one");
+    return map.projects.map((p) => [p.name, p.groups.flatMap((g) => g.threads).length]).sort();
+  };
+  assert.deepEqual(names(place("p", "Shop", "a", "C:\\Work\\shop-code"), other("claude", "b", { cwd: "c:/work/shop-code/" })), [["Shop", 2]]);
+  assert.deepEqual(names(place("p", "Shop", "a", "/work/shop"), other("claude", "b", { cwd: "/home/shop" })), [["Shop", 1], ["shop", 1]]);
+  assert.deepEqual(names(place("p", "Shop", "a", "/work/x"), place("q", "Web", "c", "/work/x"), other("codex", "b", { cwd: "/work/x" })), [["Shop", 1], ["Web", 1], ["x", 1]]);
+  assert.deepEqual(names(other("claude", "a", { cwd: "/work/api" }), other("codex", "b", { cwd: "/work/api" }), other("codex", "c", { cwd: "/home/api" })), [["api", 1], ["api", 2]]);
+  assert.deepEqual(names(other("claude", "a", { cwd: null })), [["", 1]]);
+});
+
+const reader = (id, name, list, found = true) => ({ id, name, detect: async () => ({ found }), list });
+
+async function mapService(t, options) {
+  const token = "k".repeat(43);
+  const service = createMapService({ env: { home: "nowhere", now: () => NOW }, key: () => token, ...options });
+  const port = await service.listen(0);
+  t.after(() => service.server.close());
+  const call = (path, headers = {}) => fetch(`http://127.0.0.1:${port}/map/v1/${path}`, { headers: { Authorization: `Bearer ${token}`, Origin: "null", ...headers } });
+  return { token, port, call };
+}
+
+test("every program is read at its own address, one that fails is named by its code and T3 Code's address does not change", async (t) => {
+  const { token, call } = await mapService(t, {
+    adapter: reader("t3", "T3 Code", async () => [thread("a")]),
+    others: [reader("claude", "Claude Code", async () => [other("claude", ID)]),
+      reader("codex", "Codex", async () => { throw new Error("C:\\private"); })],
+  });
+  const res = await call("all"), text = await res.text(), map = JSON.parse(text);
+  assert.equal(res.headers.get("access-control-allow-origin"), "null");
+  assert.deepEqual([map.error, map.failed, map.totals.open], [null, [{ app: "Codex", code: "unreadable" }], 2]);
+  assert.ok(!text.includes("private") && !text.includes(token));
+  const state = await (await call("state")).json();
+  assert.deepEqual([all(state).map((x) => [x.id, x.app]), state.failed], [[["a", undefined]], undefined]);
+  assert.equal((await call("all", { Authorization: "" })).status, 401);
+  assert.equal((await call("all", { Origin: "https://evil.test" })).status, 403);
+  assert.equal((await call("all?x=1")).status, 404);
+});
+
+test("with no program there is nothing to find, and one alone is enough", async (t) => {
+  const missing = (id) => reader(id, id, async () => [], false);
+  const none = await mapService(t, { adapter: missing("t3"), others: [missing("claude"), missing("codex")] });
+  const empty = await (await none.call("all")).json();
+  assert.deepEqual([empty.error, empty.failed], ["not_found", []]);
+  const one = await mapService(t, { adapter: missing("t3"), others: [reader("claude", "Claude Code", async () => [other("claude", ID)]), missing("codex")] });
+  const map = await (await one.call("all")).json();
+  assert.deepEqual([map.error, map.failed, map.totals.open, map.canResume], [null, [], 1, false]);
+  const broken = await mapService(t, { adapter: missing("t3"), others: [reader("codex", "Codex", async () => { throw Object.assign(new Error(), { code: "format_changed" }); })] });
+  assert.equal((await (await broken.call("all")).json()).error, "format_changed");
+});
+
+test("a session that T3 Code started is not shown twice by the real readers", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "waitdeck-all-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const projects = join(home, ".claude", "projects", "x"), day = join(home, ".codex", "sessions", "2026", "03", "10");
+  mkdirSync(projects, { recursive: true });
+  mkdirSync(day, { recursive: true });
+  const lines = (rows) => rows.map((row) => JSON.stringify({ timestamp: back(10), ...row })).join("\n") + "\n";
+  for (const [id, entrypoint] of [[ID, "cli"], [ID.replace("1", "9"), "t3-code"]]) writeFileSync(join(projects, `${id}.jsonl`), lines([
+    { type: "user", entrypoint, cwd: "/work/api", message: { content: "Fix the bug" } },
+    { type: "assistant", message: { content: [{ type: "text", text: "Fixed." }], stop_reason: "end_turn" } }]));
+  for (const [id, originator] of [[ID, "codex_cli_rs"], [ID.replace("1", "8"), "T3 Code"]]) writeFileSync(join(day, `rollout-${id}.jsonl`), lines([
+    { type: "session_meta", payload: { id, originator, cwd: "/work/api" } },
+    { type: "event_msg", payload: { type: "user_message", message: "Add a test" } }]));
+  const service = createMapService({ env: { home, platform: "linux", now: () => Date.now(), run: async () => ({ code: 1, stdout: "" }) }, key: () => "k".repeat(43),
+    adapter: reader("t3", "T3 Code", async () => [thread("a")]) });
+  const port = await service.listen(0);
+  t.after(() => service.server.close());
+  const map = await (await fetch(`http://127.0.0.1:${port}/map/v1/all`, { headers: { Authorization: `Bearer ${"k".repeat(43)}` } })).json();
+  assert.deepEqual(all(map).map((x) => x.id).sort(), ["a", `claude:${ID}`, `codex:${ID}`]);
+  assert.deepEqual(map.failed, []);
+});
+
+/** The page's whole script in a made-up browser. `loose` is a tab of its own; otherwise T3 Code's frame. */
+function browser(loose, { language = "es", clipboard } = {}) {
+  const code = mapPage({ port: 1, token: "fixture" }).split("<script>")[1].split("</script>")[0];
+  const handlers = {}, nodes = new Map(), asked = [], told = [], opened = [], written = [];
+  const make = (tag) => ({
+    tag, className: "", children: [], dataset: {}, style: {}, textContent: "",
+    setAttribute() {}, append(...c) { this.children.push(...c); }, prepend(...c) { this.children.unshift(...c); }, replaceChildren(...c) { this.children = c; },
+    closest() { return this; }, querySelector() { return null; }, querySelectorAll() { return []; },
+    getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, height: 0 }; }, get firstChild() { return this.children[0]; },
+  });
+  const world = vm.createContext({
+    navigator: { language, clipboard: { writeText: clipboard ?? (async (text) => { written.push(text); }) } }, URL, URLSearchParams, location: { search: "" }, AbortSignal, AbortController, crypto,
+    document: { documentElement: make("html"), body: make("body"), createElement: make, createElementNS: (_, tag) => make(tag), visibilityState: "visible",
+      addEventListener: (k, h) => { handlers[k] = h; }, querySelectorAll: () => [],
+      getElementById(id) { if (!nodes.has(id)) nodes.set(id, make("div")); return nodes.get(id); } },
+    addEventListener: (k, h) => { handlers[k] = h; }, innerWidth: 800,
+    ResizeObserver: class { observe() {} }, IntersectionObserver: class { observe() {} },
+    setTimeout: () => 0, clearTimeout: () => {},
+    open: (...args) => opened.push(args),
+    fetch: async (url) => { asked.push(String(url)); return { ok: false, status: 500 }; },
+  });
+  if (loose) vm.runInContext("var parent = globalThis", world);
+  else world.parent = { postMessage: (message) => told.push(message.method) };
+  vm.runInContext(code, world);
+  const show = (sessions, extra = {}) => {
+    world.fixture = { ...buildMap({ sessions, now: NOW }), ...extra };
+    vm.runInContext("data = fixture; trouble = null; draw(true);", world);
+  };
+  const find = (node, test) => [node, ...node.children.flatMap((c) => (typeof c === "object" ? find(c, test) : []))].filter((n) => typeof n === "object" && test(n));
+  const rows = () => find(nodes.get("tree"), (n) => n.className.startsWith("thread "));
+  const texts = () => [...nodes.values()].flatMap((root) => find(root, () => true).map((n) => n.textContent));
+  const click = (target) => handlers.click({ target });
+  return { asked, told, opened, written, show, rows, texts, click, find, nodes, run: (source) => vm.runInContext(source, world) };
+}
+
+test("in a browser tab the page asks for every program, tells no parent, opens links apart and copies commands", async () => {
+  const page = browser(true);
+  await new Promise(setImmediate);
+  assert.deepEqual(page.asked, ["http://127.0.0.1:1/map/v1/all"]);
+  assert.match(page.texts().join(" "), /waitdeck-map open/);
+  const hostile = "<img src=x onerror=alert(1)>";
+  page.show([thread("a", { title: hostile }), other("codex", ID), other("claude", "no-command")], { failed: [{ app: "Codex", code: "timeout" }] });
+  const row = (title) => page.rows().find((r) => r.title === title);
+  assert.deepEqual([row(hostile).tag, row("codex work").tag, row("claude work").tag], ["button", "button", "div"]);
+  assert.ok(page.texts().includes(hostile), "as text, never as HTML");
+  assert.ok(page.texts().some((x) => x === "No se ha podido leer Codex (timeout)."));
+  assert.ok(page.texts().some((x) => x.startsWith("Codex · terminado")));
+  page.click(row(hostile));
+  assert.deepEqual(page.opened, [["https://app.t3.codes/threads/env/a", "_blank", "noopener"]]);
+  page.click(row("codex work"));
+  await new Promise(setImmediate);
+  assert.deepEqual(page.written, [`codex resume ${ID}`]);
+  assert.ok(page.texts().some((x) => x.startsWith("Orden copiada")));
+  assert.deepEqual([page.told, page.asked.length], [[], 1]);
+});
+
+test("a browser that refuses the clipboard shows the command, in its own language", async () => {
+  const page = browser(true, { language: "en-GB", clipboard: async () => { throw new Error("denied"); } });
+  page.show([other("claude", ID, { cwd: null })]);
+  page.click(page.rows()[0]);
+  await new Promise(setImmediate);
+  assert.ok(page.texts().includes(`Copy by hand: claude --resume ${ID}`));
+  assert.ok(page.texts().includes("No project"));
+});
+
+test("inside T3 Code the page is as before: it reads T3 Code alone, talks to its parent and every row is a button", async () => {
+  const page = browser(false);
+  await new Promise(setImmediate);
+  assert.deepEqual(page.asked, ["http://127.0.0.1:1/map/v1/state"]);
+  assert.ok(page.told.includes("ui/initialize"));
+  page.show([thread("a", {}, { environmentId: null }), thread("b")]);
+  assert.deepEqual(page.rows().map((r) => r.tag), ["button", "button"]);
+  page.click(page.rows().find((r) => r.title === "b"));
+  assert.ok(page.told.includes("ui/open-link"));
+  assert.equal(page.opened.length, 0);
+});
