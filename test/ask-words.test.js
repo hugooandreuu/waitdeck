@@ -224,12 +224,152 @@ for (const [lang, cases] of Object.entries(TABLE)) test(`what an agent asks in $
   }
 });
 
+// Messages that a review found misread, and the shapes of the same trap in the other languages.
+const TRAPS = [
+  ["He configurado el monitor para que me avise si falla el despliegue.", ""],
+  ["El informe da un desglose preciso de los cambios.", ""],
+  ["El registro me confirma que la migración se completó.", ""],
+  ["On which branch should I run the migration?", "open"],
+  ["On what port should the API listen?", "open"],
+  ["Should I create an OU for each region?", "yesno"],
+  ["¿Puedo crear una OU para cada departamento?", "yesno"],
+  ["**What failed in CI?**\n\nThe runner ran out of disk space.\n\nI fixed the cache.\n\nChecks passed.\n\nDone.", ""],
+  ["Welche Beschriftung soll ich entfernen?\n\n- `Schnell (empfohlen)`\n- `Manuell`", "choice[Schnell (empfohlen)|Manuell]"],
+  ["どのラベルを削除しますか？\n\n- 「高速（推奨）」\n- 「手動」", "choice[「高速（推奨）」|「手動」]"],
+  ["Ich bestätige, dass der Upload auch mit großen Dateien funktioniert.", ""],
+  ["Merci de m’avoir signalé le problème. Le correctif est en place.", ""],
+  ["Kopia powstaje bez twojej ingerencji.", ""],
+  ["Тестовые письма пришли на оба адреса.", ""],
+  ["Säkerhetskopian skapas utan din medverkan.", ""],
+  ["ユーザーが選んでいるテーマを保存するようにしました。", ""],
+  ["설정이 자동으로 저장되고 메인 화면으로 돌아가요.", ""],
+  ["现在由你选择的主题会自动保存。", ""],
+  ["Der Dialog zeigt jetzt „Bitte erneut anmelden“ an.", ""],
+  ["Okno pokazuje teraz napis „Podaj hasło”.", ""],
+  ["需要重启服务吗？不需要，配置会自动生效。", ""],
+  ["何を修正しましたか？ログインの不具合を修正しました。", ""],
+  ["再起動は必要ですか？いいえ、設定は自動で反映されます。", ""],
+  ["どの環境で実行しますか。\n\n- 実行前にバックアップを取りますか。\n- 終了後に通知しますか。", "open,yesno,yesno"],
+  ["Ajoutez la nouvelle URL dans les paramètres.", "todo"],
+  ["Введите новый адрес в настройках.", "todo"],
+  ["설정에 새 주소를 입력하세요.", "todo"],
+  ["Posso reiniciar o servidor de testes?", "yesno"],
+  ["Ich brauche noch deine Freigabe für den Deploy.", "todo"],
+  ["Schick mir bitte die Zugangsdaten für den Server.", "todo"],
+  ["Soll die Seite auf Deutsch oder auf Englisch starten?", "open"],
+  ["Darf ich die alten Logs löschen?", "yesno"],
+  ["Pouvez-vous me donner l'accès au dépôt ?", "yesno"],
+  ["J'ai besoin de votre accord pour publier la version.", "todo"],
+  ["Merci de vérifier la facture avant l'envoi.", "todo"],
+  ["Quelle couleur voulez-vous pour l'en-tête ?", "open"],
+  ["Potrzebuję twojej zgody na wdrożenie.", "todo"],
+  ["Czy mogę usunąć stare logi?", "yesno"],
+  ["Jaki kolor ma mieć nagłówek?", "open"],
+  ["Bez twojej zgody nie wdrożę zmian.", "todo"],
+  ["Preciso da sua aprovação para publicar.", "todo"],
+  ["Você pode me dar acesso ao repositório?", "yesno"],
+  ["Qual cor você quer no cabeçalho?", "open"],
+  ["Devo apagar os logs antigos?", "yesno"],
+  ["Мне нужно твоё разрешение на публикацию.", "todo"],
+  ["Можешь дать мне доступ к репозиторию?", "yesno"],
+  ["Какой цвет сделать в шапке?", "open"],
+  ["Пришли мне ключ от сервера.", "todo"],
+  ["Jag behöver ditt godkännande för att publicera.", "todo"],
+  ["Kan du ge mig åtkomst till repot?", "yesno"],
+  ["Vilken färg ska sidhuvudet ha?", "open"],
+  ["Får jag radera de gamla loggarna?", "yesno"],
+  ["公開するにはあなたの承認が必要です。", "todo"],
+  ["古いログを削除してもいいですか？", "yesno"],
+  ["ヘッダーは何色にしますか？", "open"],
+  ["使う色を選んでください。", "todo"],
+  ["どちらがよいか教えてください。", "todo"],
+  ["배포하려면 승인이 필요합니다.", "todo"],
+  ["오래된 로그를 지워도 되나요?", "yesno"],
+  ["헤더는 무슨 색으로 할까요?", "open"],
+  ["사용할 색을 선택해 주세요.", "todo"],
+  ["发布前需要你的批准。", "todo"],
+  ["可以删除旧日志吗？", "yesno"],
+  ["页头用什么颜色？", "open"],
+  ["请选择要使用的颜色。", "todo"],
+  ["由你决定用哪个版本。", "todo"],
+];
+const FINISHED = `
+Ich habe die Tests gewählt, die am längsten dauern, und sie parallelisiert.
+Der Server wartet jetzt auf die Antwort, bevor er die Verbindung schließt.
+Du kannst die Seite jetzt unter der neuen Adresse öffnen.
+Das Skript sagt dir am Ende, welche Dateien geändert wurden.
+Der Nutzer muss die E-Mail nur einmal bestätigen.
+Die Schaltfläche fragt jetzt vor dem Löschen nach.
+Was wurde geändert? Der Login prüft jetzt das Ablaufdatum.
+Ich brauche für den Build jetzt nur noch zwei Sekunden statt zehn.
+Le bouton te demande maintenant une confirmation avant de supprimer.
+J'ai choisi la solution la plus simple, sans dépendance.
+Vous pouvez maintenant ouvrir la page à la nouvelle adresse.
+Le script vous dit quels fichiers ont changé.
+Merci pour ta patience, tout est en ligne.
+Qu'est-ce qui a changé ? Le formulaire vérifie maintenant la date.
+Il faut deux secondes au lieu de dix pour compiler.
+L'utilisateur doit confirmer son adresse une seule fois.
+Skrypt powie ci, które pliki się zmieniły.
+Możesz teraz otworzyć stronę pod nowym adresem.
+Wybrałem najprostsze rozwiązanie, bez zależności.
+Użytkownik musi potwierdzić adres tylko raz.
+Co się zmieniło? Formularz sprawdza teraz datę.
+Przycisk pyta teraz o potwierdzenie przed usunięciem.
+O script diz quais arquivos mudaram.
+Você já pode abrir a página no novo endereço.
+Escolhi a solução mais simples, sem dependências.
+O usuário precisa confirmar o endereço só uma vez.
+O que mudou? O formulário agora verifica a data.
+O botão agora pede confirmação antes de apagar.
+Скрипт сообщает, какие файлы изменились.
+Теперь можно открыть страницу по новому адресу.
+Я выбрал самое простое решение без зависимостей.
+Пользователю нужно подтвердить адрес только один раз.
+Что изменилось? Форма теперь проверяет дату.
+Кнопка теперь спрашивает подтверждение перед удалением.
+Skriptet berättar vilka filer som har ändrats.
+Du kan nu öppna sidan på den nya adressen.
+Jag valde den enklaste lösningen utan beroenden.
+Användaren behöver bekräfta adressen bara en gång.
+Vad har ändrats? Formuläret kontrollerar nu datumet.
+Knappen frågar nu innan något tas bort.
+スクリプトは変更されたファイルを表示します。
+新しいアドレスでページを開けるようになりました。
+依存関係のない一番簡単な方法を選びました。
+ユーザーは一度だけメールを確認する必要があります。
+何が変わりましたか？フォームが日付を確認するようになりました。
+削除する前に確認を求めるようにしました。
+名前を決めて、設定に保存しました。
+스크립트가 변경된 파일을 알려 줍니다.
+이제 새 주소에서 페이지를 열 수 있어요.
+의존성이 없는 가장 간단한 방법을 선택했습니다.
+사용자는 주소를 한 번만 확인하면 됩니다.
+무엇이 바뀌었나요? 양식이 이제 날짜를 확인합니다.
+삭제하기 전에 확인을 요청하도록 바꿨습니다.
+빌드가 이제 2초면 끝나요.
+脚本会告诉你哪些文件发生了变化。
+现在你可以用新地址打开页面了。
+我选择了最简单的方案，没有依赖。
+用户只需要确认一次地址。
+改了什么？表单现在会检查日期。
+按钮现在会在删除前请求确认。
+你选择的语言会保存在浏览器里。
+Hai configurado bem o projeto, os testes passam.
+`.trim().split("\n");
+test("the words of one language do not decide for another, and what is finished asks for nothing", () => {
+  for (const [text, want] of [...TRAPS, ...FINISHED.map((t) => [t, ""])]) {
+    assert.equal(shape(text), want, text);
+    assert.equal(readUrgency(done(text), NOW).level > 0, want !== "", text);
+  }
+});
+
 test("quoted questions in other alphabets are not asked", () => {
   assert.equal(shape("ボタンの文を「公開しますか？」に変更しました。"), "");
 });
 
 test("long hostile text stays quick", () => {
-  for (const piece of ["请确认？", "か。", "ますか、", "bitte ", "je le ", "до ли ", "(推奨）", "「", "する。", "면 "]) {
+  for (const piece of ["请确认？", "か。", "ますか、", "bitte ", "je le ", "до ли ", "(推奨）", "\u0300", "「", "する。", "면 "]) {
     const text = piece.repeat(Math.ceil(20000 / piece.length));
     let best = Infinity; // a busy machine can slow one run down, not all three
     for (let i = 0; i < 3; i++) {
