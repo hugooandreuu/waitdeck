@@ -1,0 +1,11 @@
+MORE.ko = { permission: "내 허가를 기다림", input: "내 답을 기다림", asks: "질문이 있음", quota: "한도 소진, 미완료", cut: "도중에 멈춤", unseen: "완료, 아직 안 봄", working: "작업 중", done: "완료", unknown: "알 수 없음", new: "시작 전",
+  yours: (n) => `나를 기다림 ${n}개`, none: "나를 기다리는 것이 없습니다", going: (n) => `작업 중 ${n}개`, open: (n) => `열림 ${n}개`,
+  agents: (n) => `하위 에이전트 ${n}개`, review: "검토 중단, 다시 하지 않음", ungrouped: "그룹 없음", close: (n) => `닫아도 되는 것 ${n}개`, less: "접기",
+  out: (a, t) => t ? `${a}: ${t}까지 사용 한도 없음.` : `${a}: 사용 한도 없음, 돌아오는 시각은 알 수 없음.`, full: "확대", inline: "축소", empty: "열린 스레드가 없습니다.", loading: "스레드를 읽는 중…",
+  resume: "재개", sending: "보내는 중…", delivered: "보냄", failed: "보내지 못했습니다", check: "다시 시도하기 전에 스레드를 확인하세요", changed: "스레드가 바뀌었습니다", autoResume: "자동으로 재개됩니다",
+  down: "지도 서비스가 응답하지 않습니다. 스레드에서 “지도 열어 줘”라고 하면 시작됩니다.", old: "서비스에 연결되지 않았습니다. 보이는 내용이 오래됐을 수 있습니다.", key: "이 지도는 이전 설치의 것입니다. 다시 “지도 열어 줘”라고 하세요.",
+  not_found: "이 컴퓨터에 T3 Code가 없습니다.", format_changed: "T3 Code의 스레드 저장 방식이 바뀌어 이 지도가 아직 이해하지 못합니다.", unreadable: "지금은 T3 Code의 스레드를 읽을 수 없습니다.", timeout: "스레드를 읽는 데 너무 오래 걸립니다.", now: "지금", tree: "스레드 지도",
+  units: ["분", "시간", "일"],
+  tab: { down: "지도 서비스가 응답하지 않습니다. “waitdeck-map open”을 실행해 시작하세요.", key: "이 지도는 이전 설치의 것입니다. “waitdeck-map open”을 다시 실행하세요.",
+    not_found: "이 컴퓨터에 T3 Code, Claude Code, Codex가 없습니다.", format_changed: "스레드 저장 방식이 바뀌어 이 지도가 아직 이해하지 못합니다.", unreadable: "지금은 스레드를 읽을 수 없습니다.", timeout: "스레드를 읽는 데 너무 오래 걸립니다.",
+    readerFailed: (app, code) => `읽지 못함: ${app} (${code}).`, noProject: "프로젝트 없음", copied: "명령을 복사했습니다. 프로젝트 폴더의 터미널에 붙여 넣으세요.", byHand: "직접 복사하세요:" } };

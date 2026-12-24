@@ -1,0 +1,11 @@
+MORE.zh = { permission: "等你许可", input: "等你回答", asks: "向你提问", quota: "额度用完，未完成", cut: "中途停下", unseen: "已完成，未查看", working: "进行中", done: "已完成", unknown: "未知", new: "未开始",
+  yours: (n) => `${n} 个等你处理`, none: "没有什么在等你", going: (n) => `${n} 个进行中`, open: (n) => `${n} 个打开`,
+  agents: (n) => `${n} 个子智能体`, review: "审查中断，未重做", ungrouped: "未分组", close: (n) => `另有 ${n} 个可以关闭`, less: "收起",
+  out: (a, t) => t ? `${a} 的额度已用完，${t} 恢复。` : `${a} 的额度已用完，恢复时间未知。`, full: "放大", inline: "缩小", empty: "没有打开的对话。", loading: "正在读取你的对话…",
+  resume: "继续", sending: "正在发送…", delivered: "已发送", failed: "未能发送", check: "重试前请先查看对话", changed: "对话已变化", autoResume: "会自动继续",
+  down: "地图服务没有响应。在对话中说“打开地图”即可启动。", old: "未连接到服务：你看到的可能是旧内容。", key: "这个地图来自之前的安装。请再说一次“打开地图”。",
+  not_found: "这台电脑上没有 T3 Code。", format_changed: "T3 Code 改变了保存对话的方式，这个地图还不能识别。", unreadable: "现在无法读取 T3 Code 的对话。", timeout: "读取对话花费的时间太长。", now: "现在", tree: "对话地图",
+  units: ["分钟", "小时", "天"],
+  tab: { down: "地图服务没有响应。运行“waitdeck-map open”来启动它。", key: "这个地图来自之前的安装。请再次运行“waitdeck-map open”。",
+    not_found: "这台电脑上没有 T3 Code、Claude Code 或 Codex。", format_changed: "对话的保存方式变了，这个地图还不能识别。", unreadable: "现在无法读取你的对话。", timeout: "读取对话花费的时间太长。",
+    readerFailed: (app, code) => `无法读取 ${app}（${code}）。`, noProject: "无项目", copied: "命令已复制。请粘贴到项目文件夹的终端中。", byHand: "请手动复制：" } };

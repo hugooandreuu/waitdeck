@@ -313,7 +313,7 @@ globalThis.WAITDECK_I18N["pt-BR"] = {
     threeText: "Uma cópia que você pode atualizar com git pull:",
     mapNeeds: "O mapa precisa de uma cópia que fique no seu computador, do zip ou do Git. Abra com:",
     privacy: "Fica no seu computador",
-    privacyText: "Sem conta, sem telemetria e sem nenhum modelo lendo suas conversas. Ele só lê, a não ser que você o inicie com --allow-replies.",
+    privacyText: "Sem conta, sem telemetria e sem nenhum modelo lendo suas conversas. Ele só lê, a não ser que você o inicie com --allow-replies ou permita que o mapa retome conversas.",
     security: "Como ele trata seus dados",
     releases: "Versões",
     foot: "Um projeto independente, sem vínculo com T3 Code, Anthropic ou OpenAI. Licença MIT.",

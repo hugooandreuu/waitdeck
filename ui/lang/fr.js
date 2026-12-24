@@ -313,7 +313,7 @@ globalThis.WAITDECK_I18N.fr = {
     threeText: "Une copie que vous pouvez mettre à jour avec git pull :",
     mapNeeds: "La carte a besoin d'une copie qui reste sur votre ordinateur, depuis le zip ou Git. Ouvrez-la avec :",
     privacy: "Tout reste sur votre ordinateur",
-    privacyText: "Pas de compte, pas de télémétrie et aucun modèle ne lit vos conversations. Il ne fait que lire, sauf si vous le lancez avec --allow-replies.",
+    privacyText: "Pas de compte, pas de télémétrie et aucun modèle ne lit vos conversations. Il ne fait que lire, sauf si vous le lancez avec --allow-replies ou autorisez la carte à reprendre des fils.",
     security: "Ce qu'il fait de vos données",
     releases: "Versions",
     foot: "Un projet indépendant, sans lien avec T3 Code, Anthropic ou OpenAI. Licence MIT.",

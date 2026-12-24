@@ -313,7 +313,7 @@ globalThis.WAITDECK_I18N.sv = {
     threeText: "En kopia som du kan uppdatera med git pull:",
     mapNeeds: "Kartan behöver en kopia som ligger kvar på din dator, från zip-filen eller Git. Öppna den med:",
     privacy: "Allt stannar på din dator",
-    privacyText: "Inget konto, ingen telemetri och ingen modell som läser dina chattar. Det bara läser, om du inte startar det med --allow-replies.",
+    privacyText: "Inget konto, ingen telemetri och ingen modell som läser dina chattar. Det bara läser, om du inte startar det med --allow-replies eller låter kartan återuppta trådar.",
     security: "Hur det hanterar dina data",
     releases: "Versioner",
     foot: "Ett fristående projekt, utan koppling till T3 Code, Anthropic eller OpenAI. MIT-licens.",
