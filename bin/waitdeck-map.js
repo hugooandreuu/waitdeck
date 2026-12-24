@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { connector, install, keepPid, places, readStartup, removeStartup, renewKey, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
+import { connector, install, keepPid, places, readStartup, removeStartup, renewKey, sameFolder, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
 import { createMapService, isRunning, readConfig } from "../src/map/service.js";
 import { ask } from "../src/map/sign.js";
 import { createMcp, serveStdio } from "../src/map/mcp.js";
@@ -53,7 +53,7 @@ const env = { home: at.home, platform: process.platform, now: () => Date.now(),
 
 /** Whether the Startup file is ours and starts this same copy. */
 function startsThis() {
-  try { return readStartup(at)?.toLowerCase() === SELF.toLowerCase(); } catch { return false; }
+  try { const script = readStartup(at); return script !== null && sameFolder(script, SELF); } catch { return false; }
 }
 
 /** Starts the service on its own, so that it outlives the session that needed it. */
@@ -94,10 +94,11 @@ async function run() {
   if (command === "serve") {
     const config = readConfig(env);
     try { await createMapService({ env, key: () => readConfig(env).token, resume: () => readConfig(env).resume }).listen(config.port); } catch (error) {
-      if (error.code === "EADDRINUSE" && await isRunning(config)) process.exit(0); // already on
+      // already on; asked more than once because the one that is on may be changing an old key
+      for (let left = 5; error.code === "EADDRINUSE" && left; left--) { if (await isRunning(readConfig(env))) process.exit(0); await pause(200); }
       die(`Could not open port ${config.port}: ${error.code ?? error.message}`);
     }
-    if (renewKey(at)) console.log("The key was changed: open again the maps you had open.");
+    if (await renewKey(at)) console.log("The key was changed: open again the maps you had open.");
     if (!keepPid(at)) console.error(`Left as it is, because waitdeck-map does not write it like that: ${at.pid}`);
     console.log(`The map is being served on this computer, port ${config.port}. Ctrl+C stops it.`);
   } else if (command === "mcp") {
@@ -124,7 +125,7 @@ async function run() {
     console.log(done.length ? `Removed: ${done.join(", ")}.` : "There was nothing to remove.");
     console.log("In T3 Code, Settings, MCP servers, remove the map's server (waitdeck-map) if you added it.");
   } else if (command === "allow-resume" || command === "no-resume") {
-    setResume(at, command === "allow-resume");
+    await setResume(at, command === "allow-resume");
     console.log(command === "allow-resume" ? "Allowed: the map's \"Resume\" button may send \"sigue\" (\"continue\" in English) to a thread, only when you press it." : "Off: the map cannot send anything to your threads.");
   } else if (command === "status") {
     const s = await status(at);

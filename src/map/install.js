@@ -56,8 +56,8 @@ export function keepPid(p) {
   writeFileSync(p.pid, String(process.pid));
   return true;
 }
-/** Whether two paths are the same folder. Windows gives the real path of each; the names as written only count if one of them is not there. */
-function sameFolder(a, b) {
+/** Whether two paths are the same folder or file. Windows gives the real path of each; the names as written only count if one of them is not there. */
+export function sameFolder(a, b) {
   try { return realpathSync.native(a) === realpathSync.native(b); } catch { return resolve(a).toLowerCase() === resolve(b).toLowerCase(); }
 }
 
@@ -73,12 +73,12 @@ function stored(p) {
 }
 
 /** The pages from before signing send the key, and one left open goes on doing it: that key is changed, once, and "signed" says it is done. */
-export function renewKey(p) {
+export const renewKey = (p) => editing(p, () => {
   const config = stored(p);
   if (!config || config.signed === true) return false;
   replaceFile(p.config, JSON.stringify({ ...config, token: randomBytes(32).toString("base64url"), signed: true }), { mode: 0o600 });
   return true;
-}
+});
 
 /**
  * Windows Script Host is what starts a console program without its black window. UTF-16 so that any folder name works.
@@ -231,16 +231,24 @@ async function startService(p) {
 /** The name, command and arguments to give T3 Code. Its CLI has no way to add an MCP server, so this is done by hand. */
 export const connector = (p) => ({ name: "waitdeck-map", command: process.execPath, args: [p.script, "mcp", ...p.flags] });
 
+/** Changes map.json one at a time, so that none writes back what another has just changed. Install and uninstall use it from inside their own turn. */
+async function editing(p, work) {
+  for (const end = Date.now() + 5_000; ;) {
+    try { return await alone(p, work, "-config"); } catch (error) { if (!error.busy || Date.now() > end) throw error; }
+    await pause(50);
+  }
+}
+
 /** One at a time. The pipe goes away with its process, however that ends, so nothing is left locked. */
-async function alone(p, work) {
+async function alone(p, work, what = "") {
   if (process.platform !== "win32") return work();
   // the same folder by another way (a link, a short name) is the same folder
   const real = (path) => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)); } };
   const dir = real(p.dir);
   const pipe = createServer((socket) => socket.destroy());
   const name = createHash("sha256").update(dir.toLowerCase()).digest("hex").slice(0, 32);
-  await new Promise((ok, fail) => pipe.once("error", fail).listen(`\\\\.\\pipe\\waitdeck-map-${name}`, ok))
-    .catch((error) => { throw error.code === "EADDRINUSE" ? new Error("Another install or uninstall is under way: wait for it to end.") : error; });
+  await new Promise((ok, fail) => pipe.once("error", fail).listen(`\\\\.\\pipe\\waitdeck-map-${name}${what}`, ok))
+    .catch((error) => { throw error.code === "EADDRINUSE" ? Object.assign(new Error(`Another ${what ? "change of map.json" : "install or uninstall"} is under way: wait for it to end.`), { busy: true }) : error; });
   // Windows does not move or remove the folder a process stands in
   const here = relative(p.dir, process.cwd());
   if (!here.startsWith("..") && !isAbsolute(here)) process.chdir(p.home);
@@ -287,6 +295,11 @@ async function putIn(p, { port, source = SOURCE, log = () => {} }) {
     // each step on its own: whatever fails here, the service that was on is started again
     const attempt = async (step) => { try { await step(); } catch { /* the next run finishes it */ } };
     if (swapped) await attempt(() => stopService(p));
+    // the version we go back to may be one that sends the key: it gets its old one, and the next update changes it again
+    if (config.signed !== true) await attempt(() => editing(p, () => {
+      const { signed, ...now } = stored(p);
+      replaceFile(p.config, JSON.stringify({ ...now, token: config.token }), { mode: 0o600 });
+    }));
     if (swapped) await attempt(() => discard(p));
     if (existsSync(p.previous) && !existsSync(p.app)) await attempt(() => renameSync(p.previous, p.app));
     if (!existsSync(p.previous)) await attempt(() => clear(p));
@@ -316,7 +329,7 @@ async function takeOut(p, { all = false, log = () => {} }) {
   // without --all the port and the key stay, but not the permission to send: whoever installs again gives it again
   let config = null;
   try { config = stored(p); } catch { /* damaged: the service reads no permission from it */ }
-  if (config?.resume) { setResume(p, false); done.push("permission to resume"); }
+  if (config?.resume) { await setResume(p, false); done.push("permission to resume"); }
   if (removeStartup(p)) done.push("start at sign-in");
   if (stopped) done.push("running service");
   if (discard(p)) done.push("installed copy");
@@ -336,12 +349,12 @@ async function takeOut(p, { all = false, log = () => {} }) {
 }
 
 /** The permission for the "Resume" button of the map. The service reads it again by itself. */
-export function setResume(p, on) {
+export const setResume = (p, on) => editing(p, () => {
   readConfig(env(p));
   const data = stored(p);
   if (on) data.resume = true; else delete data.resume;
   replaceFile(p.config, JSON.stringify(data), { mode: 0o600 });
-}
+});
 
 export async function status(p) {
   const config = stored(p), script = readStartup(p);

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { connector, install, places, setResume, status, stopService, uninstall, writeStartup } from "../src/map/install.js";
+import { connector, install, places, renewKey, setResume, status, stopService, uninstall, writeStartup } from "../src/map/install.js";
 import { writeMapPage } from "../src/map/open.js";
 import { isRunning } from "../src/map/service.js";
 import { ask } from "../src/map/sign.js";
@@ -48,7 +48,7 @@ test("install, repeat and update with the service on, then uninstall twice", win
   assert.deepEqual(connector(p).args.slice(0, 2), [p.script, "mcp"]);
   const first = readFileSync(p.config, "utf8"), pid = readFileSync(p.pid, "utf8");
 
-  setResume(p, true);
+  await setResume(p, true);
   const newer = join(base, "newer");
   for (const part of ["package.json", "LICENSE", "bin", "src", "ui"]) cpSync(join(ROOT, part), join(newer, part), { recursive: true });
   writeFileSync(join(newer, "ui", "added.txt"), "new");
@@ -60,7 +60,7 @@ test("install, repeat and update with the service on, then uninstall twice", win
   assert.deepEqual(readdirSync(p.dir).sort(), ["app", "map.json", "map.pid"]);
   assert.deepEqual(readdirSync(join(p.startup, "..")), ["waitdeck-map.vbs"]);
 
-  setResume(p, false);
+  await setResume(p, false);
   assert.equal(readFileSync(p.config, "utf8"), first);
 
   assert.deepEqual(await uninstall(p), ["start at sign-in", "running service", "installed copy"]);
@@ -189,6 +189,10 @@ test("a Startup file that cannot be changed leaves the previous version on", win
   await install(p, { port });
   const boot = readFileSync(p.startup);
   writeFileSync(join(p.app, "old.txt"), "");
+  // as if that version were one of those that send the key and do not change it
+  const main = join(p.app, "bin", "waitdeck-map.js"), before = { port, token: "k".repeat(43) };
+  writeFileSync(main, readFileSync(main, "utf8").replace("await renewKey(at)", "false"));
+  writeFileSync(p.config, JSON.stringify(before));
   const powershell = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   // open for reading only by others: it can be read, not replaced
   const lock = spawn(powershell, ["-NoProfile", "-Command", "$f = [IO.File]::Open($env:WD_FILE, 'Open', 'Read', 'Read'); 'ready'; Start-Sleep 60"], { env: { ...process.env, WD_FILE: p.startup }, stdio: ["ignore", "pipe", "ignore"] });
@@ -198,6 +202,7 @@ test("a Startup file that cannot be changed leaves the previous version on", win
   assert.equal(await up(p), true);
   assert.ok(existsSync(join(p.app, "old.txt")));
   assert.deepEqual(readFileSync(p.startup), boot);
+  assert.deepEqual(json(p.config), before); // the new key is not for it: the next update makes another
   assert.equal(existsSync(p.work), false);
 });
 
@@ -321,7 +326,7 @@ test("uninstall takes back the permission to resume and keeps the port and the k
   const { p, port } = await world(t);
   await install(p, { port });
   const { token } = json(p.config);
-  setResume(p, true);
+  await setResume(p, true);
   assert.deepEqual(await uninstall(p), ["permission to resume", "start at sign-in", "running service", "installed copy"]);
   assert.deepEqual(json(p.config), { port, token, signed: true });
 });
@@ -490,4 +495,17 @@ test("the connector starts the service again when it is off", windows, async (t)
   const out = spawnSync(process.execPath, connector(p).args, { encoding: "utf8", timeout: 30_000, input: line(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {} }) + line(2, "tools/call", { name: "open_map", arguments: {} }) });
   assert.ok(out.stdout.includes('"id":2'), out.stderr);
   assert.equal(await up(p), true);
+});
+
+test("the permission and the new key, changed at the same time, are both kept", windows, async (t) => {
+  const { p, port } = await world(t);
+  mkdirSync(p.dir, { recursive: true });
+  const old = "k".repeat(43);
+  for (let i = 0; i < 20; i++) {
+    writeFileSync(p.config, JSON.stringify({ port, token: old }));
+    await Promise.all(i % 2 ? [setResume(p, true), renewKey(p)] : [renewKey(p), setResume(p, true)]);
+    const { token, ...rest } = json(p.config);
+    assert.notEqual(token, old);
+    assert.deepEqual(rest, { port, signed: true, resume: true });
+  }
 });
