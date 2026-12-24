@@ -283,10 +283,14 @@ export function lineChanges(diff) {
   return { added, removed };
 }
 
+/** A text that is not empty, or null: the agents' files can bring anything in any field. */
+export const textOr = (value) => (typeof value === "string" && value ? value : null);
+
 export function session(harness, nativeId, fields) {
+  fields = { ...fields, cwd: textOr(fields.cwd), branch: textOr(fields.branch) };
   return {
     id: `${harness}:${nativeId}`, nativeId, harness,
-    title: "Untitled", project: pathName(fields.cwd) ?? "No project", cwd: null, branch: null,
+    title: "Untitled", project: pathName(fields.cwd) ?? "No project",
     state: "unknown", stateReason: null, since: fields.lastActivityAt,
     lastText: "", model: null, parentId: null, openUrl: null, closed: false, queued: false,
     reply: "none", turns: [], activity: null, counts: { commands: 0, files: 0, searches: 0, subagents: 0 },

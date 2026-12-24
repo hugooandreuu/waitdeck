@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -41,4 +41,12 @@ test("each system opens it with its own program and no shell, and the key is in 
   assert.equal(await openPage(url, { platform: "linux", start: start("error") }), false);
   assert.equal(await openPage(url, { platform: "linux", start: () => { throw new Error("no"); } }), false);
   assert.throws(() => openPage("https://elsewhere.test", { start: start("spawn") }), /own file/);
+});
+
+test("a map.html that someone else wrote is left as it is", (t) => {
+  const env = home(t), file = fileURLToPath(writeMapPage(env));
+  writeFileSync(file, "<h1>mine</h1>");
+  assert.throws(() => writeMapPage(env), /was not written by waitdeck-map/);
+  assert.equal(readFileSync(file, "utf8"), "<h1>mine</h1>");
+  assert.deepEqual(readdirSync(join(env.home, ".waitdeck")).sort(), ["map.html", "map.json"]);
 });

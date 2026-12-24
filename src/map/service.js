@@ -27,9 +27,12 @@ const folder = (env) => join(env.home, ".waitdeck");
 export function readConfig(env) {
   const file = join(folder(env), "map.json");
   const parse = () => {
-    const { port, token, resume } = JSON.parse(readFileSync(file, "utf8"));
-    if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[\w-]{43}$/.test(token)) throw new Error(`${file} is damaged: delete it and open the map again.`);
-    return { port, token, resume: resume === true };
+    const text = readFileSync(file, "utf8");
+    try {
+      const { port, token, resume } = JSON.parse(text);
+      if (Number.isInteger(port) && port > 0 && port < 65536 && typeof token === "string" && /^[\w-]{43}$/.test(token)) return { port, token, resume: resume === true };
+    } catch { /* said below: the error of JSON.parse quotes the file, and the file holds the key */ }
+    throw new Error(`${file} is damaged: delete it and open the map again.`);
   };
   try { return parse(); } catch (error) { if (error.code !== "ENOENT") throw error; }
   mkdirSync(folder(env), { recursive: true, mode: 0o700 });
@@ -60,9 +63,13 @@ async function smallJson(req) {
   catch { return [400]; }
 }
 
+/** Whether this is what `sentMarks` keeps: a list of digests. */
+export const areMarks = (marks) => Array.isArray(marks) && marks.every((m) => typeof m === "string" && /^[\w-]{43}$/.test(m));
+
 /**
  * The cut turns that already got their message, on disk so that a restart does not forget them. It is noted before sending and
- * only taken back after a sure failure: whatever is in doubt is never sent twice.
+ * only taken back after a sure failure: whatever is in doubt is never sent twice. None is dropped for being old, because a
+ * thread can stay cut for months; each one is 46 bytes and takes a press of the button.
  */
 function sentMarks(env) {
   const file = join(folder(env), "map-sent.json");
@@ -70,12 +77,12 @@ function sentMarks(env) {
     let text;
     try { text = readFileSync(file, "utf8"); } catch (error) { if (error.code === "ENOENT") return []; throw error; }
     const marks = JSON.parse(text);
-    if (!Array.isArray(marks)) throw new Error("damaged");
+    if (!areMarks(marks)) throw new Error("damaged");
     return marks;
   };
   const save = (marks) => {
     mkdirSync(folder(env), { recursive: true, mode: 0o700 });
-    writeFileSync(`${file}.tmp`, JSON.stringify(marks.slice(-500)), { mode: 0o600 });
+    writeFileSync(`${file}.tmp`, JSON.stringify(marks), { mode: 0o600 });
     renameSync(`${file}.tmp`, file);
   };
   return {

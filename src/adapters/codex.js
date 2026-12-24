@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { cleanToolName, cut, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
-  openDatabase, pathName, requestText, session, shownTurns, STALE, unsupported, WEEK } from "./util.js";
+  openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, unsupported, WEEK } from "./util.js";
 
 const logs = new Map();
 const RELEVANT = /"type"\s*:\s*"(?:session_meta|response_item|event_msg|turn_context|compacted|token_usage_record)"/;
@@ -70,7 +70,7 @@ function parseLog(head, tail, partial) {
         const { id, timestamp, git, source } = p;
         if (typeof id !== "string" || !id) continue;
         data.meta = { id, timestamp, branch: git?.branch, parent: source?.subagent?.thread_spawn?.parent_thread_id };
-        data.cwd = p.cwd ?? null;
+        data.cwd = textOr(p.cwd);
         data.model = modelName(p.model) ?? data.model;
         continue;
       }
@@ -86,7 +86,7 @@ function parseLog(head, tail, partial) {
         p.content.some((block) => block?.type === "input_image"))) talked = true;
       if (row.type === "compacted" || event === "context_compacted") data.compactions++;
       if (row.type === "turn_context") {
-        data.cwd = p.cwd ?? data.cwd;
+        data.cwd = textOr(p.cwd) ?? data.cwd;
         data.model = modelName(p.model) ?? data.model;
       }
       if (row.type === "token_usage_record") data.model = modelName(p.model) ?? data.model;

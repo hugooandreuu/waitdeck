@@ -1,5 +1,5 @@
 // Turns the open threads into the small object the map draws: project, group, thread, and one line for each.
-// Only that line and the title leave the conversations. No messages, commands, files or whole folders.
+// Only that line and the title leave the conversations: the line is a short piece of the last message, copied as it is.
 import { createHash } from "node:crypto";
 import { UUID } from "../adapters/util.js";
 import { readAsks } from "../core/asks.js";

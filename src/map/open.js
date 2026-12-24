@@ -2,17 +2,23 @@
 // T3 Code's frame, so the service needs no new way in.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mapPage } from "./mcp.js";
 import { readConfig } from "./service.js";
+
+/** Whether a file is the map's page, by the line that carries its address and its key. */
+export const isMapPage = (text) => /^const URL_ = "http:\/\/127\.0\.0\.1:\d+\/map\/v1\/state", KEY = "[\w-]{43}";\r?$/m.test(text);
 
 /** Writes the page, which carries the key, so that only its owner reads it. Returns its file:// address. */
 export function writeMapPage(env) {
   const config = readConfig(env); // makes ~/.waitdeck and the key the first time
   const folder = join(env.home, ".waitdeck"), file = join(folder, "map.html");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
+  let there = null;
+  try { there = readFileSync(file, "utf8"); } catch (error) { if (error.code !== "ENOENT") throw error; }
+  if (there !== null && !isMapPage(there)) throw new Error(`${file} was not written by waitdeck-map: move it away and run this again.`);
   const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   try {
     writeFileSync(temp, mapPage(config), { mode: 0o600, flag: "wx" });

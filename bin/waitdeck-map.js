@@ -17,7 +17,7 @@ A live map of your open threads: inside T3 Code, or in your browser with Claude 
   waitdeck-map open          show the map in your browser; T3 Code is not needed
 
   waitdeck-map install       Windows: copy the program to ~/.waitdeck/app, start it now and at sign-in
-  waitdeck-map uninstall     remove all that; the port and key stay, unless --all
+  waitdeck-map uninstall     remove all that and the permission to resume; the port and key stay, unless --all
   waitdeck-map status
   waitdeck-map allow-resume  let the map's "Resume" button send "sigue" (or "continue") to a thread when you press it
   waitdeck-map no-resume
@@ -27,7 +27,8 @@ A live map of your open threads: inside T3 Code, or in your browser with Claude 
   waitdeck-map autostart     Windows: start the service when you sign in
   waitdeck-map no-autostart
 
-  --home DIR, --startup DIR, --port N   use other folders or port (for trials)
+  --home DIR, --startup DIR   use other folders (for trials)
+  --port N                    only with install, the first time: the port of the service
 
 It only reads unless you allow "Resume", and nothing leaves this computer.`;
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -42,6 +43,8 @@ try {
 } catch (error) { die(error.message); }
 const port = values.port === undefined ? undefined : Number(values.port);
 if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) die("--port must be a number from 1 to 65535.");
+if (port !== undefined && command !== "install") die("--port only goes with \"install\": the port stays in map.json, the same for every command.");
+if (values.all && command !== "uninstall") die("--all only goes with \"uninstall\".");
 const at = places({ home: values.home, startup: values.startup, userHome: homedir() });
 const env = { home: at.home, platform: process.platform, now: () => Date.now(),
   claudeHome: values.home ? undefined : process.env.CLAUDE_CONFIG_DIR, codexHome: values.home ? undefined : process.env.CODEX_HOME };
@@ -106,7 +109,7 @@ async function run() {
     sayConnector();
   } else if (command === "uninstall") {
     if (process.platform !== "win32") die("Nothing to uninstall on this system: remove the startup line and the MCP server you added by hand.");
-    const done = await uninstall(at, { all: values.all });
+    const done = await uninstall(at, { all: values.all, log: console.log });
     console.log(done.length ? `Removed: ${done.join(", ")}.` : "There was nothing to remove.");
     console.log("In T3 Code, Settings, MCP servers, remove the map's server (waitdeck-map) if you added it.");
   } else if (command === "allow-resume" || command === "no-resume") {

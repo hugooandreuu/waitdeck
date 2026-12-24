@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanToolName, cut, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
-  pathName, requestText, run, session, shownTurns, STALE, unsupported, UUID, WEEK } from "./util.js";
+  pathName, requestText, run, session, shownTurns, STALE, textOr, unsupported, UUID, WEEK } from "./util.js";
 
 const logs = new Map(), liveCache = new WeakMap();
 const RELEVANT = /"type"\s*:\s*"(?:user|assistant|system|custom-title|ai-title|agent-name|relocated|last-prompt)"/;
@@ -57,7 +57,7 @@ function parseLog(head, tail, partial) {
       if (row.type === "agent-name" && row.agentName) data.agentName = row.agentName;
       // Without a text, nobody has typed anything: the session still follows the request that opened it (a scheduled task).
       if (row.type === "last-prompt") data.lastPrompt = cut(requestText(row.lastPrompt), 1500) || data.lastPrompt || data.firstRequest;
-      if (row.type === "relocated" && row.relocatedCwd) data.cwd = row.relocatedCwd;
+      if (row.type === "relocated") data.cwd = textOr(row.relocatedCwd) ?? data.cwd;
       const kind = userRow(row), human = kind === "asked";
       if (human) {
         data.firstRequest ||= askedText(row);
@@ -65,7 +65,7 @@ function parseLog(head, tail, partial) {
       }
       if (row.type === "user" || row.type === "assistant") {
         if (partial) talked = true; // the request may be in the part that is not read
-        data.cwd = row.cwd || data.cwd;
+        data.cwd = textOr(row.cwd) ?? data.cwd;
         data.branch = row.gitBranch || data.branch;
       }
       const at = iso(row.timestamp);
@@ -189,7 +189,7 @@ function stateOf(live, data) {
 }
 
 function sessionFromLog(nativeId, file, log, live, now) {
-  const data = log.data, cwd = live?.cwd || data.cwd || null;
+  const data = log.data, cwd = textOr(live?.cwd) ?? data.cwd ?? null;
   const childIds = new Set(data.sideAgents);
   const subagents = join(dirname(file), nativeId, "subagents");
   let helpers = [];

@@ -678,3 +678,34 @@ test("inside T3 Code the page is as before: it reads T3 Code alone, talks to its
   assert.ok(page.told.includes("ui/open-link"));
   assert.equal(page.opened.length, 0);
 });
+
+test("a turn that got its message is remembered however many came after it", async (t) => {
+  const f = await resumeService(t);
+  f.enabled = true;
+  const press = async () => (await (await f.call(await f.body())).json());
+  assert.equal((await press()).result, "delivered");
+  const file = join(f.home, ".waitdeck", "map-sent.json");
+  const [first] = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify([first, ...Array.from({ length: 600 }, (_, i) => String(i).padStart(43, "x"))]));
+  f.sessions = [interrupted({ moment: "next" }, { lastRun: "run-2" })];
+  await f.start();
+  assert.equal((await press()).result, "delivered");
+  f.sessions = [interrupted()];
+  await f.start();
+  assert.equal((await press()).detail, "check_thread_before_retry");
+  assert.equal(f.sent.length, 2);
+});
+
+test("a folder that is not a text does not leave the map without an answer", () => {
+  for (const cwd of [5, {}, ["x"], true]) assert.equal(all(buildMap({ sessions: [session("codex", ID, { title: "t", state: "done", cwd, branch: cwd, lastActivityAt: back(5), turns: [{ asked: "x" }] })], now: NOW })).length, 1);
+});
+
+test("a failed resume says so in words, also in a browser tab", () => {
+  for (const loose of [true, false]) for (const language of ["es", "en"]) {
+    const page = browser(loose, { language });
+    assert.equal(page.run("typeof w().failed"), "string");
+    if (!loose) continue; // only the tab reads more than one program
+    page.show([thread("a")], { failed: [{ app: "Codex", code: "unreadable" }] });
+    assert.ok(page.texts().some((x) => String(x).includes("Codex")));
+  }
+});

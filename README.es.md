@@ -50,7 +50,7 @@ Un clic en un hilo de T3 Code lo abre. En una sesión de Claude Code o Codex cop
 1. En Windows, ejecuta `node bin/waitdeck-map.js install`. Copia el programa a `~/.waitdeck/app`, lo enciende y lo arranca al iniciar sesión. Al acabar te dice qué escribir en T3 Code, Settings, MCP servers.
 2. Abre un hilo llamado «Mapa», escribe «abre el mapa» y fíjalo. Solo se hace una vez.
 
-`uninstall` lo quita todo y `status` te dice qué está encendido. En macOS y Linux `install` no cambia nada y te da los pasos para hacerlo a mano.
+`uninstall` quita el programa, su arranque al iniciar sesión y el permiso para retomar. Guarda el puerto y la clave, para que el hilo «Mapa» vuelva a funcionar si lo reinstalas; `uninstall --all` borra también eso. `status` te dice qué está encendido. En macOS y Linux `install` no cambia nada y te da los pasos para hacerlo a mano.
 
 **El botón de retomar.** A un hilo cortado o sin cuota se le puede decir que siga desde el mapa. Está apagado hasta que ejecutes `node bin/waitdeck-map.js allow-resume`, solo existe para hilos de T3 Code y solo envía «sigue» (o «continue») cuando lo pulsas.
 

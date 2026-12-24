@@ -50,7 +50,7 @@ A click on a T3 Code thread opens it. On a Claude Code or Codex session it copie
 1. On Windows, run `node bin/waitdeck-map.js install`. It copies the program to `~/.waitdeck/app`, turns it on and starts it when you sign in. It ends by telling you what to type in T3 Code, Settings, MCP servers.
 2. Start a thread called "Map", write "open the map" and pin it. You only do this once.
 
-`uninstall` removes it all, and `status` tells you what is on. On macOS and Linux `install` changes nothing and prints the steps to do by hand.
+`uninstall` removes the program, its start at sign-in and the permission to resume. It keeps the port and the key, so that the "Map" thread works again if you reinstall; `uninstall --all` deletes those too. `status` tells you what is on. On macOS and Linux `install` changes nothing and prints the steps to do by hand.
 
 **The Resume button.** A thread that was cut off or ran out of quota can be told to go on from the map. It is off until you run `node bin/waitdeck-map.js allow-resume`, it only exists for T3 Code threads, and it only sends "continue" (or "sigue") when you press it.
 

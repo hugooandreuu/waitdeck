@@ -86,10 +86,10 @@ const FEED = LOOSE ? new URL("all", URL_) : URL_;
 const LOOSE_WORDS = {
   es: { down: "El servicio del mapa no responde. Ejecuta «waitdeck-map open» para encenderlo.", key: "Este mapa es de una instalación anterior. Ejecuta «waitdeck-map open» otra vez.",
     not_found: "No encuentro T3 Code, Claude Code ni Codex en este ordenador.", format_changed: "Ha cambiado la forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer tus hilos.", timeout: "Leer los hilos está tardando demasiado.",
-    failed: (app, code) => `No se ha podido leer ${app} (${code}).`, noProject: "Sin proyecto", copied: "Orden copiada. Pégala en un terminal, en la carpeta del proyecto.", byHand: "Copia a mano:" },
+    readerFailed: (app, code) => `No se ha podido leer ${app} (${code}).`, noProject: "Sin proyecto", copied: "Orden copiada. Pégala en un terminal, en la carpeta del proyecto.", byHand: "Copia a mano:" },
   en: { down: "The map's service does not answer. Run “waitdeck-map open” to start it.", key: "This map belongs to an earlier installation. Run “waitdeck-map open” again.",
     not_found: "T3 Code, Claude Code and Codex are not on this computer.", format_changed: "The way threads are stored changed and this map does not understand it yet.", unreadable: "Your threads cannot be read right now.", timeout: "Reading the threads is taking too long.",
-    failed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
+    readerFailed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
 };
 let copied = null;
 let lang = /^es/i.test(navigator.language) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
@@ -189,7 +189,7 @@ function draw(force) {
   head.append(el("span", "", w().open(totals.open)));
   if (modes.includes("fullscreen")) { const b = el("button", "", mode === "fullscreen" ? w().inline : w().full); b.dataset.key = "mode"; head.append(b); }
   if (data.error) notes.append(el("p", "note bad", w()[data.error] ?? w().unreadable));
-  for (const f of data.failed ?? []) notes.append(el("p", "note bad", w().failed(f.app, f.code)));
+  for (const f of data.failed ?? []) notes.append(el("p", "note bad", w().readerFailed(f.app, f.code)));
   if (data.quota.length) notes.append(el("p", "note", data.quota.map((q) => w().out(q.account, q.until && clock(q.until))).join(" ")));
   tree.className = trouble ? "stale" : ""; tree.setAttribute("aria-label", w().tree);
   const kids = [];
