@@ -352,11 +352,11 @@ function fileLock(file, busy) {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const found = lstatSync(folder);
   if (!found.isDirectory() || found.uid !== process.getuid() || found.mode & 0o077) throw new Error(`${folder} is not a private folder of yours: remove it and run this again.`);
-  // SQLite deletes what has these names beside its file, and a lock that writes nothing never makes them
+  // SQLite deletes what has these names beside its file; with its journal in memory the lock never makes them
   for (const beside of ["-journal", "-wal"].map((end) => file + end)) if (existsSync(beside)) throw new Error(`${beside} was not made by waitdeck-map: move it away and run this again.`);
   const Database = sqlite();
   const db = new Database(file);
-  try { db.exec("BEGIN EXCLUSIVE"); } catch (error) { db.close(); throw error.errcode === 5 ? busy : error; } // 5: another holds it
+  try { db.exec("PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE"); } catch (error) { db.close(); throw error.errcode === 5 ? busy : error; } // 5: another holds it
   return () => db.close();
 }
 
