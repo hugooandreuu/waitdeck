@@ -17,6 +17,7 @@ const ASKED = new Set(["confirm", "approval", "decide", "your_step", "needs_some
 const ITEM = /^([ \t]{0,20})(?:([-*+•])|(\d{1,2})[.)]|\(?([a-hA-H])\))[ \t]+(?=\S)/;
 const OPTION_LINE = /^([ \t]{0,20})(?=(?:\*\*)?(?:option|opción|opcion) [a-h1-9](?![\p{L}\d]))/iu;
 const SPANS = /`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g;
+const SINGLE = /(?<![\p{L}\p{N}])(?:‘[^‘’\n]{0,300}’|'[^'\n]{0,300}')(?![\p{L}\p{N}])/gu; // a label between single quotes
 const URL_TEXT = /\b(?:https?:\/\/|www\.)[^\s)\]]{1,2000}/g;
 const INLINE_NUMBER = /([.?!:;] )\d{1,2}[.)] (?=[¿*\p{Lu}])/gu;
 
@@ -127,7 +128,7 @@ function kindOfSentence(s) {
 }
 
 // "(recommended)" inside code or quotes is part of a label, not advice.
-const tagOf = (text) => TAGGED.exec(hideSpans(text));
+const tagOf = (text) => TAGGED.exec(hideSpans(text).replace(SINGLE, (m) => "x".repeat(m.length)));
 const untag = (text) => { const tag = tagOf(text); return tag ? text.slice(0, tag.index) + text.slice(tag.index + tag[0].length) : text; };
 // The mark that closes the line goes, but not one inside code or that means something: "git add .".
 const optionText = (item) => clean(untag(item.text).trimEnd().replace(/(?<=[^\s.\/\\])[;,.](?=[*_]{0,3}$)/, ""));
@@ -207,7 +208,7 @@ function questionKind(s) {
   if (own && s.other.sure) return own; // the "o" of "Posso reiniciar o servidor?" is not an "or"
   if (/ (?:or|o) (?:not|no)\?/.test(s.low)) return "yesno";
   if (WH.test(s.low) || / (?:or|o|u) /.test(s.low)) return "open";
-  return YESNO.test(s.low) && !/ ou /.test(s.seen) ? "yesno" : own ?? "open"; // "Uso A ou B?" is Portuguese
+  return YESNO.test(s.low) && (s.other.none || !/ ou /.test(s.seen)) ? "yesno" : own ?? "open"; // "Uso A ou B?" is Portuguese
 }
 
 function extract(text, written) {
@@ -250,7 +251,7 @@ function extract(text, written) {
       if (kind === "question") {
         const offer = /^¿?(?:want me|should i|shall i|do you want|quieres|lo hago)/.test(s.low) || s.other.offer(s.seen);
         const reader = TO_READER.test(s.low) || s.other.you(s.seen), picks = PICKS.test(s.low) || s.other.pick(s.seen);
-        const answered = following && (ANSWER.test(following.seen.toLowerCase()) || other.answered(following.seen)
+        const answered = following && (ANSWER.test(following.seen.toLowerCase()) || other.answered(following.seen, s.seen)
           || ((RHETORICAL.test(s.low) || SELF_TOLD.test(s.low) || other.told(s.seen)) && kindOfSentence(following) === null));
         // A bold question with its explanation under it is a title.
         const title = !offer && !reader && s.raw.startsWith("**") && /[?？]\*\*$/.test(s.raw) && following && !picks

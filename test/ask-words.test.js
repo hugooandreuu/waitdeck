@@ -364,6 +364,26 @@ test("the words of one language do not decide for another, and what is finished 
   }
 });
 
+test("a message in English or Spanish is never read as another language", () => {
+  for (const [text, want] of [
+    ["Configuré Slack para que me avise si falla.", ""], ["Esto me confirma que funciona.", ""], ["Hice un cálculo preciso de costes.", ""],
+    ["On how many nodes do I deploy?", "open"], ["¿Uso ou como clave?", "yesno"],
+  ]) assert.equal(shape(text), want, text);
+});
+
+test("a label in single quotes is not advice", () => {
+  const [ask] = readAsks(done("Which label should I remove?\n\n- ‘Schnell (empfohlen)’\n- ‘Manuell’"), NOW);
+  assert.deepEqual(ask.options, [{ text: "‘Schnell (empfohlen)’", recommended: false }, { text: "‘Manuell’", recommended: false }]);
+});
+
+test("the kind of a question goes by the language of the message", () => {
+  for (const [text, want] of [
+    ["J’ai isolé la panne. Pourriez-vous relancer le paiement dans Safari ?", "yesno"], ["Na Linuksie działa. Możesz sprawdzić to na Windowsie?", "yesno"],
+    ["Dane z GitHuba są gotowe. Do którego projektu mam je dodać?", "open"], ["A imagem está pronta. Por favor, verifique as cores no seu monitor.", "todo"],
+    ["需要重启服务吗？不需要重启，配置会自动加载。", ""], ["需要我重启服务吗？不会影响数据。", "yesno"],
+  ]) assert.equal(shape(text), want, text);
+});
+
 test("quoted questions in other alphabets are not asked", () => {
   assert.equal(shape("ボタンの文を「公開しますか？」に変更しました。"), "");
 });

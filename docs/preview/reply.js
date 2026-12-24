@@ -17,12 +17,13 @@
   // `both` = the small words above that this language has too: they say nothing between the two.
   // A word with a letter that neither English nor Spanish has is one of its own, unless it starts with a capital: São Paulo, Köln.
   const OTHER = Object.entries({
-    de: ["der und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich sie möchtest willst", "in was will es das", /[äöß]/],
-    fr: ["je vous nous avec dans qui pas sont cette mais veux peux peut dois faut où aussi être fait voulez votre aucun est il cela doit maintenant après", "la de que se son tu en es on les", /[çèêëîïôûœàâ]/],
-    pl: ["nie się że czy jak są lub tego być przez teraz już dla mam ją masz chcesz mogę ciebie", "to do on tu", /[łąęśżźćń]/],
-    "pt-BR": ["você não uma é são isso já foi quer posso também até qual devo faço", "que de para por como se está do confirma", /[ãõçâêôà]/],
+    de: ["gibt zwei welche welchen welcher bevorzugst der und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich sie möchtest willst", "in was will es das", /[äöß]/],
+    fr: ["ou je vous nous merci avant avec dans qui pas sont cette mais veux peux peut dois faut où aussi être fait voulez votre aucun est il cela doit maintenant après", "la de que se son tu en es on les", /[çèêëîïôûœàâ]/],
+    pl: ["proszę dodaj klucz nie się że czy jak są lub tego być przez teraz już dla mam ją masz chcesz mogę ciebie", "to do on tu", /[łąęśżźćń]/],
+    "pt-BR": ["ou pode chave você agora seu sua seus suas não uma é são isso já foi quer posso também até qual devo faço", "que de para por como se está do uso confirma", /[ãõçâêôà]/],
     sv: ["och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
   }).map(([lang, [own, both, letters]]) => ({ lang, own: set(own), both: set(both), letters }));
+  const OTHER_FR = OTHER.find((o) => o.lang === "fr");
   const KNOWN = new Set(OTHER.flatMap(({ own }) => [...own]));
   const INNER = String.raw`(?:[^'’‘\n]|(?<=\p{L})['’](?=\p{L})){0,300}`; // an apostrophe does not close the quote; an opening mark inside ends the search, or a run of them takes a second
   const QUOTED = new RegExp(String.raw`"[^"\n]{0,1000}"|“[^“”\n]{0,1000}”|„[^„“”\n]{0,1000}[“”]|«[^«»\n]{0,1000}»|「[^「」\n]{0,1000}」|『[^『』\n]{0,1000}』|(?<![\p{L}\p{N}])['‘]${INNER}['’](?![\p{L}\p{N}])`, "gu");
@@ -44,10 +45,10 @@
     const whole = String(text ?? "").slice(-20000).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")), bare = whole.replace(QUOTED, " ");
     const written = /\p{L}/u.test(bare) ? bare : whole, plain = written.toLowerCase(), words = wordsOf(plain), home = homeOf(plain);
     const common = wordsOf(written).filter((w) => /^\p{Ll}/u.test(w)); // no names
-    const spaced = /\p{L} [?!](?:\s|$)/u.test(text) ? 1 : 0; // French leaves a space before these marks: "On déploie ?"
+    const spaced = /\p{L} [?!](?:\s|$)/u.test(text) && (/é/.test(plain) || words.some((w) => OTHER_FR.both.has(w))) ? 1 : 0; // French leaves a space before these marks: "On déploie ?". "Ready ?" is not
     const others = OTHER.map(({ lang, own, both, letters }) => {
       const against = (sets) => words.filter((w) => !both.has(w) && sets.some((s) => s.has(w))).length;
-      return { lang, own: words.filter((w) => own.has(w)).length + common.filter((w) => letters.test(w) && !KNOWN.has(w)).length + (lang === "fr" ? spaced : 0), shared: words.filter((w) => both.has(w)).length, against: Math.max(against(HOME.es), against(HOME.en)) };
+      return { lang, own: words.filter((w) => own.has(w)).length + common.filter((w) => letters.test(w) && !KNOWN.has(w)).length + (lang === "fr" ? spaced : lang === "pt-BR" && /(?<!\p{L})preciso d[oa]s? /u.test(plain) ? 2 : 0), shared: words.filter((w) => both.has(w)).length, against: Math.max(against(HOME.es), against(HOME.en)) };
     }).sort((a, b) => b.own - a.own || b.shared - a.shared);
 
     // Another alphabet. It counts by words, about two letters each in Chinese and Japanese. Names in Latin letters do not outweigh it; a sentence around it does,

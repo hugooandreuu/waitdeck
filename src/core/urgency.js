@@ -175,7 +175,7 @@ function ask(text, written, today) {
       if (!code) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.
       if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !other.you(raw)) || ((RHETORICAL.test(sentence) || other.told(raw)) && position < list.length - 1))) return;
-      if (code === "question" && position < list.length - 1 && other.answered(list[position + 1])) return;
+      if (code === "question" && position < list.length - 1 && other.answered(list[position + 1], raw)) return;
       const due = deadline(sentence, written, spanish);
       let level = 2;
       if (due !== null) level = due - today <= 2 ? 3 : 2;

@@ -26,7 +26,7 @@ const LANGUAGES = [
     not: word("(?:pas|plus|jamais) besoin|(?:n'ai|n'as|n'avez) (?:pas|plus|rien)|rien à faire|pas nécessaire"),
     when: first("si|en cas|au cas où"), agreed: word("si (?:tu es|vous êtes) d'accord|si (?:ça|cela) (?:te|vous) (?:va|convient)"),
     bye: word("(?:des|d'autres|une) questions?|autre chose"),
-    yes: first("(?:et |donc )?(?:est-ce que?|je|j'\\p{L}{1,20}|on|tu|vous|veux-tu|voulez-vous|peux-tu|pouvez-vous|dois-je|puis-je|faut-il|souhaites-tu|souhaitez-vous|as-tu|avez-vous|ça|c'est|d'accord)"),
+    yes: first("(?:et |donc )?(?:est-ce que?|je|j'\\p{L}{1,20}|on|tu|vous|veux-tu|voulez-vous|peux-tu|pouvez-vous|dois-je|puis-je|faut-il|souhaites-tu|souhaitez-vous|pourrais-tu|pourriez-vous|as-tu|avez-vous|ça|c'est|d'accord)"),
     open: word("quel(?:le)?s?|lequel|laquelle|lesquel(?:le)?s|quoi|qu'est-ce|comment|quand|où|pourquoi|combien"), or: word("ou"), orNot: any("ou (?:non|pas) ?\\?"),
     back: word("lequel|laquelle|lesquel(?:le)?s|quelle (?:option|solution|version)|choisis(?:sez)?"), pick: word("quel(?:le)?s?|lequel|laquelle|options|préfères|préférez"), you: word("tu|te|toi|vous|je|dois-je|puis-je|veux-tu"), offer: first("je (?:le |la |les )?\\p{L}{2,20}|dois-je|(?:est-ce que )?(?:tu veux|vous voulez)|veux-tu|voulez-vous"),
   },
@@ -35,7 +35,7 @@ const LANGUAGES = [
     request: word("potwierdź(?:cie)?|proszę (?!bardzo)\\p{L}{1,30}|potrzebuję|daj (?:mi )?znać|daj mi|powiedz(?: mi)?|napisz mi|wyślij mi|prześlij|podaj(?: mi)?|wybierz|zdecyduj|musisz|czekam na (?:ciebie|two\\p{L}{1,4})|bez twoje(?:j|go) (?:zgody|decyzji|akceptacji|potwierdzenia|odpowiedzi|ok)|decyzja należy do ciebie|twoja kolej"),
     not: word("nie (?:musisz|potrzebuję|trzeba)|nic nie musisz"), when: first("jeśli|jeżeli|gdyby|w razie|gdy"), agreed: word("(?:jeśli|jeżeli) (?:się zgadzasz|(?:to )?ci (?:to )?(?:pasuje|odpowiada))"),
     bye: word("(?:jakieś|masz|inne) pytania|coś jeszcze"),
-    yes: first("(?:a |więc )?(?:czy|mam|mogę|możemy|chcesz|robimy|publikuję|publikujemy|pasuje|zgadzasz)"), open: word("jak|jaki|jaka|jakie|co|gdzie|kiedy|kto|dlaczego|ile"), or: any("(?<=\\p{L} )(?:czy|lub|albo) "), orNot: any("czy nie ?\\?"),
+    yes: first("(?:a |więc )?(?:czy|mam|mogę|możemy|możesz|możecie|chcesz|robimy|publikuję|publikujemy|pasuje|zgadzasz)"), open: word("jak|jaki|jaka|jakie|co|gdzie|kiedy|kto|dlaczego|ile|któr\\p{L}{1,3}"), or: any("(?<=\\p{L} )(?:czy|lub|albo) "), orNot: any("czy nie ?\\?"),
     back: word("któr\\p{L}{1,3} (?:wybierasz|wolisz|opcj\\p{L}|wariant|z|mam|jest)|wybierz"), pick: word("któr(?:y|a|e|ą|ego|ej)|opcj(?:a|ę|i|e)|wariant|wolisz"), you: word("ci|ciebie|twój|twoja|chcesz|wolisz|masz|możesz|mam|mogę"), offer: first("(?:czy )?(?:mam|chcesz)"),
   },
   { // Portuguese
@@ -90,7 +90,7 @@ const LANGUAGES = [
 
 // Words that only Spanish or English has: with one of them, a text whose language is not clear is not read as any of these.
 const HOME = word("el|los|las|una|pero|hay|ya|más|al|todavía|puedo|podemos|quiero|quieres|prefieres|necesito|hago|hacemos|the|and|is|of|for|with|it|you|your|this|that|are|should|does|which|what|before|have|can|could|would|need|please");
-const ANSWERED = /^(?:(?:ja|nein|oui|non|tak|nie|sim|não|да|нет|nej)[,.:;]|(?:weil|parce que|ponieważ|потому|eftersom)(?!\p{L})|はい|いいえ|なぜなら|네[,.]|아니요|왜냐|(?:不|是|会|可以|没有|需要)(?:需要|用|会|是|能|行|必|的)?[，,。]|因为)/u;
+const ANSWERED = /^(?:(?:ja|nein|oui|non|tak|nie|sim|não|да|нет|nej)[,.:;]|(?:weil|parce que|ponieważ|потому|eftersom)(?!\p{L})|はい|いいえ|なぜなら|네[,.]|아니요|왜냐|(?:不|是|会|可以|没有|需要)(?:需要|用|会|是|能|行|必|的)?[，,。…]|因为)/u;
 const ADVICE = /(?<!\p{L})(?:ich empfehle|je recommande|polecam|rekomenduję|recomendo|рекомендую|советую|jag rekommenderar)(?!\p{L})|おすすめ|お勧め|推奨|추천|推荐|建议/u;
 
 const read = (text) => text.normalize("NFC").toLowerCase().replaceAll("’", "'").replace(/^[-–—\s]{1,5}/, "");
@@ -100,6 +100,7 @@ function reader(languages) {
   const some = (key, text) => { if (!languages.length) return false; const t = read(text); return languages.some((l) => l[key]?.test(t)); };
   return {
     sure: languages.length === 1,
+    none: languages.length === 0,
     /** Does it ask for something without being a question? */
     request(text) {
       if (!languages.length) return false;
@@ -116,7 +117,12 @@ function reader(languages) {
     offer: (text) => some("offer", text),
     agreed: (text) => some("agreed", text),
     told: (text) => some("told", text),
-    answered: (text) => languages.length > 0 && ANSWERED.test(read(text)),
+    /** Does this sentence answer the question before it? "需要重启吗？不需要重启，…" says its words again. */
+    answered(text, question) {
+      if (!languages.length) return false;
+      const again = /^不(\p{Script=Han}{3,12})[，,。…]/u.exec(text)?.[1];
+      return ANSWERED.test(read(text)) || (again !== undefined && question.includes(again));
+    },
     advice: (text) => languages.length > 0 && ADVICE.test(read(text)),
     /** "yesno", "open", or null when it does not show. */
     question(text) {
@@ -126,7 +132,7 @@ function reader(languages) {
         if (l.orNot.test(t)) return "yesno";
         if (l.yes.test(t)) return l.open?.test(t) || l.or.test(t) ? "open" : "yesno";
       }
-      return null;
+      return languages.length === 1 && languages[0].open?.test(t) ? "open" : null; // the "Do" of "Do którego projektu…?" is not English
     },
   };
 }
@@ -136,8 +142,8 @@ let last = { text: "", reader: NOBODY }; // urgency and questions read the same 
 /** The rules for a whole message. A short one may not say its language: then the five that share our alphabet are tried. */
 export function elsewhere(text) {
   if (text !== last.text) {
-    const known = BY_LANG.get(globalThis.WaitdeckReply.langOf(text));
-    last = { text, reader: known ?? (text.length > 400 || /[¿¡ñ]/i.test(text) || HOME.test(read(text)) ? NOBODY : LATIN) };
+    const lang = globalThis.WaitdeckReply.langOf(text);
+    last = { text, reader: BY_LANG.get(lang) ?? (lang || text.length > 400 || /[¿¡ñ]/i.test(text) || HOME.test(read(text)) ? NOBODY : LATIN) };
   }
   return last.reader;
 }
