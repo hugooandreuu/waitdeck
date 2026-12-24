@@ -2,7 +2,7 @@
 // plus one file in the Startup folder. An update is staged aside and swapped in, so a failure leaves the old one working.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -46,8 +46,22 @@ function textOf(file) {
   try { return lstatSync(file).isFile() ? readFileSync(file, "utf8") : null; } catch (error) { if (error.code === "ENOENT") return null; throw error; }
 }
 /** map.pid holds a number, or nothing if the write was cut. Anything else there is someone else's. */
+const pidIsOurs = (p) => /^\d*$/.test(textOf(p.pid) ?? "?");
 function dropPid(p) {
-  if (/^\d*$/.test(textOf(p.pid) ?? "?")) rmSync(p.pid);
+  if (pidIsOurs(p)) rmSync(p.pid);
+}
+/** Writes down the process that serves. False, and nothing written, if something of someone else is in that place. */
+export function keepPid(p) {
+  if (existsSync(p.pid) && !pidIsOurs(p)) return false;
+  writeFileSync(p.pid, String(process.pid));
+  return true;
+}
+/** Whether two paths are the same folder. Windows tells it; the names only count if one of them is not there. */
+function sameFolder(a, b) {
+  try {
+    const [x, y] = [a, b].map((path) => statSync(path, { bigint: true }));
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch { return resolve(a).toLowerCase() === resolve(b).toLowerCase(); }
 }
 
 /** map.json, or null if there is none. Its errors never quote the file: it holds the key. */
@@ -87,7 +101,7 @@ function readStartup(p) {
     const found = /^""(?:[^"\r\n]+[\\/])?node\.exe"" ""([^"\r\n]+[\\/]waitdeck-map\.js)"" serve(?: --home ""([^"\r\n]+)"")?(?: --startup ""[^"\r\n]+"")?$/i.exec(line);
     if (found) {
       const [script, home = homedir()] = found.slice(1).map((path) => (head === HEAD ? path?.replaceAll("%WAITDECK_PERCENT%", "%") : path));
-      if (resolve(home).toLowerCase() === p.home.toLowerCase()) return script;
+      if (sameFolder(home, p.home)) return script;
       throw new Error(`${p.startup} starts the map of another folder, ${home}: left as it is.`);
     }
   }
@@ -232,6 +246,7 @@ export const install = (p, options = {}) => alone(p, () => putIn(p, options));
 
 async function putIn(p, { port, source = SOURCE, log = () => {} }) {
   inspect(p);
+  if (existsSync(p.pid) && !pidIsOurs(p)) throw new Error(`${p.pid} was not written by waitdeck-map: move it away and run this again.`);
   mkdirSync(p.dir, { recursive: true, mode: 0o700 });
   goBack(p);
   clear(p);

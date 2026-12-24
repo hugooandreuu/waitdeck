@@ -436,3 +436,31 @@ test("an update whose page would not carry the key is not taken for good", windo
   await assert.rejects(install(p, { source }), /nothing was changed/);
   assert.equal(readFileSync(p.pid, "utf8"), pid);
 });
+
+test("a map.pid of someone else is never written over", windows, async (t) => {
+  const { p, port } = await world(t);
+  mkdirSync(p.dir);
+  writeFileSync(p.pid, "mine");
+  await assert.rejects(install(p, { port }), /map\.pid was not written by waitdeck-map/);
+  assert.deepEqual(readdirSync(p.dir), ["map.pid"]);
+  writeFileSync(p.config, JSON.stringify({ port, token: "k".repeat(43) }));
+  const child = spawn(process.execPath, [join(ROOT, "bin", "waitdeck-map.js"), "serve", ...p.flags], { stdio: "ignore" });
+  t.after(() => child.kill());
+  for (const end = Date.now() + 10_000; !(await up(p)) && Date.now() < end;) await pause(100);
+  assert.equal(await up(p), true);
+  await pause(300); // it is written after the port is open
+  assert.equal(readFileSync(p.pid, "utf8"), "mine");
+});
+
+test("the start at sign-in belongs to a folder, not to the way its name is written", windows, async (t) => {
+  const { base, p } = await world(t);
+  const at = (name) => places({ home: join(base, name), startup: join(p.startup, "..") });
+  const one = at("\u0130"), two = at("i\u0307"), link = at("link");
+  mkdirSync(one.home);
+  mkdirSync(two.home);
+  symlinkSync(one.home, link.home, "junction");
+  writeStartup(one, one.script);
+  await assert.rejects(uninstall(two), /map of another folder/);
+  assert.ok(existsSync(one.startup));
+  assert.deepEqual(await uninstall(link), ["start at sign-in"]);
+});

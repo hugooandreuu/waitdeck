@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { connector, install, places, removeStartup, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
+import { connector, install, keepPid, places, removeStartup, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
 import { createMapService, isRunning, readConfig } from "../src/map/service.js";
 import { createMcp, serveStdio } from "../src/map/mcp.js";
 import { openPage, writeMapPage } from "../src/map/open.js";
@@ -87,7 +87,7 @@ async function run() {
       if (error.code === "EADDRINUSE" && await isRunning(config)) process.exit(0); // already on
       die(`Could not open port ${config.port}: ${error.code ?? error.message}`);
     }
-    writeFileSync(at.pid, String(process.pid));
+    if (!keepPid(at)) console.error(`Left as it is, because waitdeck-map does not write it like that: ${at.pid}`);
     console.log(`The map is being served on this computer, port ${config.port}. Ctrl+C stops it.`);
   } else if (command === "mcp") {
     serveStdio(createMcp({ config: () => readConfig(env), version, ensure }), process.stdin, process.stdout);
