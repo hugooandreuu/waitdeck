@@ -2,7 +2,7 @@
 // plus one file in the Startup folder. An update is staged aside and swapped in, so a failure leaves the old one working.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -56,12 +56,9 @@ export function keepPid(p) {
   writeFileSync(p.pid, String(process.pid));
   return true;
 }
-/** Whether two paths are the same folder. Windows tells it; the names only count if one of them is not there. */
+/** Whether two paths are the same folder. Windows gives the real path of each; the names as written only count if one of them is not there. */
 function sameFolder(a, b) {
-  try {
-    const [x, y] = [a, b].map((path) => statSync(path, { bigint: true }));
-    return x.dev === y.dev && x.ino === y.ino;
-  } catch { return resolve(a).toLowerCase() === resolve(b).toLowerCase(); }
+  try { return realpathSync.native(a) === realpathSync.native(b); } catch { return resolve(a).toLowerCase() === resolve(b).toLowerCase(); }
 }
 
 /** map.json, or null if there is none. Its errors never quote the file: it holds the key. */
