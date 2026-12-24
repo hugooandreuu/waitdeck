@@ -1,0 +1,15 @@
+name: It misread an answer
+description: It missed a question, or took a sentence for one
+labels: [detection]
+body:
+  - type: textarea
+    id: sentence
+    attributes:
+      label: The sentence
+      description: As the agent wrote it, with names and private data changed. This is public.
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What Waitdeck did, and what it should have done
+    validations: { required: true }

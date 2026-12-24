@@ -1,5 +1,7 @@
 # Waitdeck
 
+[![test](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml) [![MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
 **[See it with invented data](https://hugooandreuu.github.io/waitdeck/preview/index.html)** · **[See the map](https://hugooandreuu.github.io/waitdeck/preview/map.html)** · [Español](README.es.md)
 
 ![Waitdeck: the questions waiting for you on top, one card per agent below](docs/waitdeck.png)
@@ -15,11 +17,13 @@ It works with the sessions you already have, finished ones included. No plugin i
 You need [Node](https://nodejs.org) 22.15 or newer. It works on Windows, macOS and Linux.
 
 ```sh
+git clone https://github.com/hugooandreuu/waitdeck.git
+cd waitdeck
 node bin/waitdeck.js          # your agents
 node bin/waitdeck.js --demo   # invented ones, to have a look
 ```
 
-There is nothing to install and nothing to configure: it finds the agents you already use.
+There are no packages to install and nothing to configure: it finds the agents you already use.
 
 ## What you get
 
@@ -80,6 +84,6 @@ Everything stays on your computer: no account, no telemetry, no internet. It is 
 
 ## Contribute
 
-`npm test` runs everything. To add another agent, write one file in `src/adapters/` that follows [the contract](docs/CONTRACT.md).
+`npm test` runs everything. To add another agent, write one file in `src/adapters/` that follows [the contract](docs/CONTRACT.md). [CONTRIBUTING.md](CONTRIBUTING.md) has the details, and [CHANGELOG.md](CHANGELOG.md) what has changed.
 
 Waitdeck is an independent project. It is not affiliated with T3 Code, Anthropic or OpenAI. MIT licence.

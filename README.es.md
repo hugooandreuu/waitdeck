@@ -15,11 +15,13 @@ Funciona con las sesiones que ya tienes, también las terminadas. Sin complement
 Hace falta [Node](https://nodejs.org) 22.15 o posterior. Funciona en Windows, macOS y Linux.
 
 ```sh
+git clone https://github.com/hugooandreuu/waitdeck.git
+cd waitdeck
 node bin/waitdeck.js          # tus agentes
 node bin/waitdeck.js --demo   # unos inventados, para echar un vistazo
 ```
 
-No hay nada que instalar ni que configurar: encuentra los agentes que ya usas.
+No hay paquetes que instalar ni nada que configurar: encuentra los agentes que ya usas.
 
 ## Qué te da
 
@@ -80,6 +82,6 @@ Todo se queda en tu ordenador: sin cuenta, sin telemetría y sin internet. Solo 
 
 ## Colaborar
 
-`npm test` pasa todas las pruebas. Para añadir otro agente basta un archivo en `src/adapters/` que siga [el contrato](docs/CONTRACT.md).
+`npm test` pasa todas las pruebas. Para añadir otro agente basta un archivo en `src/adapters/` que siga [el contrato](docs/CONTRACT.md). Los detalles están en [CONTRIBUTING.md](CONTRIBUTING.md) y los cambios en [CHANGELOG.md](CHANGELOG.md), los dos en inglés.
 
 Waitdeck es un proyecto independiente, sin relación con T3 Code, Anthropic ni OpenAI. Licencia MIT.

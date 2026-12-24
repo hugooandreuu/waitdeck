@@ -114,7 +114,7 @@ test("a copy that fails halfway leaves the previous one working", windows, async
 
 test("a port taken by another program: a first install leaves nothing behind", windows, async (t) => {
   const { p } = await world(t);
-  const other = createServer();
+  const other = createServer((socket) => socket.on("error", () => {})); // whoever asks may hang up
   const port = await new Promise((ok) => other.listen(0, "127.0.0.1", () => ok(other.address().port)));
   t.after(() => other.close());
   await assert.rejects(install(p, { port }), /did not start/);

@@ -1,0 +1,16 @@
+name: Something broke
+description: An error, a wrong state, or something that does not respond
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Do not paste conversations or anything from ~/.waitdeck. This is public.
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes:
+      label: System, Node version, and agent with its version
+      placeholder: Windows 11, Node 24.1, Codex 0.50
+    validations: { required: true }
