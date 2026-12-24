@@ -2,7 +2,7 @@
 // plus one file that starts it at sign-in. An update is staged aside and swapped in, so a failure leaves the old one working.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -17,7 +17,7 @@ const PARTS = ["package.json", "LICENSE", "bin", "src", "ui"];
 const MARK = ".waitdeck-installed"; // a folder without it was not made here, and is never removed
 const MARK_TEXT = "Made by waitdeck-map\n";
 // The page of a copy, made by that very copy: the service starts without it, so its absence would go unnoticed.
-const NODE = /^node(js)?(-?\d+)?(\.exe)?$/i;
+const NODE = /^node(js)?[-.v\d]*(\.exe)?$/i; // node, nodejs, node-22, node-v22.15.0; not nodemon
 const PAGE_CHECK = 'const { mapPage } = await import(process.argv[1]); const key = "x".repeat(43); if (!mapPage({ port: 1, token: key }).includes(`const URL_ = "http://127.0.0.1:1/map/v1/state", KEY = "${key}";`)) process.exit(1);';
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -140,7 +140,7 @@ export function readStartup(p) {
     const words = format.words(text);
     const [program = "", script = "", serve, ...flags] = words;
     // exactly what writeStartup puts there: node, our script, "serve" and the folders, in that order
-    const take = (flag) => (flags[0] === flag && flags.length > 1 ? flags.splice(0, 2)[1] : undefined);
+    const take = (flag) => (flags[0] === flag && isAbsolute(flags[1] ?? "") ? flags.splice(0, 2)[1] : undefined);
     if (format.render(words) !== text) throw notOurs();
     const home = take("--home");
     take("--startup");
@@ -319,11 +319,9 @@ export function inT3Code(p) {
   try { servers = Object.entries(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")).mcpServers ?? {}); }
   catch (error) { return error.code === "ENOENT" && existsSync(folder) ? "missing" : "unknown"; }
   const { name, args } = connector(p);
-  // a node that is there; a bare "node" is left to the PATH of T3 Code
+  // a node that really answers: it is what T3 Code itself runs for this entry
   const isNode = (command) => {
-    if (typeof command !== "string") return false;
-    if (!isAbsolute(command)) return /^node(\.exe)?$/i.test(command);
-    try { return NODE.test(basename(command)) && statSync(command).isFile(); } catch { return false; }
+    try { return /^v\d+\./.test(execFileSync(command, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, windowsHide: true })); } catch { return false; }
   };
   const runs = ([, server]) => {
     const { command, args: given } = server?.transport ?? server ?? {};
@@ -354,6 +352,8 @@ function fileLock(file, busy) {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const found = lstatSync(folder);
   if (!found.isDirectory() || found.uid !== process.getuid() || found.mode & 0o077) throw new Error(`${folder} is not a private folder of yours: remove it and run this again.`);
+  // SQLite deletes what has these names beside its file, and a lock that writes nothing never makes them
+  for (const beside of ["-journal", "-wal"].map((end) => file + end)) if (existsSync(beside)) throw new Error(`${beside} was not made by waitdeck-map: move it away and run this again.`);
   const Database = sqlite();
   const db = new Database(file);
   try { db.exec("BEGIN EXCLUSIVE"); } catch (error) { db.close(); throw error.errcode === 5 ? busy : error; } // 5: another holds it

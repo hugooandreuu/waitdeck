@@ -546,11 +546,15 @@ for (const platform of ["darwin", "linux"]) test(`${platform}: the startup file 
   // changed by hand, or someone else's
   const made = (list) => FORMATS[platform].render(list);
   for (const other of [`${text}extra\n`, text.replaceAll("serve", "shell"), "mine", made(["/usr/bin/nodemon", ...words.slice(1)]),
-    made([...words, "--help"]), made([...words.slice(0, 3), "--startup", "/x", "--home", p.home])]) {
+    made([...words, "--help"]), made([...words.slice(0, 3), "--startup", "/x", "--home", p.home]),
+    made([...words.slice(0, 3), "--home", words[words.indexOf("--home") + 1], "--startup", "--help"])]) {
     writeFileSync(p.startup, other);
     assert.throws(() => writeStartup(p, script), /not written by waitdeck-map/);
     assert.equal(readFileSync(p.startup, "utf8"), other);
   }
+  // written with a node that carries its version in its name
+  writeFileSync(p.startup, made([join(base, "node-v22.15.0"), ...words.slice(1)]));
+  writeStartup(p, script);
   // of another home
   writeFileSync(p.startup, text);
   assert.throws(() => writeStartup(places({ home: join(base, "other"), startup: join(base, "boot"), platform }), script), /map of another folder/);
@@ -583,7 +587,9 @@ test("status knows whether T3 Code has this copy, and reads nothing else of its 
   assert.equal(has({ "waitdeck-map": { command: "node", args } }), "added");
   assert.equal(has({ "waitdeck-map": { enabled: false, transport: { type: "stdio", command, args } } }), "off");
   assert.equal(has({ "waitdeck-map": { transport: { type: "stdio", command, args: args.map((word) => ` ${word}`) } } }), "other");
-  for (const wrong of [join(p.home, "gone", "node"), "invented", "", p.home, file])
+  const empty = join(p.home, "node.exe");
+  writeFileSync(empty, "", { mode: 0o755 });
+  for (const wrong of [join(p.home, "gone", "node"), "invented", "", p.home, file, empty])
     assert.equal(has({ "waitdeck-map": { transport: { type: "stdio", command: wrong, args } } }), "other", wrong);
   assert.equal(has({ "waitdeck-map": { transport: { type: "http", url: "http://127.0.0.1:1" } } }), "other");
   writeFileSync(file, "{damaged");
@@ -617,4 +623,10 @@ test("a file of someone else where the lock goes is left alone", { skip: process
   await assert.rejects(install(p, { port }));
   assert.match(readFileSync(file, "utf8"), /^mine/);
   assert.equal(existsSync(p.app), false);
+  // nor what SQLite would take for its own beside it
+  rmSync(file);
+  t.after(() => rmSync(`${file}-journal`, { force: true }));
+  writeFileSync(`${file}-journal`, "mine");
+  await assert.rejects(install(p, { port }), /was not made by waitdeck-map/);
+  assert.equal(readFileSync(`${file}-journal`, "utf8"), "mine");
 });
