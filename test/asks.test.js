@@ -148,6 +148,7 @@ test("nothing while working, closed, blocked or finished", () => {
 });
 
 test("hostile input stays fast", () => {
+  const LIMIT = 400; // ms. The slowest takes about 65 on a desktop, whatever its length, and three times that on a shared runner
   const junk = ["a ".repeat(10000), "? ".repeat(10000), "¿".repeat(20000), "`".repeat(20000), "\"".repeat(20000), "[".repeat(20000),
     "- ".repeat(10000), "- a?\n".repeat(4000), "1. ".repeat(6600), ". 1. A".repeat(3300), "*".repeat(20000), "?*".repeat(10000),
     "which one?\n- a\n".repeat(1300), "\n".repeat(20000), " ".repeat(20000) + "?", "http://".repeat(2800), "Should I ".repeat(2200) + "?",
@@ -156,12 +157,12 @@ test("hostile input stays fast", () => {
     `Which one?\n- ${"*".repeat(10000)}\n- ${",_".repeat(5000)}`, `Which one? I recommend ${" ".repeat(9000)}x${" -".repeat(5000)}\n- a\n- b`];
   for (const text of junk) {
     let best = Infinity; // a busy machine can slow one run down, not all three
-    for (let run = 0; run < 3 && best >= 100; run++) {
+    for (let run = 0; run < 3 && best >= LIMIT; run++) {
       const t = performance.now();
       read(text);
       best = Math.min(best, performance.now() - t);
     }
-    assert.ok(best < 100, `${JSON.stringify(text.slice(0, 20))}: ${Math.round(best)} ms`);
+    assert.ok(best < LIMIT, `${JSON.stringify(text.slice(0, 20))}: ${Math.round(best)} ms`);
   }
 });
 
