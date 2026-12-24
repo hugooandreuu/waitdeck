@@ -10,15 +10,15 @@
   const set = (words) => new Set(words.split(" "));
   // The small words that every text in English or Spanish has, and others that only decide when those say nothing.
   const HOME = {
-    es: [set("el la los las que de del para por con una es está esta son pero como cuando hay ya más sin tu lo se al todavía"), set("confirma confirmas quiero quieres prefieres necesito puedo podemos hago hacemos publico despliego subo borro lanzo sigo cambio dejo uso mándame dime")],
-    en: [set("the and is to of for with it you your this that are should do does which what before have was in on"), set("can could would will want shall need please confirm has")],
+    es: [set("el la los las que de del para por con una es está esta son pero como cuando hay ya más sin tu lo se al todavía"), set("confirma confirmas quiero quieres prefieres necesito puedo podemos hago hacemos publico despliego subo borro lanzo sigo cambio dejo uso mándame dime das")],
+    en: [set("the and is to of for with it you your this that are should do does which what before have was in on"), set("can could would will want shall need please confirm")],
   };
   // The other languages go by words that are neither English nor Spanish, nor a name an agent writes ("Jest", "MIT", "EU", "em").
   // `both` = the small words above that this language has too: they say nothing between the two.
   // A word with a letter that neither English nor Spanish has is one of its own, unless it starts with a capital: São Paulo, Köln.
   const OTHER = Object.entries({
-    de: ["der das und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich sie möchtest willst", "in was will es", /[äöß]/],
-    fr: ["je vous nous avec dans qui pas sont cette mais veux peux peut dois faut où aussi être fait voulez votre aucun", "la de que se son tu en es on les", /[çèêëîïôûœàâ]/],
+    de: ["der und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich sie möchtest willst", "in was will es das", /[äöß]/],
+    fr: ["je vous nous avec dans qui pas sont cette mais veux peux peut dois faut où aussi être fait voulez votre aucun est il cela doit sans maintenant après", "la de que se son tu en es on les", /[çèêëîïôûœàâ]/],
     pl: ["nie się że czy jak są lub tego być przez teraz już dla mam ją masz chcesz mogę ciebie", "to do on tu", /[łąęśżźćń]/],
     "pt-BR": ["você não uma é são isso já foi quer posso também até qual devo faço", "que de para por como se está do confirma", /[ãõçâêôà]/],
     sv: ["och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
@@ -26,6 +26,8 @@
   const KNOWN = new Set(OTHER.flatMap(({ own }) => [...own]));
   const INNER = String.raw`(?:[^'’\n]|(?<=\p{L})['’](?=\p{L}))*`; // an apostrophe does not close the quote
   const QUOTED = new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»|「[^」\n]*」|『[^』\n]*』|(?<![\p{L}\p{N}])['‘]${INNER}['’](?![\p{L}\p{N}])`, "gu");
+  // "es-ES", "en_US", "ES modules", "CI" and "de.json" are names, whatever the letters say. A text all in capitals keeps its words.
+  const NAMES = /(?<![\p{L}\p{N}])(?:\p{L}{2}[-_]\p{Lu}{2}|\p{Lu}{2,}|[\w-]{1,60}\.[a-z]{2,5})(?![\p{L}\p{N}])/gu;
   const wordsOf = (text) => text.match(/\p{L}+/gu) ?? [];
 
   /** "es", "en" or null. */
@@ -37,7 +39,7 @@
 
   /** The language of a text, or null when it does not say. Code does not count, it is always in English; nor does what is quoted, unless there is nothing else to go by. */
   function langOf(text) {
-    const whole = String(text ?? "").replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " "), bare = whole.replace(QUOTED, " ");
+    const whole = String(text ?? "").slice(-20000).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")), bare = whole.replace(QUOTED, " ");
     const written = /\p{L}/u.test(bare) ? bare : whole, plain = written.toLowerCase(), words = wordsOf(plain), home = homeOf(plain);
     const common = wordsOf(written).filter((w) => /^\p{Ll}/u.test(w)); // no names
     const others = OTHER.map(({ lang, own, both, letters }) => {
