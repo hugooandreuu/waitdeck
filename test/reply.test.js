@@ -60,15 +60,15 @@ test("Yes, No and Done speak the agent's language", () => {
   })) assert.equal(langOf(text), lang);
   for (const [lang, ...texts] of [
     ["es", "La publico?", "Mándame la foto.", "¿Hago un commit en un fork de un repo?", "Hago un commit en un fork de un repo?", "Te paso el de los dos o el de uno?", "¿Traduzco «Should I do it for you?»?", "¿Pongo 公開しますか en el botón?",
-      "La despliego en la región sur?", "Confirma «Sí, quiero continuar con la instalación».", "Publico «the new version»?", "Lo lanzo a las 10 EST o en EU?"],
+      "La despliego en la región sur?", "Confirma «Sí, quiero continuar con la instalación».", "Publico «the new version»?", "Lo lanzo a las 10 EST o en EU?", "Reviso la consulta que une usuarios y pedidos?", "La despliego en São Paulo?", "¿Traduzco 请先选择一个项目然后点击确认继续下一步操作?", "Todavía no has contestado.", "Reviso los contratos de la ETT?"],
     ["en", "Is Jest ready?", "I think I can deploy it if I want", "Should I translate “中文测试结果”?", "Should I translate 中文测试结果?", "Do I rename «le la les des»?", "Did the die test pass?", "Should I ship en and es?",
-      "Do I need to update Jest?", "Should I translate ‘请先选择一个项目再继续’?", "Should I translate '请先选择一个项目再继续'?", "Should I translate 请先选择一个项目再继续?", "Can I use “the new version”?", "It doesn't fit. Should I use 'je ne peux pas' as the users' text?", "Is the MIT license ok for the 2 em margin in the EU?"],
-    ["fr", "Je publie ?", "Je la publie ?", "Je publie le site sur GitHub ?", "Tu veux que je le fasse en un seul commit ?"], ["pl", "Czy mam kontynuować?"], ["sv", "Ska vi köra?"], ["pt-BR", "Posso publicar a versão que está no servidor?", "Posso publicar o site com os textos do cliente no GitHub?"], ["de", "Soll ich die Änderungen in GitHub veröffentlichen?"],
+      "Do I need to update Jest?", "Should I translate ‘请先选择一个项目再继续’?", "Should I translate '请先选择一个项目再继续'?", "Should I translate 请先选择一个项目再继续?", "Can I use “the new version”?", "It doesn't fit. Should I use 'je ne peux pas' as the users' text?", "Is the MIT license ok for the 2 em margin in the EU?", "Will a temp dir in /tmp work?", "Should I translate 请先选择一个项目然后点击确认继续下一步操作?", "Should the server be in Köln?", "Is the façade ready?", "The build has stopped."],
+    ["fr", "Je publie ?", "Je la publie ?", "Je publie le site sur GitHub ?", "Tu veux que je le fasse en un seul commit ?", "On peut déployer en production ?"], ["pl", "Czy mam kontynuować?", "Wdrożyć to na produkcję?"], ["sv", "Ska vi köra?"], ["pt-BR", "Posso publicar a versão que está no servidor?", "Posso publicar o site com os textos do cliente no GitHub?", "Confirma a versão do Node antes de continuar."], ["de", "Soll ich die Änderungen in GitHub veröffentlichen?", "Ist es fertig?"],
     ["zh", "要把 waitdeck 发布到 GitHub Pages 吗？"], ["ja", "Waitdeck を GitHub Pages に公開しますか？"], ["ru", "Выложить сборку Waitdeck на GitHub Pages?"], ["ko", "Waitdeck을 GitHub Pages에 공개할까요?"],
   ]) for (const text of texts) assert.equal(langOf(text), lang, text);
-  // Every sentence of Waitdeck itself: none in English or Spanish passes for another language.
+  // Every sentence of Waitdeck itself: none in English or Spanish passes for the other one, or for any other language.
   const said = (from) => Object.values(from).flatMap((v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? said(v) : []));
-  for (const [lang, other] of [["en", "es"], ["es", "en"]]) for (const text of said(globalThis.WAITDECK_I18N[lang])) assert.ok([lang, other, null].includes(langOf(text)), `${langOf(text)}: ${text}`);
+  for (const lang of ["en", "es"]) for (const text of said(globalThis.WAITDECK_I18N[lang])) assert.ok([lang, null].includes(langOf(text)), `${langOf(text)}: ${text}`);
   assert.equal(langOf("“¿Publico?”"), "es"); // nothing but a quote: it is all there is to go by
   for (const t of ["", null, "OK", "42"]) assert.equal(langOf(t), null);
 });

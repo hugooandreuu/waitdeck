@@ -17,6 +17,7 @@
     if (lang === drawn) return; // the page says its language again each time it draws, and the links must keep the focus
     drawn = lang;
     const T = globalThis.WAITDECK_I18N[lang].site;
+    const at = [...nav.children].indexOf(document.activeElement);
     nav.setAttribute("aria-label", T.nav);
     nav.replaceChildren(...[["../", "Waitdeck"], ["index.html", T.round], ["map.html", T.map], ["../#start", T.get]].map(([href, text]) => {
       const a = document.createElement("a");
@@ -25,6 +26,7 @@
       return a;
     }));
     if (here === "map.html") nav.append(Object.assign(document.createElement("p"), { textContent: T.invented })); // the round says it itself
+    nav.children[at]?.focus();
   });
   document.head.append(style);
   document.body.prepend(nav);

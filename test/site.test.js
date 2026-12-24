@@ -30,9 +30,17 @@ test("the map of the preview asks nobody, and its days move with the calendar", 
   const page = read("docs/preview/map.html"), at = Date.parse("2027-03-02T12:00:00Z");
   assert.ok(!page.includes("await call(FEED"));
   class Clock extends Date { constructor(...a) { a.length ? super(...a) : super(at); } static now() { return at; } }
-  const world = { Date: Clock, navigator: { language: "en" }, addEventListener() {} };
+  const heard = {}, drawn = [];
+  let chosen = null;
+  const world = { Date: Clock, navigator: { language: "en" }, addEventListener: (type, then) => { heard[type] = then; }, localStorage: { getItem: () => chosen }, langOf: (said) => said, draw: (whole) => { drawn.push([world.lang, whole]); } };
   vm.runInNewContext(page.match(/<script>([\s\S]*?)<\/script>/)[1], world);
   const map = (await world.WAITDECK_STILL()).json();
   const talk = map.projects.flatMap((p) => p.groups).flatMap((g) => g.threads).find((t) => t.id === "talk");
   assert.match(talk.line, /2027-03-0\d/);
+  // Another language chosen in the page around it: it draws again in its place.
+  assert.equal(world.WAITDECK_LANG, "en");
+  chosen = '"de"';
+  heard.storage({ key: "another" });
+  heard.storage({ key: "waitdeck.lang" });
+  assert.deepEqual(drawn, [["de", true]]);
 });
