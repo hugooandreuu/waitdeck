@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A public page with the round and the map working on invented data, in English and Spanish, and the ways to download Waitdeck.
+- The two previews link to each other, and the dates inside the map's sentences move with the calendar.
+- README: the round in motion, light and dark pictures, and a command that works without Git.
+
 ## 0.1.0 · 2026-12-24
 
 First public version.

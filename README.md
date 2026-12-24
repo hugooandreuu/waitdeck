@@ -2,9 +2,13 @@
 
 [![test](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml) [![MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-**[See it with invented data](https://hugooandreuu.github.io/waitdeck/preview/index.html)** · **[See the map](https://hugooandreuu.github.io/waitdeck/preview/map.html)** · [Español](README.es.md)
+**[Try it in your browser, nothing to install](https://hugooandreuu.github.io/waitdeck/)** · [The round](https://hugooandreuu.github.io/waitdeck/preview/index.html) · [The map](https://hugooandreuu.github.io/waitdeck/preview/map.html) · [Download](#run-it) · [Español](README.es.md)
 
-![Waitdeck: the questions waiting for you on top, one card per agent below](docs/waitdeck.png)
+**Answer every question your coding agents left you, in one round.** For T3 Code, Claude Code and Codex.
+
+[![A round: a question from T3 Code answered by typing, then three from Claude Code, which gets a single reply with the three answers](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
+
+The agents in the pictures and in the preview are invented.
 
 You start five coding agents and look away. An hour later three of them have finished, and each one left two questions at the bottom of a long answer. You open every chat, scroll, answer, and miss one.
 
@@ -16,27 +20,37 @@ It works with the sessions you already have, finished ones included. No plugin i
 
 You need [Node](https://nodejs.org) 22.15 or newer. It works on Windows, macOS and Linux.
 
-Have a look, without downloading anything by hand:
+**With one command:**
 
 ```sh
-npx github:hugooandreuu/waitdeck --demo   # invented agents
-npx github:hugooandreuu/waitdeck          # yours
+npx github:hugooandreuu/waitdeck          # your agents
+npx github:hugooandreuu/waitdeck --demo   # invented ones
 ```
 
-Or keep a copy, which the map needs:
+That one uses Git. Without Git, the same with the packed copy:
+
+```sh
+npx https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.tar.gz
+```
+
+**With a zip:** [download it](https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.zip), unzip it, open a terminal in that folder and run `node bin/waitdeck.js`. Fixed versions are in [Releases](https://github.com/hugooandreuu/waitdeck/releases).
+
+**With Git:**
 
 ```sh
 git clone https://github.com/hugooandreuu/waitdeck.git
 cd waitdeck
-node bin/waitdeck.js          # your agents
-node bin/waitdeck.js --demo   # invented ones, to have a look
+node bin/waitdeck.js
 ```
 
-There are no packages to install and nothing to configure: it finds the agents you already use.
+The map needs one of these last two, a copy that stays on your computer. There are no packages to install and nothing to configure: it finds the agents you already use.
 
 ## What you get
 
-![The round: one question at a time, with the agents that come next below](docs/round.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/waitdeck-dark.png">
+  <img alt="The deck: the questions waiting for you on top, one card per agent below" src="docs/waitdeck.png">
+</picture>
 
 - **The round.** Every open question from every agent, one after another: options with the one the agent recommends, yes or no, or free text. Nothing is sent until you have read the reply and pressed send.
 - One card per session, grouped by project, with a timeline of what you asked and the helpers it launched.
@@ -46,7 +60,10 @@ There are no packages to install and nothing to configure: it finds the agents y
 
 ## The map
 
-![The map: projects, groups and threads as a tree, with the path to the ones that need you lit](docs/map.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/map.png">
+  <img alt="The map: projects, groups and threads as a tree, with the path to the ones that need you lit" src="docs/map-light.png">
+</picture>
 
 All your open threads as a live tree: project, group, thread, and one line with how each one ended. The path to the ones that need you is lit. It updates by itself, with no agent running and no model reading anything.
 

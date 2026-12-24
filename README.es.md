@@ -1,8 +1,12 @@
 # Waitdeck
 
-**[Míralo con datos inventados](https://hugooandreuu.github.io/waitdeck/preview/index.html)** · **[Mira el mapa](https://hugooandreuu.github.io/waitdeck/preview/map.html)** · [English](README.md)
+**[Pruébalo en tu navegador, sin instalar nada](https://hugooandreuu.github.io/waitdeck/)** · [La ronda](https://hugooandreuu.github.io/waitdeck/preview/index.html) · [El mapa](https://hugooandreuu.github.io/waitdeck/preview/map.html) · [Descargar](#cómo-se-abre) · [English](README.md)
 
-![Waitdeck: arriba las preguntas que te esperan y debajo una tarjeta por agente](docs/waitdeck.png)
+**Contesta en una sola ronda todas las preguntas que te han dejado tus agentes de programación.** Para T3 Code, Claude Code y Codex.
+
+[![Una ronda: una pregunta de T3 Code contestada por escrito y luego tres de Claude Code, que recibe una sola respuesta con las tres](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
+
+Los agentes de las imágenes y de la vista previa son inventados.
 
 Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de una hora han terminado tres, y cada uno ha dejado dos preguntas al final de una respuesta larga. Abres cada chat, bajas, contestas y te dejas una.
 
@@ -14,27 +18,37 @@ Funciona con las sesiones que ya tienes, también las terminadas. Sin complement
 
 Hace falta [Node](https://nodejs.org) 22.15 o posterior. Funciona en Windows, macOS y Linux.
 
-Para echar un vistazo sin descargar nada a mano:
+**Con un comando:**
 
 ```sh
-npx github:hugooandreuu/waitdeck --demo   # agentes inventados
-npx github:hugooandreuu/waitdeck          # los tuyos
+npx github:hugooandreuu/waitdeck          # tus agentes
+npx github:hugooandreuu/waitdeck --demo   # unos inventados
 ```
 
-O quédate una copia, que el mapa la necesita:
+Ese usa Git. Sin Git, lo mismo con la copia empaquetada:
+
+```sh
+npx https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.tar.gz
+```
+
+**Con un zip:** [descárgalo](https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.zip), descomprímelo, abre una terminal en esa carpeta y ejecuta `node bin/waitdeck.js`. Las versiones fijas están en [Releases](https://github.com/hugooandreuu/waitdeck/releases).
+
+**Con Git:**
 
 ```sh
 git clone https://github.com/hugooandreuu/waitdeck.git
 cd waitdeck
-node bin/waitdeck.js          # tus agentes
-node bin/waitdeck.js --demo   # unos inventados, para echar un vistazo
+node bin/waitdeck.js
 ```
 
-No hay paquetes que instalar ni nada que configurar: encuentra los agentes que ya usas.
+El mapa necesita una de estas dos últimas, una copia que se quede en tu ordenador. No hay paquetes que instalar ni nada que configurar: encuentra los agentes que ya usas.
 
 ## Qué te da
 
-![La ronda: una pregunta cada vez y debajo los agentes que vienen después](docs/round.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/waitdeck-dark.png">
+  <img alt="El tablero: arriba las preguntas que te esperan y debajo una tarjeta por agente" src="docs/waitdeck.png">
+</picture>
 
 - **La ronda.** Todas las preguntas pendientes de todos los agentes, una detrás de otra: opciones con la que recomienda el agente, sí o no, o texto libre. No se envía nada hasta que has leído la respuesta y pulsas enviar.
 - Una tarjeta por sesión, por proyectos, con la línea del tiempo de lo que pediste y los ayudantes que ha lanzado.
@@ -44,7 +58,10 @@ No hay paquetes que instalar ni nada que configurar: encuentra los agentes que y
 
 ## El mapa
 
-![El mapa: proyectos, grupos e hilos en árbol, con el camino hasta los que te necesitan encendido](docs/map.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/map.png">
+  <img alt="El mapa: proyectos, grupos e hilos en árbol, con el camino hasta los que te necesitan encendido" src="docs/map-light.png">
+</picture>
 
 Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. El camino hasta los que te necesitan va encendido. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
 
