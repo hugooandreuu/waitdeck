@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `waitdeck-map install` also works on macOS (LaunchAgent) and Linux (autostart entry). Tried there only by the automated tests.
+- It ends with the exact step to take in T3 Code, Settings > Tools > MCP servers.
+- `waitdeck-map status` says in its first line whether it is ready, and if not, what to do next.
+
 ## 0.1.0 · 2026-12-24
 
 First public version.
