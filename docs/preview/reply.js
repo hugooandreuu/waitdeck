@@ -17,11 +17,11 @@
   // `both` = the small words above that this language has too: they say nothing between the two.
   // A word with a letter that neither English nor Spanish has is one of its own, unless it starts with a capital: São Paulo, Köln.
   const OTHER = Object.entries({
-    de: ["gibt zwei welche welchen welcher bevorzugst der und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich sie möchtest willst", "in was will es das", /[äöß]/],
-    fr: ["ou je vous nous merci avant avec dans qui pas sont cette mais veux peux peut dois faut où aussi être fait voulez votre aucun est il cela doit maintenant après", "la de que se son tu en es on les", /[çèêëîïôûœàâ]/],
-    pl: ["proszę dodaj klucz nie się że czy jak są lub tego być przez teraz już dla mam ją masz chcesz mogę ciebie", "to do on tu", /[łąęśżźćń]/],
+    de: ["bitte mir bis deine deinen bestätige brauche gibt zwei welche welchen welcher bevorzugst der und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich sie möchtest willst", "in was will es das", /[äöß]/],
+    fr: ["besoin moi envoie peux ou je vous nous merci avant avec dans qui pas sont cette mais veux peut dois faut où aussi être fait voulez votre aucun est il cela doit maintenant après", "la de que se son tu en es on les", /[çèêëîïôûœàâ]/],
+    pl: ["potrzebuję potwierdź twojej twoją twój wyślij proszę dodaj klucz nie się że czy jak są lub tego być przez teraz już dla mam ją masz chcesz mogę ciebie", "to do on tu", /[łąęśżźćń]/],
     "pt-BR": ["ou pode chave você agora seu sua seus suas não uma é são isso já foi quer posso também até qual devo faço", "que de para por como se está do uso confirma", /[ãõçâêôà]/],
-    sv: ["och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
+    sv: ["bekräfta skicka mig ditt och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
   }).map(([lang, [own, both, letters]]) => ({ lang, own: set(own), both: set(both), letters }));
   const OTHER_FR = OTHER.find((o) => o.lang === "fr");
   const KNOWN = new Set(OTHER.flatMap(({ own }) => [...own]));

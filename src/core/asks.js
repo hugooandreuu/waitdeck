@@ -99,7 +99,7 @@ const hideSpans = (text) => text.replace(SPANS, (m) => m[0] + "x".repeat(m.lengt
 /** Sentences with their original words and a same-length copy where code, quotes and links say nothing. */
 function sentences(text, other) {
   const own = text.replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1").replace(INLINE_NUMBER, "$1");
-  const masked = hideSpans(own).replace(URL_TEXT, hideUrl);
+  const masked = other.keepDays(hideSpans(own).replace(URL_TEXT, hideUrl));
   const out = [];
   let from = 0;
   const push = (to) => {
@@ -225,7 +225,7 @@ function extract(text, written) {
     const places = seenText.get(whole) ?? new Map();
     // The same words again are the same question, unless each one is about something else: then both say about what.
     if (places.size && (!context || places.has(context))) return;
-    const due = deadline(s.low, written, spanish);
+    const due = other.due(s.seen, written) ?? deadline(s.low, written, spanish);
     const id = createHash("sha1").update(places.size ? `${whole}\n${context}` : whole).digest("hex").slice(0, 8);
     const ask = { id, kind, text: cut(clean(s.raw)), number, options: options.map(({ text, recommended }) => ({ text, recommended })), due: due === null ? null : isoDay(due) };
     found.push(ask);
