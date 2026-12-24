@@ -22,7 +22,7 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; m
 header b { font: 700 clamp(30px, 4.4vw, 52px)/1.05 var(--big); color: var(--text) }
 header button { margin-left: auto; padding: 4px 10px; border-radius: 6px; background: var(--row) }
 header button:hover { background: var(--raise); color: var(--text) }
-.all { display: flex; gap: 3px; flex: 0 0 100%; height: 10px; margin-top: 12px } .all i { flex: 1; min-width: 1px; background: var(--c, var(--line)) }
+.all { display: flex; gap: 3px; flex: 0 0 100%; height: 10px; margin-top: 12px } .all i { flex: 1; min-width: 0; background: var(--c, var(--line)) }
 .note { color: var(--soft); margin-bottom: 10px } .note.bad { color: var(--red) }
 #tree { position: relative } #tree.stale { opacity: .55 }
 svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible }
@@ -32,16 +32,16 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .groups { padding-left: 26px }
 .group { display: grid; grid-template-columns: 92px minmax(0, 1fr); column-gap: 40px; align-items: center; margin-top: 12px }
 .label { justify-self: start; font: 700 15px/1.25 var(--big); overflow-wrap: anywhere } .label.none { color: var(--soft); font-weight: 400 }
-.thread-row { display: flex; align-items: center; margin: 4px 0 4px var(--in) } .thread-row.yours { margin-left: 0 }
-.thread { flex: 1; min-width: 0; min-height: 54px; display: grid; grid-template-columns: var(--time) minmax(0, 1fr); align-content: center; background: var(--row) }
+.thread-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 4px 0 4px var(--in) } .thread-row.yours { margin-left: 0 }
+.thread { flex: 1 1 300px; min-width: 0; min-height: 54px; display: grid; grid-template-columns: var(--time) minmax(0, 1fr); align-content: center; background: var(--row) }
 .thread.yours { background: color-mix(in srgb, var(--c) 17%, #000) }
 .thread:hover { background: var(--raise) } .thread.yours:hover { background: color-mix(in srgb, var(--c) 28%, #000) }
 .thread.still { cursor: default } .thread.still:hover { background: var(--row) } .thread.still.yours:hover { background: color-mix(in srgb, var(--c) 17%, #000) }
 .since { grid-row: 1 / span 2; display: grid; place-items: center; min-height: 54px; background: var(--raise); color: var(--c, var(--soft)); font: 700 17px/1 var(--big); white-space: nowrap }
 .yours > .since { background: var(--c); color: #000 }
-.top { grid-column: 2; display: flex; gap: 12px; align-items: baseline; align-self: end; min-width: 0; padding: 7px 16px 0 } .top:last-child { grid-row: 1 / span 2; align-self: center; padding: 7px 16px }
-.title { font-weight: 600; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.state { margin-left: auto; flex: none; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
+.top { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; align-self: end; min-width: 0; padding: 7px 16px 0 } .top:last-child { grid-row: 1 / span 2; align-self: center; padding: 7px 16px }
+.title { flex: 1 1 11em; font-weight: 600; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.state { flex: none; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
 .said { grid-column: 2; margin: 0 16px 8px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere } .yours .said { color: var(--text) }
 .flag { color: var(--red) }
 .done .title { color: var(--soft); font-weight: 400 }
@@ -51,7 +51,7 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .more { display: block; margin: 4px 0 4px var(--in); padding: 6px 12px; color: var(--soft) } .more:hover { background: var(--raise); color: var(--text) }
 .resume, .resume-note { flex: 0 1 auto; max-width: 40%; margin-left: 4px; font-size: 13px; overflow-wrap: anywhere }
 .resume-note { padding: 3px 8px; color: var(--soft) } .resume-note.command { user-select: all; max-width: 60% }
-.resume { align-self: stretch; padding: 0 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
+.resume { align-self: stretch; padding: 8px 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
 .resume[aria-disabled=true] { background: none; color: var(--soft); font-weight: 400; cursor: default }
 @media (min-width: 1000px) {
   :root { --in: 28px; --time: 76px } body { padding: 28px 32px 36px }
@@ -62,7 +62,7 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 @media (max-width: 520px) {
   :root { --in: 8px; --time: 54px } body { padding-inline: 12px } .since { font-size: 14px }
   .groups { padding-left: 16px } .group { grid-template-columns: 1fr } .threads { padding-left: 18px }
-  .top { flex-wrap: wrap; gap: 0 12px; padding-inline: 12px } .top:last-child { padding-inline: 12px } .title { flex-basis: 100% } .state { margin-left: 0 } .said { margin-inline: 12px }
+  .top { padding-inline: 12px } .top:last-child { padding-inline: 12px } .title { flex-basis: 100% } .said { margin-inline: 12px }
 }
 </style>
 <header id="head"></header>
@@ -71,10 +71,10 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 <script>
 globalThis.WAITDECK_LANG = (() => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } })();
 globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => (() => {
-  const shift = Date.now() - 1798145015988, noon = (day) => Date.parse(day + "T12:00:00Z");
+  const shift = Date.now() - 1798146164863, noon = (day) => Date.parse(day + "T12:00:00Z");
   const days = noon(new Date().toLocaleDateString("en-CA")) - noon("2026-12-24"); // whole days, so "today" stays today
   const isDate = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/, someDay = /\b\d{4}-\d\d-\d\d\b/g; // a day may be inside a sentence
-  return JSON.parse("{\"schema\":1,\"generatedAt\":\"2026-12-24T20:43:35.988Z\",\"error\":null,\"canResume\":false,\"totals\":{\"yours\":6,\"working\":2,\"open\":9},\"quota\":[],\"projects\":[{\"id\":\"orchard-shop\",\"name\":\"orchard-shop\",\"groups\":[{\"id\":\"Payments\",\"name\":\"Payments\",\"threads\":[{\"id\":\"checkout\",\"title\":\"Checkout: Apple Pay\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-24T19:07:35.988Z\",\"line\":\"I need you to confirm the merchant name that shows on the payment sheet before the release today.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:slow-page\",\"title\":\"Product page loads slowly\",\"state\":\"permission\",\"yours\":true,\"since\":\"2026-12-24T20:31:35.988Z\",\"line\":\"\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000002\",\"app\":\"Claude Code\"},{\"id\":\"codex:zoom\",\"title\":\"Gallery: zoom on double tap\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T20:17:35.988Z\",\"line\":\"Add double-tap zoom to the product gallery\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000003\",\"app\":\"Codex\"}]}]},{\"id\":\"field-notes\",\"name\":\"field-notes\",\"groups\":[{\"id\":\"Writing\",\"name\":\"Writing\",\"threads\":[{\"id\":\"talk\",\"title\":\"Conference talk outline\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T15:43:35.988Z\",\"line\":\"Send me the two screenshots you want on the opening slide before 2026-12-30.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"},{\"id\":\"tags\",\"title\":\"Tidy up the tags\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-20T23:07:35.988Z\",\"line\":\"Whenever you have a moment, which do you prefer for the empty ones?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:importer\",\"title\":\"Importer for old notebooks\",\"state\":\"done\",\"yours\":false,\"since\":\"2026-12-24T14:37:35.988Z\",\"line\":\"The importer is ready: 1,204 notes in, 3 skipped because they had no date.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000009\",\"app\":\"Claude Code\"}]}]},{\"id\":\"tide-api\",\"name\":\"tide-api\",\"groups\":[{\"id\":\"Database\",\"name\":\"Database\",\"threads\":[{\"id\":\"sessions\",\"title\":\"Move sessions to Postgres\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T19:55:35.988Z\",\"line\":\"Go with it, one release at a time\",\"href\":null,\"agents\":2,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:limits\",\"title\":\"Rate limits per customer\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T19:43:35.988Z\",\"line\":\"Which algorithm do you prefer?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000007\",\"app\":\"Claude Code\"},{\"id\":\"codex:node26\",\"title\":\"Upgrade to Node 26\",\"state\":\"quota\",\"yours\":true,\"since\":\"2026-12-24T19:48:35.988Z\",\"line\":\"Upgrade the service to Node 26 and fix what breaks\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000008\",\"app\":\"Codex\"}]}]}],\"failed\":[]}", (_, v) =>
+  return JSON.parse("{\"schema\":1,\"generatedAt\":\"2026-12-24T21:02:44.863Z\",\"error\":null,\"canResume\":false,\"totals\":{\"yours\":6,\"working\":2,\"open\":9},\"quota\":[],\"projects\":[{\"id\":\"orchard-shop\",\"name\":\"orchard-shop\",\"groups\":[{\"id\":\"Payments\",\"name\":\"Payments\",\"threads\":[{\"id\":\"checkout\",\"title\":\"Checkout: Apple Pay\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-24T19:26:44.863Z\",\"line\":\"I need you to confirm the merchant name that shows on the payment sheet before the release today.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:slow-page\",\"title\":\"Product page loads slowly\",\"state\":\"permission\",\"yours\":true,\"since\":\"2026-12-24T20:50:44.863Z\",\"line\":\"\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000002\",\"app\":\"Claude Code\"},{\"id\":\"codex:zoom\",\"title\":\"Gallery: zoom on double tap\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T20:36:44.863Z\",\"line\":\"Add double-tap zoom to the product gallery\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000003\",\"app\":\"Codex\"}]}]},{\"id\":\"field-notes\",\"name\":\"field-notes\",\"groups\":[{\"id\":\"Writing\",\"name\":\"Writing\",\"threads\":[{\"id\":\"talk\",\"title\":\"Conference talk outline\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T16:02:44.863Z\",\"line\":\"Send me the two screenshots you want on the opening slide before 2026-12-30.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"},{\"id\":\"tags\",\"title\":\"Tidy up the tags\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-20T23:26:44.863Z\",\"line\":\"Whenever you have a moment, which do you prefer for the empty ones?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:importer\",\"title\":\"Importer for old notebooks\",\"state\":\"done\",\"yours\":false,\"since\":\"2026-12-24T14:56:44.863Z\",\"line\":\"The importer is ready: 1,204 notes in, 3 skipped because they had no date.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000009\",\"app\":\"Claude Code\"}]}]},{\"id\":\"tide-api\",\"name\":\"tide-api\",\"groups\":[{\"id\":\"Database\",\"name\":\"Database\",\"threads\":[{\"id\":\"sessions\",\"title\":\"Move sessions to Postgres\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-24T20:14:44.863Z\",\"line\":\"Go with it, one release at a time\",\"href\":null,\"agents\":2,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:limits\",\"title\":\"Rate limits per customer\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T20:02:44.863Z\",\"line\":\"Which algorithm do you prefer?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000007\",\"app\":\"Claude Code\"},{\"id\":\"codex:node26\",\"title\":\"Upgrade to Node 26\",\"state\":\"quota\",\"yours\":true,\"since\":\"2026-12-24T20:07:44.863Z\",\"line\":\"Upgrade the service to Node 26 and fix what breaks\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000008\",\"app\":\"Codex\"}]}]}],\"failed\":[]}", (_, v) =>
     typeof v !== "string" ? v
       : isDate.test(v) ? new Date(Date.parse(v) + shift).toISOString()
       : v.replace(someDay, (day) => new Date(noon(day) + days).toISOString().slice(0, 10)));
@@ -251,7 +251,7 @@ function draw(force) {
   if (modes.includes("fullscreen")) { const b = el("button", "", mode === "fullscreen" ? w().inline : w().full); b.dataset.key = "mode"; head.append(b); }
   // One piece for each open thread, in the colour of its state: how the day looks before reading anything.
   const order = ["permission", "input", "asks", "cut", "quota", "unseen", "working"], rank = (t) => (order.indexOf(t.state) + 1 || 99), bar = el("div", "all");
-  bar.setAttribute("aria-hidden", "true");
+  bar.setAttribute("aria-hidden", "true"); bar.style.gap = `${Math.min(3, 120 / totals.open)}px`; // with a hundred threads the gaps alone would not fit in a phone
   bar.append(...data.projects.flatMap((p) => p.groups.flatMap((g) => g.threads)).sort((a, b) => rank(a) - rank(b)).map((t) => el("i", t.state)));
   if (bar.childElementCount) head.append(bar);
   if (data.error) notes.append(el("p", "note bad", w()[data.error] ?? w().unreadable));
@@ -292,7 +292,7 @@ function branches() {
       const label = box(group.querySelector(".label")), lead = group.querySelector(".thread.yours") ?? group.querySelector(".thread.working") ?? group.querySelector(".thread");
       add(wide ? across(from.r + 8, from.y, label.l - 8, label.y) : down(from.l + 7, from.b + 2, label.l - 6, label.y), lead?.classList.contains("yours"), lead?.classList[1] ?? "");
       for (const node of group.querySelectorAll(".threads > *")) {
-        const to = box(node), you = node.classList.contains("yours");
+        const to = box(node.querySelector(".thread") ?? node), you = node.classList.contains("yours");
         add(narrow ? down(label.l + 5, label.b + 1, to.l + 2, to.y) : across(label.r + 8, label.y, to.l, to.y), you, node.querySelector(".thread")?.classList[1] ?? "");
       }
     }

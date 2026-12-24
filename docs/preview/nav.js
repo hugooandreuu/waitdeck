@@ -11,8 +11,11 @@
     .site-nav a:last-of-type { margin-left: auto; }
     .site-nav p { flex-basis: 100%; margin: 6px 0 8px; opacity: .75; }`;
   nav.className = "site-nav";
+  let drawn = null;
   const draw = () => {
-    const T = globalThis.WAITDECK_I18N[document.documentElement.lang === "es" ? "es" : "en"].site;
+    const lang = document.documentElement.lang === "es" ? "es" : "en", T = globalThis.WAITDECK_I18N[lang].site;
+    if (lang === drawn) return; // the page says its language again each time it draws, and the links must keep the focus
+    drawn = lang;
     nav.setAttribute("aria-label", T.nav);
     nav.replaceChildren(...[["../", "Waitdeck"], ["index.html", T.round], ["map.html", T.map], ["../#start", T.get]].map(([href, text]) => {
       const a = document.createElement("a");

@@ -15,13 +15,19 @@
   }
   draw();
 
+  /** This page and both demos in the same language. */
+  function follow() {
+    draw();
+    for (const frame of all("iframe")) if (frame.contentDocument?.documentElement.lang !== lang) frame.contentWindow.location.reload();
+  }
+  addEventListener("storage", (ev) => { if (ev.key === KEY && read() && read() !== lang) { lang = read(); follow(); } }); // changed inside the round
+
   document.addEventListener("click", async ({ target }) => {
     const to = target.closest("[data-lang]"), copy = target.closest("[data-copy]");
     if (to && to.dataset.lang !== lang) {
       lang = to.dataset.lang;
       try { localStorage.setItem(KEY, JSON.stringify(lang)); } catch { /* private window: only this page changes */ }
-      draw();
-      for (const frame of all("iframe")) frame.contentWindow.location.reload();
+      follow();
     }
     if (copy) {
       const code = copy.previousElementSibling;
