@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import "../ui/i18n.js";
@@ -8,7 +8,8 @@ const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf
 const { en } = globalThis.WAITDECK_I18N;
 
 test("the public preview is the interface as it is now (npm run build:preview)", () => {
-  for (const f of ["style.css", "app.js", "i18n.js", "reply.js"]) assert.ok(read(`docs/preview/${f}`) === read(`ui/${f}`), f);
+  const words = readdirSync(new URL("../ui/lang/", import.meta.url)).filter((f) => !f.endsWith(".map.js")).map((f) => `lang/${f}`);
+  for (const f of ["style.css", "app.js", "i18n.js", "reply.js", ...words]) assert.ok(read(`docs/preview/${f}`) === read(`ui/${f}`), f);
 });
 
 test("the public page has its English words written in", () => {

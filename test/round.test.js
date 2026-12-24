@@ -160,7 +160,7 @@ test("a reply edited by hand survives a change of language, of answer and of que
   const w = world(make("alpha", "Should I deploy?")), p = await w.open();
   await toReply(p, "t3:alpha");
   p.type(".q textarea", mine); p.press("leave");
-  p.press("lang", "es"); p.press("round", "t3:alpha");
+  p.type("[data-act=lang]", "es"); p.press("round", "t3:alpha");
   assert.equal(p.find(".q textarea").value, mine);
   p.press("back"); p.press("pick", "no"); p.press("confirm"); p.wait(1000);
   assert.equal(p.find(".q textarea").value, "No");
@@ -379,4 +379,11 @@ test("answers without a question stay until the person discards them, whatever h
   p.press("dropLost", "t3:alpha");
   assert.ok(!p.find(".lost"));
   assert.ok(!session.getItem("waitdeck.round").includes("Valencia"));
+});
+
+test("in German the round speaks German, J answers yes, and the reply still speaks the agent's language", async () => {
+  const w = world(A()), p = await w.open({ lang: "de" });
+  assert.match(p.text(), /1 Frage von 1 Agenten/);
+  p.press("round", "t3:alpha"); p.key("j"); p.press("confirm"); p.wait(1000);
+  assert.equal(p.find(".q textarea").value, "Yes");
 });

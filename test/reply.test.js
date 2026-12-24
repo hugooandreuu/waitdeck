@@ -52,6 +52,11 @@ test("Yes, No and Done speak the agent's language", () => {
   assert.equal(langOf("The site is ready. Should I publish it?"), "en");
   assert.equal(langOf("¿Publico?"), "es");
   assert.equal(langOf("He cambiado el archivo:\n```\n// the value of the header is the one you set for it\n```\n¿Sigo?"), "es");
+  assert.equal(langOf("Ready. Should I deploy alpha?"), "en"); // "i" is also a word in Polish
+  for (const [lang, text] of Object.entries({
+    de: "Die Seite ist fertig. Soll ich sie veröffentlichen?", fr: "Le site est prêt. Je le publie ?", pl: "Strona jest gotowa. Czy mam ją opublikować?", "pt-BR": "O site está pronto. Você quer que eu publique?",
+    sv: "Sidan är klar. Ska jag publicera den?", ru: "Сайт готов. Опубликовать его на GitHub?", ja: "サイトの準備ができました。公開しますか？", ko: "사이트가 준비됐습니다. 공개할까요?", zh: "网站准备好了。要发布吗？",
+  })) assert.equal(langOf(text), lang);
   for (const t of ["", null, "OK", "42"]) assert.equal(langOf(t), null);
 });
 
