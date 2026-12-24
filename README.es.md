@@ -1,6 +1,6 @@
 # Waitdeck
 
-**[Míralo con datos inventados](docs/preview/index.html)** · [English](README.md)
+**[Míralo con datos inventados](docs/preview/index.html)** · **[Mira el mapa](docs/preview/map.html)** · [English](README.md)
 
 ![Waitdeck: arriba las preguntas que te esperan y debajo una tarjeta por agente](docs/waitdeck.png)
 
@@ -31,15 +31,30 @@ No hay nada que instalar ni que configurar: encuentra los agentes que ya usas.
 - Consejos cuando algo no va bien: dos agentes con el mismo archivo, uno que lleva mucho esperándote, una cuota a punto de acabarse, un cambio grande que nadie ha revisado, una conversación resumida varias veces.
 - Español e inglés, claro y oscuro.
 
-## El mapa, dentro de T3 Code
+## El mapa
 
-Si usas T3 Code puedes tener tus hilos abiertos como un mapa vivo en uno de sus propios hilos: proyecto, grupo, hilo y una línea con cómo acabó cada uno. El camino hasta los que te necesitan va encendido, y un clic te lleva al hilo.
+![El mapa: proyectos, grupos e hilos en árbol, con el camino hasta los que te necesitan encendido](docs/map.png)
 
-1. En T3 Code, añade un servidor MCP con la orden `node` y los argumentos `/ruta/a/waitdeck/bin/waitdeck-map.js` y `mcp`.
-2. Abre un hilo llamado «Mapa» y escribe «abre el mapa». Fíjalo. Solo se hace una vez: el mapa se actualiza solo, sin ningún agente en marcha.
-3. En Windows, `node bin/waitdeck-map.js autostart` hace que siga funcionando al reiniciar. `no-autostart` lo deshace.
+Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. El camino hasta los que te necesitan va encendido. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
 
-No compartas ni exportes ese hilo: guarda la clave con la que la página lee los títulos de tus hilos en este ordenador. El mapa es una primera versión, probada solo en Windows.
+**En tu navegador**, con T3 Code, Claude Code y Codex juntos:
+
+```sh
+node bin/waitdeck-map.js open
+```
+
+Un clic en un hilo de T3 Code lo abre. En una sesión de Claude Code o Codex copia la orden de terminal que te devuelve a ella.
+
+**Dentro de T3 Code**, como uno de sus propios hilos:
+
+1. En Windows, ejecuta `node bin/waitdeck-map.js install`. Copia el programa a `~/.waitdeck/app`, lo enciende y lo arranca al iniciar sesión. Al acabar te dice qué escribir en T3 Code, Settings, MCP servers.
+2. Abre un hilo llamado «Mapa», escribe «abre el mapa» y fíjalo. Solo se hace una vez.
+
+`uninstall` lo quita todo y `status` te dice qué está encendido. En macOS y Linux `install` no cambia nada y te da los pasos para hacerlo a mano.
+
+**El botón de retomar.** A un hilo cortado o sin cuota se le puede decir que siga desde el mapa. Está apagado hasta que ejecutes `node bin/waitdeck-map.js allow-resume`, solo existe para hilos de T3 Code y solo envía «sigue» (o «continue») cuando lo pulsas.
+
+No compartas ni exportes el hilo «Mapa» ni el archivo `~/.waitdeck/map.html`: guardan la clave con la que la página lee los títulos de tus hilos en este ordenador. El mapa es una primera versión, probada solo en Windows.
 
 ## Qué funciona con cada agente
 

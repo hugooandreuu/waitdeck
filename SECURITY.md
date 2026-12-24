@@ -9,6 +9,13 @@ Waitdeck reads the conversations you have with your coding agents, so it is buil
 - It shows the name of the file or tool an agent is using, never the command it runs, because commands can carry secrets. What an agent writes in its answers is shown as it is.
 - It has no runtime dependencies.
 
+The map (`waitdeck-map`) is a separate program and differs in this:
+
+- Its key is kept in `~/.waitdeck/map.json`, because the page inside T3 Code has to work after a restart. The page carries that key, so the "Map" thread of T3 Code and the file `~/.waitdeck/map.html` should not be shared. `waitdeck-map uninstall --all` deletes the key and that file.
+- It gives the page titles, project and group names, and one line for each thread. Never messages, commands or whole folders.
+- It only reads until you run `waitdeck-map allow-resume`. After that, the "Resume" button sends one fixed word to a T3 Code thread, only when you press it. It cannot send any other text.
+- On Windows, `install` adds one file to your Startup folder. `uninstall` removes it, and neither touches a file there that it did not write.
+
 What it does not protect you from: another program running under your own user can already read the same files Waitdeck reads.
 
 To report a vulnerability, use "Report a vulnerability" in the Security tab of the repository. Please do not open a public issue.

@@ -1,6 +1,6 @@
 # Waitdeck
 
-**[See it with invented data](docs/preview/index.html)** · [Español](README.es.md)
+**[See it with invented data](docs/preview/index.html)** · **[See the map](docs/preview/map.html)** · [Español](README.es.md)
 
 ![Waitdeck: the questions waiting for you on top, one card per agent below](docs/waitdeck.png)
 
@@ -31,15 +31,30 @@ There is nothing to install and nothing to configure: it finds the agents you al
 - Advice when something is off: two agents editing the same file, one waiting for you for a long time, a quota about to run out, a large change nobody reviewed, a conversation compacted several times.
 - English and Spanish, light and dark.
 
-## The map, inside T3 Code
+## The map
 
-If you use T3 Code you can have your open threads as a live map in one of its own threads: project, group, thread, and one line with how each one ended. The path to the ones that need you is lit, and a click takes you to the thread.
+![The map: projects, groups and threads as a tree, with the path to the ones that need you lit](docs/map.png)
 
-1. In T3 Code, add an MCP server with the command `node` and the arguments `/path/to/waitdeck/bin/waitdeck-map.js` and `mcp`.
-2. Start a thread called "Map" and write "open the map". Pin it. You only do this once: the map updates by itself, with no agent running.
-3. On Windows, `node bin/waitdeck-map.js autostart` keeps it working after a restart. `no-autostart` undoes it.
+All your open threads as a live tree: project, group, thread, and one line with how each one ended. The path to the ones that need you is lit. It updates by itself, with no agent running and no model reading anything.
 
-Do not share or export that thread: it holds the key that lets the page read your thread titles from this computer. The map is an early version, tried only on Windows.
+**In your browser**, with T3 Code, Claude Code and Codex together:
+
+```sh
+node bin/waitdeck-map.js open
+```
+
+A click on a T3 Code thread opens it. On a Claude Code or Codex session it copies the terminal command that takes you back to it.
+
+**Inside T3 Code**, as one of its own threads:
+
+1. On Windows, run `node bin/waitdeck-map.js install`. It copies the program to `~/.waitdeck/app`, turns it on and starts it when you sign in. It ends by telling you what to type in T3 Code, Settings, MCP servers.
+2. Start a thread called "Map", write "open the map" and pin it. You only do this once.
+
+`uninstall` removes it all, and `status` tells you what is on. On macOS and Linux `install` changes nothing and prints the steps to do by hand.
+
+**The Resume button.** A thread that was cut off or ran out of quota can be told to go on from the map. It is off until you run `node bin/waitdeck-map.js allow-resume`, it only exists for T3 Code threads, and it only sends "continue" (or "sigue") when you press it.
+
+Do not share or export the "Map" thread, nor the file `~/.waitdeck/map.html`: they hold the key that lets the page read your thread titles on this computer. The map is an early version, tried only on Windows.
 
 ## What works with each agent
 

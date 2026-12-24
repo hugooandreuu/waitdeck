@@ -1,7 +1,7 @@
 {
   "name": "waitdeck",
   "version": "0.1.0",
-  "description": "Answer every question your coding agents left you in one round, the most urgent first. Works with T3 Code, Claude Code and Codex. Local, read-only by default.",
+  "description": "Answer every question your coding agents left you in one round, the most urgent first. Works with T3 Code, Claude Code and Codex. Local, read-only by default. Includes a live map of your threads.",
   "type": "module",
   "bin": { "waitdeck": "bin/waitdeck.js", "waitdeck-map": "bin/waitdeck-map.js" },
   "files": ["bin", "src", "ui", "README.md", "README.es.md", "SECURITY.md", "LICENSE"],

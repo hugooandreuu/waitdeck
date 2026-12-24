@@ -1,6 +1,7 @@
 // Writes docs/preview/: the page with the invented sessions inside, so it can be seen without installing anything.
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { demoSessions } from "../src/demo.js";
+import { buildMap } from "../src/map/data.js";
 import { buildState } from "../src/state.js";
 
 const root = new URL("../", import.meta.url);
@@ -28,4 +29,25 @@ await writeFile(new URL("demo-state.js", out), `globalThis.WAITDECK_DEMO = (() =
       : isDate.test(v) ? new Date(Date.parse(v) + shift).toISOString()
       : v.replace(someDay, (day) => new Date(noon(day) + days).toISOString().slice(0, 10)));
 })();\n`);
-console.log("docs/preview/index.html");
+
+// The map, the same way: its page as it is, with an answer inside instead of a service to ask.
+const GROUPS = { checkout: "Payments", sessions: "Database", talk: "Writing", tags: "Writing", dark: "Look" };
+const placed = demoSessions(now).map((s, i) => {
+  const cwd = `/demo/${s.project}`;
+  if (s.harness !== "t3") return { ...s, cwd, nativeId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}` };
+  const group = GROUPS[s.id.slice(3)] ?? null;
+  return { ...s, cwd, place: { projectId: s.project, projectName: s.project, groupId: group, groupName: group } };
+});
+const map = { ...buildMap({ sessions: placed, now }), failed: [] };
+const page = await readFile(new URL("ui/map.html", root), "utf8");
+const still = page.replace("__WAITDECK_URL__", "http://127.0.0.1/map/v1/state").replace("__WAITDECK_KEY__", "none").replace("<script>", () => `<script>
+globalThis.fetch = async () => { // invented threads: this page asks nobody for anything
+  const shift = Date.now() - ${now};
+  const text = JSON.stringify(${JSON.stringify(map).replaceAll("<", "\\u003c")}, (_, v) => (typeof v === "string" && /^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$/.test(v) ? new Date(Date.parse(v) + shift).toISOString() : v));
+  return new Response(text);
+};
+</script>
+<script>`);
+if (still === page || still.includes("__WAITDECK_")) throw new Error("ui/map.html no longer has the marks this script expects");
+await writeFile(new URL("map.html", out), still);
+console.log("docs/preview/index.html, docs/preview/map.html");

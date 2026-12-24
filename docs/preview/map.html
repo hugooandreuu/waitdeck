@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Waitdeck map</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: var(--color-background-primary, light-dark(#fff, #161616)); --line: var(--color-border-primary, light-dark(#ddd, #333));
+  --raise: var(--color-background-tertiary, light-dark(#f3f3f3, #242424));
+  --text: var(--color-text-primary, light-dark(#1b1b1b, #ededed)); --soft: var(--color-text-secondary, light-dark(#666, #9b9b9b));
+  --you: var(--color-text-warning, light-dark(#a34d00, #ff9a3d)); --bad: var(--color-text-danger, light-dark(#b3261e, #ff8078));
+  font: 13px/1.4 var(--font-sans, system-ui, sans-serif);
+}
+[data-theme=light] { color-scheme: light } [data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; margin: 0 }
+body { background: transparent; color: var(--text); padding: 4px 2px 10px }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer }
+:focus-visible { outline: 2px solid var(--color-ring-primary, currentColor); outline-offset: 1px }
+header { display: flex; align-items: baseline; gap: 14px; min-height: 26px; margin-bottom: 10px; color: var(--soft) }
+header b { font-weight: 600; font-size: 15px; color: var(--text) } header b.you { color: var(--you) }
+header button { margin-left: auto; color: var(--soft); padding: 2px 6px; border-radius: 6px }
+header button:hover { background: var(--raise); color: var(--text) }
+.note { color: var(--soft); margin-bottom: 8px } .note.bad { color: var(--bad) }
+#tree { position: relative } #tree.stale { opacity: .55 }
+svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible }
+path { fill: none; stroke: var(--line); stroke-width: 1.5 } path.you { stroke: var(--you) }
+.project { position: relative; margin-bottom: 18px }
+.name { display: inline-block; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; padding: 2px 0 }
+.groups { padding-left: 26px }
+.group { display: grid; grid-template-columns: 116px minmax(0, 1fr); column-gap: 34px; align-items: center; margin-top: 8px }
+.label { justify-self: start; overflow-wrap: anywhere } .label.none { color: var(--soft) }
+.thread, .more { display: block; width: 100%; padding: 5px 8px; border-radius: 6px }
+.thread:hover, .more:hover { background: var(--raise) }
+.thread-row { display: flex; align-items: center }
+.thread-row .thread { flex: 1; min-width: 0 }
+.resume, .resume-note { flex: 0 1 auto; max-width: 40%; margin-left: 6px; padding: 3px 6px; font-size: 12px; color: var(--soft); overflow-wrap: anywhere }
+.resume { border-radius: 6px; color: var(--text) }
+.resume:not([aria-disabled=true]):hover { background: var(--raise) }
+.resume[aria-disabled=true] { color: var(--soft); cursor: default }
+.top { display: flex; gap: 12px; align-items: baseline }
+.title { font-weight: 500; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.state { margin-left: auto; flex: none; color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums }
+.said { color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere }
+.yours .state { color: var(--you); font-weight: 500 } .yours .said { color: var(--text) }
+.cut .state, .quota .state, .flag { color: var(--bad) }
+.done .title { color: var(--soft); font-weight: 400 }
+.working .state::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; animation: on 1.8s ease-in-out infinite }
+@keyframes on { 50% { opacity: .25 } }
+@media (prefers-reduced-motion: reduce) { .working .state::before { animation: none } }
+.more { color: var(--soft) }
+.thread.still { cursor: default } .thread.still:hover { background: none }
+.resume-note.command { user-select: all; max-width: 60% }
+[data-loose] body { padding: 16px 20px }
+@media (min-width: 1000px) {
+  body, [data-loose] body { padding: 20px 28px }
+  .project { display: grid; grid-template-columns: 150px minmax(0, 1fr); column-gap: 40px; align-items: center; margin-bottom: 28px }
+  .groups { padding: 0 } .group { grid-template-columns: 170px minmax(0, 1fr); column-gap: 44px }
+}
+@media (max-width: 520px) { .groups { padding-left: 16px } .group { grid-template-columns: 1fr } .label { color: var(--soft) } .threads { padding-left: 18px } }
+</style>
+<header id="head"></header>
+<div id="notes" role="status"></div>
+<main id="tree"></main>
+<script>
+globalThis.fetch = async () => { // invented threads: this page asks nobody for anything
+  const shift = Date.now() - 1798109243740;
+  const text = JSON.stringify({"schema":1,"generatedAt":"2026-12-24T10:47:23.740Z","error":null,"canResume":false,"totals":{"yours":6,"working":2,"open":9},"quota":[],"projects":[{"id":"orchard-shop","name":"orchard-shop","groups":[{"id":"Payments","name":"Payments","threads":[{"id":"checkout","title":"Checkout: Apple Pay","state":"asks","yours":true,"since":"2026-12-24T09:11:23.740Z","line":"I need you to confirm the merchant name that shows on the payment sheet before the release today.","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:slow-page","title":"Product page loads slowly","state":"permission","yours":true,"since":"2026-12-24T10:35:23.740Z","line":"","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000002","app":"Claude Code"},{"id":"codex:zoom","title":"Gallery: zoom on double tap","state":"working","yours":false,"since":"2026-12-24T10:21:23.740Z","line":"Add double-tap zoom to the product gallery","href":null,"agents":0,"reviewCut":false,"old":false,"command":"codex resume 00000000-0000-4000-8000-000000000003","app":"Codex"}]}]},{"id":"field-notes","name":"field-notes","groups":[{"id":"Writing","name":"Writing","threads":[{"id":"talk","title":"Conference talk outline","state":"asks","yours":true,"since":"2026-12-23T05:47:23.740Z","line":"Send me the two screenshots you want on the opening slide before 2026-12-30.","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"},{"id":"tags","title":"Tidy up the tags","state":"asks","yours":true,"since":"2026-12-20T13:11:23.740Z","line":"Whenever you have a moment, which do you prefer for the empty ones?","href":null,"agents":0,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:importer","title":"Importer for old notebooks","state":"done","yours":false,"since":"2026-12-24T04:41:23.740Z","line":"The importer is ready: 1,204 notes in, 3 skipped because they had no date.","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000009","app":"Claude Code"}]}]},{"id":"tide-api","name":"tide-api","groups":[{"id":"Database","name":"Database","threads":[{"id":"sessions","title":"Move sessions to Postgres","state":"working","yours":false,"since":"2026-12-24T09:59:23.740Z","line":"Go with it, one release at a time","href":null,"agents":2,"reviewCut":false,"old":false,"app":"T3 Code"}]},{"id":"","name":null,"threads":[{"id":"claude:limits","title":"Rate limits per customer","state":"asks","yours":true,"since":"2026-12-23T09:47:23.740Z","line":"Which algorithm do you prefer?","href":null,"agents":0,"reviewCut":false,"old":false,"command":"claude --resume 00000000-0000-4000-8000-000000000007","app":"Claude Code"},{"id":"codex:node26","title":"Upgrade to Node 26","state":"quota","yours":true,"since":"2026-12-24T09:52:23.740Z","line":"Upgrade the service to Node 26 and fix what breaks","href":null,"agents":0,"reviewCut":false,"old":false,"command":"codex resume 00000000-0000-4000-8000-000000000008","app":"Codex"}]}]}],"failed":[]}, (_, v) => (typeof v === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? new Date(Date.parse(v) + shift).toISOString() : v));
+  return new Response(text);
+};
+</script>
+<script>
+"use strict";
+const URL_ = "http://127.0.0.1/map/v1/state", KEY = "none";
+const WORDS = {
+  es: { permission: "espera tu permiso", input: "espera tu respuesta", asks: "te pregunta", quota: "sin cuota, a medias", cut: "se quedó a medias", unseen: "terminado, sin ver", working: "trabajando", done: "terminado", unknown: "no se sabe", new: "sin empezar",
+    yours: (n) => n === 1 ? "1 te toca" : `${n} te tocan`, none: "Nada te espera", going: (n) => `${n} trabajando`, open: (n) => n === 1 ? "1 abierto" : `${n} abiertos`,
+    agents: (n) => n === 1 ? "1 subagente" : `${n} subagentes`, review: "revisión cortada, sin repetir", ungrouped: "Sin grupo", close: (n) => `+${n} para cerrar`, less: "Plegar",
+    out: (a, t) => t ? `${a} sin cuota hasta ${t}.` : `${a} sin cuota, sin hora de vuelta.`, full: "Ampliar", inline: "Reducir", empty: "No hay hilos abiertos.", loading: "Leyendo tus hilos…",
+    resume: "Retomar", sending: "Enviando…", delivered: "Enviado", failed: "No se pudo enviar", check: "Míralo en el hilo antes de repetir", changed: "El hilo cambió", autoResume: "Se retomará solo",
+    down: "El servicio del mapa no responde. Pide «abre el mapa» en un hilo y se enciende.", old: "Sin conexión con el servicio: lo que ves puede ser antiguo.", key: "Este mapa es de una instalación anterior. Pide «abre el mapa» otra vez.",
+    not_found: "No encuentro T3 Code en este ordenador.", format_changed: "T3 Code ha cambiado su forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer los hilos de T3 Code.", timeout: "Leer los hilos está tardando demasiado.", now: "ahora", tree: "Mapa de hilos" },
+  en: { permission: "needs your permission", input: "needs your answer", asks: "asks you", quota: "out of quota, unfinished", cut: "left unfinished", unseen: "finished, not seen", working: "working", done: "finished", unknown: "unknown", new: "not started",
+    yours: (n) => `${n} waiting for you`, none: "Nothing waits for you", going: (n) => `${n} working`, open: (n) => `${n} open`,
+    agents: (n) => n === 1 ? "1 subagent" : `${n} subagents`, review: "review cut, not repeated", ungrouped: "No group", close: (n) => `+${n} to close`, less: "Fold",
+    out: (a, t) => t ? `${a} is out of quota until ${t}.` : `${a} is out of quota, with no return time.`, full: "Expand", inline: "Shrink", empty: "No open threads.", loading: "Reading your threads…",
+    resume: "Resume", sending: "Sending…", delivered: "Sent", failed: "Could not send", check: "Check the thread before retrying", changed: "The thread changed", autoResume: "Will resume automatically",
+    down: "The map's service does not answer. Ask “open the map” in a thread to start it.", old: "No connection to the service: what you see may be old.", key: "This map belongs to an earlier installation. Ask “open the map” again.",
+    not_found: "T3 Code is not on this computer.", format_changed: "T3 Code changed how it stores threads and this map does not understand it yet.", unreadable: "The threads of T3 Code cannot be read right now.", timeout: "Reading the threads is taking too long.", now: "now", tree: "Thread map" },
+};
+// Opened as a file in a browser there is no T3 Code around: nothing is told to a parent, and every program is asked for.
+const LOOSE = typeof parent !== "undefined" && parent === globalThis;
+const FEED = LOOSE ? new URL("all", URL_) : URL_;
+const LOOSE_WORDS = {
+  es: { down: "El servicio del mapa no responde. Ejecuta «waitdeck-map open» para encenderlo.", key: "Este mapa es de una instalación anterior. Ejecuta «waitdeck-map open» otra vez.",
+    not_found: "No encuentro T3 Code, Claude Code ni Codex en este ordenador.", format_changed: "Ha cambiado la forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer tus hilos.", timeout: "Leer los hilos está tardando demasiado.",
+    failed: (app, code) => `No se ha podido leer ${app} (${code}).`, noProject: "Sin proyecto", copied: "Orden copiada. Pégala en un terminal, en la carpeta del proyecto.", byHand: "Copia a mano:" },
+  en: { down: "The map's service does not answer. Run “waitdeck-map open” to start it.", key: "This map belongs to an earlier installation. Run “waitdeck-map open” again.",
+    not_found: "T3 Code, Claude Code and Codex are not on this computer.", format_changed: "The way threads are stored changed and this map does not understand it yet.", unreadable: "Your threads cannot be read right now.", timeout: "Reading the threads is taking too long.",
+    failed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
+};
+let copied = null;
+let lang = /^es/i.test(navigator.language) ? "es" : "en", mode = "inline", modes = [], data = null, trouble = null, seen = true, drawn = "", held = false, byKey = false, timer = 0, busy = null;
+const open = new Set(), resumes = new Map(), $ = (id) => document.getElementById(id), w = () => (LOOSE ? { ...WORDS[lang], ...LOOSE_WORDS[lang] } : WORDS[lang]);
+if (LOOSE) document.documentElement.dataset.loose = "";
+// Everything that comes from a conversation goes in as text, never as HTML.
+const el = (tag, name, text) => { const e = document.createElement(tag); if (name) e.className = name; if (text !== undefined) e.textContent = text; return e; };
+
+/* T3 Code: the frame talks to it with messages. */
+let next = 1; const waiting = new Map();
+const tell = (message) => { if (!LOOSE) parent.postMessage({ jsonrpc: "2.0", ...message }, "*"); };
+const ask = (method, params) => new Promise((ok, fail) => { const id = `map-${next++}`; waiting.set(id, { ok, fail }); tell({ id, method, params }); });
+function host(context = {}) {
+  if (context.theme) document.documentElement.dataset.theme = context.theme;
+  for (const [name, value] of Object.entries(context.styles?.variables ?? {})) if (value) document.documentElement.style.setProperty(name, value);
+  if (context.locale) lang = /^es/i.test(context.locale) ? "es" : "en";
+  if (context.displayMode) mode = context.displayMode;
+  if (context.availableDisplayModes) modes = context.availableDisplayModes;
+  draw(true);
+}
+addEventListener("message", ({ source, data: m }) => {
+  if (LOOSE || source !== parent || m?.jsonrpc !== "2.0") return;
+  if (m.method === "ui/notifications/host-context-changed") return host(m.params);
+  if (m.method === "ui/resource-teardown") { seen = false; read(); return tell({ id: m.id, result: {} }); }
+  if (m.method) { if (m.id !== undefined) tell({ id: m.id, error: { code: -32601, message: "Method not found" } }); return; }
+  const call = waiting.get(m.id); if (!call) return;
+  waiting.delete(m.id); m.error ? call.fail(m.error) : call.ok(m.result);
+});
+const scheme = new URLSearchParams(location.search).get("t3-color-scheme");
+if (scheme === "light" || scheme === "dark") document.documentElement.dataset.theme = scheme;
+
+/* Drawing */
+function ago(at) {
+  const min = Math.floor((Date.now() - Date.parse(at)) / 60000);
+  return !(min >= 1) ? w().now : min < 60 ? `${min} min` : min < 2880 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} d`;
+}
+function clock(at) {
+  const date = new Date(at), today = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString(lang, today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function threadNode(t) {
+  const still = LOOSE && !t.href && !t.command; // in a browser, a row that can do nothing does not look like a button
+  const node = el(still ? "div" : "button", `thread ${t.state}${t.yours ? " yours" : ""}${still ? " still" : ""}`), top = el("div", "top");
+  node.dataset.key = t.id; if (t.href) node.dataset.href = t.href; node.title = t.title;
+  if (LOOSE && t.command) node.dataset.command = t.command;
+  top.append(el("span", "title", t.title), el("span", "state", `${t.app ? `${t.app} · ` : ""}${w()[t.state]} · ${ago(t.since)}`));
+  node.append(top);
+  const said = el("div", "said", [t.agents && w().agents(t.agents), t.line].filter(Boolean).join(" · "));
+  if (t.reviewCut) said.prepend(el("span", "flag", w().review), t.agents || t.line ? " · " : "");
+  if (said.textContent) node.append(said);
+  const row = el("div", `thread-row${t.yours ? " yours" : ""}`);
+  row.append(node);
+  if (copied?.id === t.id) {
+    const note = el("span", `resume-note${copied.ok ? "" : " command"}`, copied.ok ? w().copied : `${w().byHand} ${t.command}`);
+    note.setAttribute("role", "status");
+    row.append(note);
+  }
+  if (data.canResume) {
+    const previous = resumes.get(t.id), rev = t.resume?.rev;
+    const status = previous && (!rev || rev === previous.rev || previous.status === "sending") ? previous.status : null;
+    const note = status && w()[status], retryable = status === "failed" || status === "changed";
+    if (t.resume?.auto) row.append(el("span", "resume-note", w().autoResume));
+    else if (rev) {
+      const quota = t.resume.quota;
+      const label = quota ? w().out(quota.account, quota.until && clock(quota.until)) : w().resume;
+      const button = el("button", "resume", quota || retryable ? label : note || label);
+      button.dataset.key = `resume:${t.id}`;
+      button.dataset.resume = t.id;
+      button.dataset.rev = rev;
+      button.setAttribute("aria-label", `${button.textContent} · ${t.title}`);
+      button.setAttribute("aria-live", "polite");
+      if (quota || trouble || (status && !retryable)) button.setAttribute("aria-disabled", "true");
+      row.append(button);
+    }
+    const feedbackText = (!rev || retryable) && note;
+    if (feedbackText) {
+      const feedback = el("span", "resume-note", feedbackText);
+      feedback.setAttribute("role", "status");
+      row.append(feedback);
+    }
+  }
+  return row;
+}
+function draw(force) {
+  if (held) return; // a click under way must find its button where it was
+  const print = JSON.stringify([data && { ...data, generatedAt: 0 }, trouble, lang, mode, modes, [...open], [...resumes], copied, Math.floor(Date.now() / 60000)]);
+  if (!force && print === drawn) return;
+  drawn = print;
+  document.documentElement.lang = lang;
+  const focus = document.activeElement?.dataset?.key, head = $("head"), notes = $("notes"), tree = $("tree");
+  head.replaceChildren(); notes.replaceChildren();
+  if (trouble) notes.append(el("p", "note bad", w()[trouble === "down" && data ? "old" : trouble]));
+  if (!data) { tree.replaceChildren(); if (!trouble) notes.append(el("p", "note", w().loading)); return size(); }
+  const { totals } = data;
+  head.append(el("b", totals.yours ? "you" : "", totals.yours ? w().yours(totals.yours) : w().none));
+  if (totals.working) head.append(el("span", "", w().going(totals.working)));
+  head.append(el("span", "", w().open(totals.open)));
+  if (modes.includes("fullscreen")) { const b = el("button", "", mode === "fullscreen" ? w().inline : w().full); b.dataset.key = "mode"; head.append(b); }
+  if (data.error) notes.append(el("p", "note bad", w()[data.error] ?? w().unreadable));
+  for (const f of data.failed ?? []) notes.append(el("p", "note bad", w().failed(f.app, f.code)));
+  if (data.quota.length) notes.append(el("p", "note", data.quota.map((q) => w().out(q.account, q.until && clock(q.until))).join(" ")));
+  tree.className = trouble ? "stale" : ""; tree.setAttribute("aria-label", w().tree);
+  const kids = [];
+  for (const p of data.projects) {
+    const project = el("section", "project"), groups = el("div", "groups");
+    project.append(el("h2", "name", p.name || w().noProject), groups);
+    project.firstChild.style.fontSize = "14px";
+    for (const g of p.groups) {
+      const group = el("div", "group"), threads = el("div", "threads"), key = `${p.id}/${g.id}`;
+      const old = g.threads.filter((t) => t.old), folded = old.length > 1 && !open.has(key);
+      group.append(el("h3", `label${g.name ? "" : " none"}`, g.name ?? w().ungrouped), threads);
+      group.firstChild.style.cssText = "font-size:13px;font-weight:500";
+      for (const t of g.threads) if (!folded || !t.old) threads.append(threadNode(t));
+      if (old.length > 1) { const more = el("button", "more", folded ? w().close(old.length) : w().less); more.dataset.key = `more:${key}`; more.dataset.fold = key; more.setAttribute("aria-expanded", String(!folded)); threads.append(more); }
+      groups.append(group);
+    }
+    kids.push(project);
+  }
+  if (!kids.length && !data.error) kids.push(el("p", "note", w().empty));
+  tree.replaceChildren(...kids);
+  if (focus) [...document.querySelectorAll("[data-key]")].find((e) => e.dataset.key === focus)?.focus({ preventScroll: true });
+  branches(); size();
+}
+/** Curves from each project to its groups and from each group to its threads. The ones that lead to what waits for you are lit, and go on top. */
+function branches() {
+  const tree = $("tree"), base = tree.getBoundingClientRect(), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("aria-hidden", "true"); tree.querySelector("svg")?.remove();
+  const wide = innerWidth >= 1000, narrow = innerWidth <= 520, paths = [];
+  const box = (e) => { const r = e.getBoundingClientRect(); return { l: r.left - base.left, r: r.right - base.left, t: r.top - base.top, b: r.bottom - base.top, y: (r.top + r.bottom) / 2 - base.top }; };
+  const across = (x1, y1, x2, y2) => `M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}`;
+  const down = (x1, y1, x2, y2) => { const r = Math.min(12, x2 - x1, Math.max(0, y2 - y1)); return `M${x1} ${y1}V${y2 - r}Q${x1} ${y2} ${x1 + r} ${y2}H${x2}`; };
+  const add = (d, you) => { const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); if (you) p.setAttribute("class", "you"); paths.push(p); };
+  for (const project of tree.querySelectorAll(".project")) {
+    const from = box(project.querySelector(".name"));
+    for (const group of project.querySelectorAll(".group")) {
+      const label = box(group.querySelector(".label")), lit = Boolean(group.querySelector(".yours"));
+      add(wide ? across(from.r + 8, from.y, label.l - 8, label.y) : down(from.l + 7, from.b + 2, label.l - 6, label.y), lit);
+      for (const node of group.querySelectorAll(".threads > *")) {
+        const to = box(node), you = node.classList.contains("yours");
+        add(narrow ? down(label.l + 5, label.b + 1, to.l + 2, to.y) : across(label.r + 8, label.y, to.l, to.y), you);
+      }
+    }
+  }
+  svg.append(...paths.sort((a, b) => a.classList.length - b.classList.length)); tree.prepend(svg);
+}
+let sent = 0;
+function size() { const height = Math.ceil(document.body.getBoundingClientRect().height); if (mode === "inline" && height !== sent) { sent = height; tell({ method: "ui/notifications/size-changed", params: { height } }); } }
+let width = 0;
+new ResizeObserver(() => { if (innerWidth !== width) { width = innerWidth; if (data) branches(); } size(); }).observe(document.body);
+
+/* What the button said counts until the thread moves on. "Changed" moves on once: it is told next to the thread as it is now. */
+function forget() {
+  const threads = new Map(data.projects.flatMap((p) => p.groups).flatMap((g) => g.threads).map((t) => [t.id, t]));
+  for (const [id, was] of resumes) {
+    const t = threads.get(id), rev = t?.resume?.rev;
+    if (was.status === "sending") continue;
+    if (!["cut", "quota"].includes(t?.state)) resumes.delete(id);
+    else if (rev && rev !== was.rev) was.status === "changed" && !was.told ? resumes.set(id, { ...was, rev, told: true }) : resumes.delete(id);
+  }
+}
+async function resumeThread(id, rev) {
+  const previous = resumes.get(id);
+  if (!data?.canResume || trouble || previous?.status === "sending" ||
+    (previous?.rev === rev && !["failed", "changed"].includes(previous.status))) return;
+  const attempt = [...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, "0")).join("");
+  resumes.set(id, { rev, status: "sending" });
+  draw();
+  let status = "check";
+  try {
+    const res = await fetch(new URL("resume", URL_), {
+      method: "POST", headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ id, rev, attempt, lang }), credentials: "omit", cache: "no-store", redirect: "error",
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (res.status === 409) status = (await res.json()).error === "quota" ? null : "changed"; // the quota is told by the map itself
+    else if ([400, 401, 403, 413, 415].includes(res.status)) status = "failed";
+    else if (res.ok) {
+      const { result, detail } = await res.json();
+      if (result === "delivered" || result === "queued") status = "delivered";
+      else if (detail === "send_failed" || detail === "invalid_reply") status = "failed";
+    }
+  } catch { /* The service may already have sent it. */ }
+  if (status) resumes.set(id, { rev, status }); else resumes.delete(id);
+  draw();
+  read();
+}
+
+/* In a browser: a session of Claude Code or Codex is not opened, its command is copied. Nothing is sent to it. */
+async function copy(id, command) {
+  let ok = true;
+  try { await navigator.clipboard.writeText(command); } catch { ok = false; } // shown in the row instead
+  const mine = copied = { id, ok };
+  if (ok) setTimeout(() => { if (copied === mine) { copied = null; draw(); } }, 8000);
+  draw(true);
+}
+
+/* T3 Code only follows a link while the click is recent, so nothing is waited for before it. */
+addEventListener("pointerdown", () => { held = true; });
+const release = () => setTimeout(() => { held = false; draw(); });
+for (const name of ["pointerup", "pointercancel", "blur"]) addEventListener(name, release);
+document.addEventListener("keydown", (event) => {
+  if (!event.target.dataset?.resume || !["Enter", " "].includes(event.key)) return;
+  if (event.repeat) event.preventDefault();
+  else held = byKey = true;
+});
+document.addEventListener("keyup", (event) => {
+  if (byKey && ["Enter", " "].includes(event.key)) { byKey = false; release(); } // the focus may have moved meanwhile
+});
+document.addEventListener("click", (event) => {
+  const b = event.target.closest("button"); if (!b) return;
+  if (b.dataset.resume) {
+    if (b.getAttribute("aria-disabled") !== "true") resumeThread(b.dataset.resume, b.dataset.rev);
+  } else if (b.dataset.command) copy(b.dataset.key, b.dataset.command);
+  else if (b.dataset.href && LOOSE) globalThis.open(b.dataset.href, "_blank", "noopener"); // `open` here is the set of unfolded groups
+  else if (b.dataset.href) ask("ui/open-link", { url: b.dataset.href }).catch(() => {});
+  else if (b.dataset.key === "mode") ask("ui/request-display-mode", { mode: mode === "fullscreen" ? "inline" : "fullscreen" }).then((r) => host({ displayMode: r?.mode }), () => {});
+  else if (b.dataset.fold) { open.has(b.dataset.fold) ? open.delete(b.dataset.fold) : open.add(b.dataset.fold); held = false; draw(); }
+});
+
+/* Reading: every 3 s while it can be seen, at once when it is seen again, never otherwise. */
+const shown = () => seen && document.visibilityState === "visible";
+async function read() {
+  clearTimeout(timer);
+  if (!shown()) return busy?.abort();
+  if (busy) return;
+  const mine = busy = new AbortController(), late = setTimeout(() => mine.abort(), 20000);
+  try {
+    const res = await fetch(FEED, { headers: { Authorization: `Bearer ${KEY}` }, credentials: "omit", cache: "no-store", redirect: "error", signal: mine.signal });
+    if (res.status === 401) trouble = "key";
+    else if (!res.ok) throw new Error();
+    else { const fresh = await res.json(); if (fresh.schema !== 1) trouble = "key"; else { trouble = null; if (!fresh.error || !data) { data = fresh; if (!fresh.error) forget(); } else data = { ...data, canResume: false, error: fresh.error }; } }
+  } catch { if (shown()) trouble = "down"; } finally { busy = null; clearTimeout(late); }
+  draw();
+  if (shown()) timer = setTimeout(read, 3000);
+}
+document.addEventListener("visibilitychange", read); addEventListener("focus", read);
+new IntersectionObserver(([entry]) => { if (seen !== entry.isIntersecting) { seen = entry.isIntersecting; read(); } }).observe(document.documentElement);
+draw(true); read();
+if (!LOOSE) ask("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "waitdeck-map", version: "0.1.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } })
+  .then((r) => { host(r?.hostContext); tell({ method: "ui/notifications/initialized", params: {} }); sent = 0; size(); }, () => {});
+</script>
+</html>
