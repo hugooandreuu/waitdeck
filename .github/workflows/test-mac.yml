@@ -1,0 +1,20 @@
+name: test-mac
+# By hand, before each release: GitHub often has no Mac free, and that would mark every push as failed.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        node: ["22.15", "latest"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --test
+      - run: node bin/waitdeck.js --version

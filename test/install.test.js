@@ -323,7 +323,7 @@ test("uninstall takes back the permission to resume and keeps the port and the k
   const { token } = json(p.config);
   setResume(p, true);
   assert.deepEqual(await uninstall(p), ["permission to resume", "start at sign-in", "running service", "installed copy"]);
-  assert.deepEqual(json(p.config), { port, token });
+  assert.deepEqual(json(p.config), { port, token, signed: true });
 });
 
 test("the same folder by another way is locked too", windows, async (t) => {
@@ -464,4 +464,30 @@ test("the start at sign-in belongs to a folder, not to the way its name is writt
   await assert.rejects(uninstall(two), /map of another folder/);
   assert.ok(existsSync(one.startup));
   assert.deepEqual(await uninstall(link), ["start at sign-in"]);
+});
+
+test("a key that the first versions sent is changed once, and the port and the permission stay", windows, async (t) => {
+  const { p, port } = await world(t);
+  mkdirSync(p.dir, { recursive: true });
+  const old = "k".repeat(43);
+  writeFileSync(p.config, JSON.stringify({ port, token: old, resume: true }));
+  await install(p);
+  const now = json(p.config);
+  assert.notEqual(now.token, old);
+  assert.deepEqual({ ...now, token: old }, { port, token: old, resume: true, signed: true });
+  assert.equal(await isRunning({ port, token: old }), false);
+  assert.equal(await up(p), true);
+  await install(p);
+  assert.deepEqual(json(p.config), now);
+});
+
+test("the connector starts the service again when it is off", windows, async (t) => {
+  const { p, port } = await world(t);
+  await install(p, { port });
+  await stopService(p);
+  assert.equal(await up(p), false);
+  const line = (id, method, params) => `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`;
+  const out = spawnSync(process.execPath, connector(p).args, { encoding: "utf8", timeout: 30_000, input: line(1, "initialize", { protocolVersion: "2025-06-18", capabilities: {} }) + line(2, "tools/call", { name: "open_map", arguments: {} }) });
+  assert.ok(out.stdout.includes('"id":2'), out.stderr);
+  assert.equal(await up(p), true);
 });

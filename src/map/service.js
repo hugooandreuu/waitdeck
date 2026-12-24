@@ -41,7 +41,7 @@ export function readConfig(env) {
   try { return parse(); } catch (error) { if (error.code !== "ENOENT") throw error; }
   mkdirSync(folder(env), { recursive: true, mode: 0o700 });
   // "wx": if two start at once, the second one takes the key of the first.
-  try { writeFileSync(file, JSON.stringify({ port: PORT, token: randomBytes(32).toString("base64url") }), { mode: 0o600, flag: "wx" }); } catch (error) { if (error.code !== "EEXIST") throw error; }
+  try { writeFileSync(file, JSON.stringify({ port: PORT, token: randomBytes(32).toString("base64url"), signed: true }), { mode: 0o600, flag: "wx" }); } catch (error) { if (error.code !== "EEXIST") throw error; }
   if (env.platform !== "win32") chmodSync(file, 0o600);
   return parse();
 }

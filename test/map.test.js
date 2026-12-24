@@ -529,6 +529,10 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   assert.deepEqual(text(), [run("w().check")]);
   click();
   assert.equal(posts.length, 5);
+  arrive([interrupted({ moment: 3.5 })]);
+  click();
+  await settle({ status: 401 }); // not signed: it does not prove that nothing was sent
+  assert.deepEqual(text(), [run("w().check")]);
   arrive([interrupted({ state: "working" })]);
   assert.deepEqual(text(), []);
   arrive([interrupted({ moment: 4 })]);

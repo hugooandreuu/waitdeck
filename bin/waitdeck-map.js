@@ -2,9 +2,10 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { connector, install, keepPid, places, removeStartup, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
+import { connector, install, keepPid, places, readStartup, removeStartup, renewKey, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
 import { createMapService, isRunning, readConfig } from "../src/map/service.js";
 import { ask } from "../src/map/sign.js";
 import { createMcp, serveStdio } from "../src/map/mcp.js";
@@ -50,13 +51,23 @@ const at = places({ home: values.home, startup: values.startup, userHome: homedi
 const env = { home: at.home, platform: process.platform, now: () => Date.now(),
   claudeHome: values.home ? undefined : process.env.CLAUDE_CONFIG_DIR, codexHome: values.home ? undefined : process.env.CODEX_HOME };
 
+/** Whether the Startup file is ours and starts this same copy. */
+function startsThis() {
+  try { return readStartup(at)?.toLowerCase() === SELF.toLowerCase(); } catch { return false; }
+}
+
 /** Starts the service on its own, so that it outlives the session that needed it. */
 async function ensure() {
-  const config = readConfig(env);
-  if (await isRunning(config)) return true;
-  spawn(process.execPath, [SELF, "serve", ...at.flags], { detached: true, stdio: "ignore", windowsHide: true, cwd: homedir() }).on("error", () => {}).unref();
-  for (const end = Date.now() + 6_000; Date.now() < end;) { await pause(250); if (await isRunning(config)) return true; }
-  return false;
+  // the key is read each time: a service that starts may change an old one
+  const starts = async (program, args) => {
+    spawn(program, args, { detached: true, stdio: "ignore", windowsHide: true, cwd: homedir() }).on("error", () => {}).unref();
+    for (const end = Date.now() + 6_000; Date.now() < end;) { await pause(250); if (await isRunning(readConfig(env))) return true; }
+    return false;
+  };
+  if (await isRunning(readConfig(env))) return true;
+  // T3 Code on Windows ends all that a session started, detached or not. What Explorer opens, as with a double click, is not part of the session.
+  if (process.platform === "win32" && startsThis() && await starts(join(process.env.SystemRoot, "explorer.exe"), [at.startup])) return true;
+  return starts(process.execPath, [SELF, "serve", ...at.flags]);
 }
 
 /** Whether the service that is on is recent enough to serve the page in a browser. */
@@ -86,6 +97,7 @@ async function run() {
       if (error.code === "EADDRINUSE" && await isRunning(config)) process.exit(0); // already on
       die(`Could not open port ${config.port}: ${error.code ?? error.message}`);
     }
+    if (renewKey(at)) console.log("The key was changed: open again the maps you had open.");
     if (!keepPid(at)) console.error(`Left as it is, because waitdeck-map does not write it like that: ${at.pid}`);
     console.log(`The map is being served on this computer, port ${config.port}. Ctrl+C stops it.`);
   } else if (command === "mcp") {

@@ -309,7 +309,7 @@ async function resumeThread(id, rev) {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, rev, attempt, lang }), signal: AbortSignal.timeout(90_000),
     });
     if (res.status === 409) status = res.json().error === "quota" ? null : "changed"; // the quota is told by the map itself
-    else if ([400, 401, 403, 413, 415, 425].includes(res.status)) status = "failed";
+    else if ([400, 403, 413, 415, 425].includes(res.status)) status = "failed"; // not 401: it is not signed, so it proves nothing
     else if (res.ok) {
       const { result, detail } = res.json();
       if (result === "delivered" || result === "queued") status = "delivered";

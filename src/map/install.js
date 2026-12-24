@@ -72,6 +72,14 @@ function stored(p) {
   throw new Error(`${p.config} is damaged: delete it and run this again.`);
 }
 
+/** The pages from before signing send the key, and one left open goes on doing it: that key is changed, once, and "signed" says it is done. */
+export function renewKey(p) {
+  const config = stored(p);
+  if (!config || config.signed === true) return false;
+  replaceFile(p.config, JSON.stringify({ ...config, token: randomBytes(32).toString("base64url"), signed: true }), { mode: 0o600 });
+  return true;
+}
+
 /**
  * Windows Script Host is what starts a console program without its black window. UTF-16 so that any folder name works.
  * Run replaces %NAME% by its value, so each "%" of a folder is written as a variable that holds just that sign.
@@ -89,7 +97,7 @@ export function writeStartup(p, script) {
 
 /** The script that the Startup file starts, or null if there is no file. A file that is not letter by letter as written here is someone else's,
  *  and one that serves the map of another folder belongs to that one. */
-function readStartup(p) {
+export function readStartup(p) {
   let text;
   try { text = readFileSync(p.startup, "utf16le"); } catch (error) { if (error.code === "ENOENT") return null; throw error; }
   const head = [HEAD, OLD_HEAD].find((h) => text.startsWith(`\ufeff${h}.Run "`));
@@ -214,7 +222,7 @@ async function startService(p) {
   child.on("error", () => { over = true; }).on("exit", () => { over = true; }).unref();
   for (const end = Date.now() + 10_000; !over && Date.now() < end;) {
     await pause(150);
-    if (textOf(p.pid) === String(child.pid) && await isRunning(config)) return;
+    if (textOf(p.pid) === String(child.pid) && await isRunning(stored(p))) return; // read again: the service may have changed an old key
   }
   child.kill();
   throw new Error(`The service did not start. Another program may be using port ${config.port}.`);
@@ -249,7 +257,7 @@ async function putIn(p, { port, source = SOURCE, log = () => {} }) {
   clear(p);
   const had = existsSync(p.app);
   const fresh = !stored(p);
-  if (port && fresh) writeFileSync(p.config, JSON.stringify({ port, token: randomBytes(32).toString("base64url") }), { mode: 0o600, flag: "wx" });
+  if (port && fresh) writeFileSync(p.config, JSON.stringify({ port, token: randomBytes(32).toString("base64url"), signed: true }), { mode: 0o600, flag: "wx" });
   readConfig(env(p)); // creates it the first time; an existing port and key stay
   const config = stored(p);
   if (port && config.port !== port) log(`Kept port ${config.port}: the one already in use by the map you have.`);

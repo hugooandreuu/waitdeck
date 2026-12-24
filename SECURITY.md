@@ -16,6 +16,7 @@ The map (`waitdeck-map`) is a separate program and differs in this:
 - It only reads until you run `waitdeck-map allow-resume`. After that, the "Resume" button sends one fixed word to a T3 Code thread, only when you press it. It cannot send any other text.
 - On Windows, `install` adds one file to your Startup folder. `uninstall` removes it, and also takes back the permission to resume. They tell their own files by what is written in them, and leave anything else where it is. That avoids accidents; it does not prove who wrote a file, so one made on purpose to look like theirs is taken for theirs.
 - The key never travels. The page signs each request with it, and each signature is good once, for that request only and for 30 seconds. The service signs its answers, and the page ignores one that is not signed. So if the service is off and a program of another user of the same computer takes the port, it gets neither the key nor your threads, and cannot show you invented ones. It does see that the map asks, how often, and, if you press "Resume", the identifier of that thread.
+- The first versions did send the key. The first time a newer service starts, it changes that key, so a map left open from before stops working and has to be opened again.
 
 What it does not protect you from: another program running under your own user can already read the same files Waitdeck reads.
 
