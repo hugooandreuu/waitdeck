@@ -1,39 +1,43 @@
-# Waitdeck
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/head-dark.png">
+  <img alt="Waitdeck: contesta a todos tus agentes de programación en una ronda" src="docs/head-light.png" width="100%">
+</picture>
+</h1>
 
-**[Pruébalo en tu navegador, sin instalar nada](https://hugooandreuu.github.io/waitdeck/)** · [La ronda](https://hugooandreuu.github.io/waitdeck/preview/index.html) · [El mapa](https://hugooandreuu.github.io/waitdeck/preview/map.html) · [Descargar](#cómo-se-abre) · [English](README.md)
-
-**Contesta en una sola ronda todas las preguntas que te han dejado tus agentes de programación.** Para T3 Code, Claude Code y Codex.
-
-[![Una ronda: una pregunta de T3 Code contestada por escrito y luego tres de Claude Code, que recibe una sola respuesta con las tres](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
-
-Los agentes de las imágenes y de la vista previa son inventados.
+**[Pruébalo en tu navegador](https://hugooandreuu.github.io/waitdeck/)** · [Cómo se abre](#cómo-se-abre) · [El mapa](#el-mapa) · [English](README.md)
 
 Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de una hora han terminado tres, y cada uno ha dejado dos preguntas al final de una respuesta larga. Abres cada chat, bajas, contestas y te dejas una.
 
-**Waitdeck saca las preguntas de las respuestas y te las pone en una sola ronda**, de todos tus agentes, primero lo más urgente. Pulsas un botón o escribes una línea, y a cada agente le llega una única respuesta con todo contestado en orden.
+**Waitdeck saca las preguntas y te las pone en una sola ronda**, primero lo más urgente. Pulsas un botón o escribes una línea, y a cada agente le llega una única respuesta con todo contestado.
 
-Funciona con las sesiones que ya tienes, también las terminadas. Sin complementos dentro de tus agentes, sin un modelo que lea tus chats y sin cuenta.
+[![Una ronda: una pregunta de T3 Code contestada por escrito y luego tres de Claude Code, que recibe una sola respuesta con las tres](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
+
+Funciona con las sesiones de T3 Code, Claude Code y Codex que ya tienes. Sin complementos, sin cuenta y sin un modelo que lea tus chats. Los agentes de estas imágenes son inventados.
 
 ## Cómo se abre
 
-Hace falta [Node](https://nodejs.org) 22.15 o posterior. Funciona en Windows, macOS y Linux.
-
-**Con un comando:**
+Con [Node](https://nodejs.org) 22.15 o posterior y Git:
 
 ```sh
 npx github:hugooandreuu/waitdeck          # tus agentes
 npx github:hugooandreuu/waitdeck --demo   # unos inventados
 ```
 
-Ese usa Git. Sin Git, lo mismo con la copia empaquetada:
+No hay nada que configurar: encuentra los agentes que ya usas.
+
+<details>
+<summary>Sin Git, con un zip o con una copia del código</summary>
+
+Sin Git, lo mismo con la copia empaquetada:
 
 ```sh
 npx https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.tar.gz
 ```
 
-**Con un zip:** [descárgalo](https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.zip), descomprímelo, abre una terminal en esa carpeta y ejecuta `node bin/waitdeck.js`. Las versiones fijas están en [Releases](https://github.com/hugooandreuu/waitdeck/releases).
+Con un zip: [descárgalo](https://github.com/hugooandreuu/waitdeck/archive/refs/heads/main.zip), descomprímelo, abre una terminal en esa carpeta y ejecuta `node bin/waitdeck.js`. Las versiones fijas están en [Releases](https://github.com/hugooandreuu/waitdeck/releases).
 
-**Con Git:**
+Con una copia del código:
 
 ```sh
 git clone https://github.com/hugooandreuu/waitdeck.git
@@ -41,31 +45,28 @@ cd waitdeck
 node bin/waitdeck.js
 ```
 
-El mapa necesita una de estas dos últimas, una copia que se quede en tu ordenador. No hay paquetes que instalar ni nada que configurar: encuentra los agentes que ya usas.
+</details>
 
 ## Qué te da
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/waitdeck-dark.png">
-  <img alt="El tablero: arriba las preguntas que te esperan y debajo una tarjeta por agente" src="docs/waitdeck.png">
+  <img alt="Una tarjeta por sesión, por proyectos, con lo que lleva esperando y su línea del tiempo" src="docs/waitdeck.png">
 </picture>
 
-- **La ronda.** Todas las preguntas pendientes de todos los agentes, una detrás de otra: opciones con la que recomienda el agente, sí o no, o texto libre. No se envía nada hasta que has leído la respuesta y pulsas enviar.
 - Una tarjeta por sesión, por proyectos, con la línea del tiempo de lo que pediste y los ayudantes que ha lanzado.
 - La urgencia de cada una y la frase que la explica. «Urgente: te pide que confirmes el nombre del comercio, para hoy».
 - Consejos cuando algo no va bien: dos agentes con el mismo archivo, uno que lleva mucho esperándote, una cuota a punto de acabarse, un cambio grande que nadie ha revisado, una conversación resumida varias veces.
+- No se envía nada hasta que has leído la respuesta y pulsas enviar.
 - Español e inglés, claro y oscuro.
 
 ## El mapa
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/map.png">
-  <img alt="El mapa: proyectos, grupos e hilos en árbol, con el camino hasta los que te necesitan encendido" src="docs/map-light.png">
-</picture>
+![El mapa: proyectos, grupos e hilos en un árbol sobre negro, con cada rama del color de su estado](docs/map.png)
 
-Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. El camino hasta los que te necesitan va encendido. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
+Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. Cada rama lleva el color de su estado, con los tonos de T3 Code: ámbar si espera tu permiso, índigo si te pregunta, azul si trabaja, verde si ha terminado y no lo has visto, rojo si se quedó a medias. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
 
-**En tu navegador**, con T3 Code, Claude Code y Codex juntos:
+Necesita una copia en tu ordenador, del zip o de Git:
 
 ```sh
 node bin/waitdeck-map.js open
@@ -73,7 +74,10 @@ node bin/waitdeck-map.js open
 
 Un clic en un hilo de T3 Code lo abre. En una sesión de Claude Code o Codex copia la orden de terminal que te devuelve a ella.
 
-**Dentro de T3 Code**, como uno de sus propios hilos:
+No compartas el archivo `~/.waitdeck/map.html` ni el hilo «Mapa» de T3 Code: guardan la clave con la que la página lee los títulos de tus hilos en este ordenador. El mapa es una primera versión, probada solo en Windows.
+
+<details>
+<summary>Dentro de T3 Code, como uno de sus propios hilos</summary>
 
 1. En Windows, ejecuta `node bin/waitdeck-map.js install`. Copia el programa a `~/.waitdeck/app`, lo enciende y lo arranca al iniciar sesión. Al acabar te dice qué escribir en T3 Code, Settings, MCP servers.
 2. Abre un hilo llamado «Mapa», escribe «abre el mapa» y fíjalo. Solo se hace una vez.
@@ -82,7 +86,7 @@ Un clic en un hilo de T3 Code lo abre. En una sesión de Claude Code o Codex cop
 
 **El botón de retomar.** A un hilo cortado o sin cuota se le puede decir que siga desde el mapa. Está apagado hasta que ejecutes `node bin/waitdeck-map.js allow-resume`, solo existe para hilos de T3 Code y solo envía «sigue» (o «continue») cuando lo pulsas.
 
-No compartas ni exportes el hilo «Mapa» ni el archivo `~/.waitdeck/map.html`: guardan la clave con la que la página lee los títulos de tus hilos en este ordenador. El mapa es una primera versión, probada solo en Windows.
+</details>
 
 ## Qué funciona con cada agente
 
@@ -109,5 +113,7 @@ Todo se queda en tu ordenador: sin cuenta, sin telemetría y sin internet. Solo 
 ## Colaborar
 
 `npm test` pasa todas las pruebas. Para añadir otro agente basta un archivo en `src/adapters/` que siga [el contrato](docs/CONTRACT.md). Los detalles están en [CONTRIBUTING.md](CONTRIBUTING.md) y los cambios en [CHANGELOG.md](CHANGELOG.md), los dos en inglés.
+
+Si Waitdeck te ahorra una vuelta por tus chats, una estrella ayuda a que otros lo encuentren.
 
 Waitdeck es un proyecto independiente, sin relación con T3 Code, Anthropic ni OpenAI. Licencia MIT.
