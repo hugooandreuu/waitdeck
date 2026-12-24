@@ -179,7 +179,7 @@ test("nothing is sent when it cannot be noted, and a sure failure leaves no note
   assert.equal(f.sent.length, 0);
   rmSync(file);
   assert.deepEqual(await (await f.call(await f.body())).json(), outcome);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), []);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).sent, []);
   await f.start();
   outcome = { result: "queued" };
   assert.equal((await (await f.call(await f.body())).json()).result, "queued");
@@ -685,8 +685,9 @@ test("a turn that got its message is remembered however many came after it", asy
   const press = async () => (await (await f.call(await f.body())).json());
   assert.equal((await press()).result, "delivered");
   const file = join(f.home, ".waitdeck", "map-sent.json");
-  const [first] = JSON.parse(readFileSync(file, "utf8"));
-  writeFileSync(file, JSON.stringify([first, ...Array.from({ length: 600 }, (_, i) => String(i).padStart(43, "x"))]));
+  const noted = JSON.parse(readFileSync(file, "utf8"));
+  noted.sent.push(...Array.from({ length: 600 }, (_, i) => String(i).padStart(43, "x")));
+  writeFileSync(file, JSON.stringify(noted));
   f.sessions = [interrupted({ moment: "next" }, { lastRun: "run-2" })];
   await f.start();
   assert.equal((await press()).result, "delivered");

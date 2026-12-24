@@ -12,9 +12,9 @@ Waitdeck reads the conversations you have with your coding agents, so it is buil
 The map (`waitdeck-map`) is a separate program and differs in this:
 
 - Its key is kept in `~/.waitdeck/map.json`, because the page inside T3 Code has to work after a restart. The page carries that key, so the "Map" thread of T3 Code and the file `~/.waitdeck/map.html` should not be shared. `waitdeck-map uninstall` keeps the key, so that the thread works again if you reinstall; `uninstall --all` deletes the key and that file.
-- It gives the page titles, project and group names, and one line for each thread. That line is a short piece, copied as it is, of the last thing you asked or the agent answered or asked, so it can show whatever is written there. It never gives the whole conversation, the commands an agent ran or the path of a folder.
+- It gives the page titles, project and group names, and one line for each thread. That line is a short piece, copied as it is, of the last thing you asked or the agent answered or asked, so it can show whatever is written there or in a title, a folder's path or a command included. It gives nothing else of the conversation.
 - It only reads until you run `waitdeck-map allow-resume`. After that, the "Resume" button sends one fixed word to a T3 Code thread, only when you press it. It cannot send any other text.
-- On Windows, `install` adds one file to your Startup folder. `uninstall` removes it, and also takes back the permission to resume. Neither removes files that they did not write.
+- On Windows, `install` adds one file to your Startup folder. `uninstall` removes it, and also takes back the permission to resume. They tell their own files by what is written in them, and leave anything else where it is.
 - The page sends its key to its port on `127.0.0.1` without first checking what listens there. If the service is off, a program of another user of the same computer could take the port and receive it. If you share the computer with people you do not trust, do not use the map.
 
 What it does not protect you from: another program running under your own user can already read the same files Waitdeck reads.

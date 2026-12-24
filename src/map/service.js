@@ -23,14 +23,17 @@ const digest = (text) => createHash("sha256").update(text).digest();
 const proof = (token, nonce) => createHmac("sha256", token).update(`waitdeck-map ${SCHEMA} ${nonce}`).digest("base64url");
 const folder = (env) => join(env.home, ".waitdeck");
 
+/** What map.json has to hold. The only check of it there is: two that differ would let one half of the program accept what the other refuses. */
+export const isConfig = (data) => Number.isInteger(data?.port) && data.port > 0 && data.port < 65536 && typeof data.token === "string" && /^[\w-]{43}$/.test(data.token);
+
 /** Port and key, the same after every restart: the page kept in the thread carries them. */
 export function readConfig(env) {
   const file = join(folder(env), "map.json");
   const parse = () => {
     const text = readFileSync(file, "utf8");
     try {
-      const { port, token, resume } = JSON.parse(text);
-      if (Number.isInteger(port) && port > 0 && port < 65536 && typeof token === "string" && /^[\w-]{43}$/.test(token)) return { port, token, resume: resume === true };
+      const data = JSON.parse(text);
+      if (isConfig(data)) return { port: data.port, token: data.token, resume: data.resume === true };
     } catch { /* said below: the error of JSON.parse quotes the file, and the file holds the key */ }
     throw new Error(`${file} is damaged: delete it and open the map again.`);
   };
@@ -63,8 +66,8 @@ async function smallJson(req) {
   catch { return [400]; }
 }
 
-/** Whether this is what `sentMarks` keeps: a list of digests. */
-export const areMarks = (marks) => Array.isArray(marks) && marks.every((m) => typeof m === "string" && /^[\w-]{43}$/.test(m));
+/** Whether this is what `sentMarks` keeps: a list of digests, under the name of the program, so that no other file passes for it. */
+export const areMarks = (data) => data?.app === "waitdeck-map" && Array.isArray(data.sent) && data.sent.every((m) => typeof m === "string" && /^[\w-]{43}$/.test(m));
 
 /**
  * The cut turns that already got their message, on disk so that a restart does not forget them. It is noted before sending and
@@ -76,13 +79,13 @@ function sentMarks(env) {
   const load = () => {
     let text;
     try { text = readFileSync(file, "utf8"); } catch (error) { if (error.code === "ENOENT") return []; throw error; }
-    const marks = JSON.parse(text);
-    if (!areMarks(marks)) throw new Error("damaged");
-    return marks;
+    const data = JSON.parse(text);
+    if (!areMarks(data)) throw new Error("damaged");
+    return data.sent;
   };
-  const save = (marks) => {
+  const save = (sent) => {
     mkdirSync(folder(env), { recursive: true, mode: 0o700 });
-    writeFileSync(`${file}.tmp`, JSON.stringify(marks), { mode: 0o600 });
+    writeFileSync(`${file}.tmp`, JSON.stringify({ app: "waitdeck-map", sent }), { mode: 0o600 });
     renameSync(`${file}.tmp`, file);
   };
   return {

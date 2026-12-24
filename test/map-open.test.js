@@ -43,6 +43,16 @@ test("each system opens it with its own program and no shell, and the key is in 
   assert.throws(() => openPage("https://elsewhere.test", { start: start("spawn") }), /own file/);
 });
 
+test("a page that quotes the map's, or the map's changed by hand, is not taken for it", (t) => {
+  const env = home(t), file = fileURLToPath(writeMapPage(env)), page = readFileSync(file, "utf8");
+  const line = page.split("\n").find((l) => l.startsWith("const URL_"));
+  for (const text of [`<pre>\n${line}\n</pre>\n`, `<p>mine</p>\n${page}`, `${page}<p>mine</p>\n`]) {
+    writeFileSync(file, text);
+    assert.throws(() => writeMapPage(env), /was not written by waitdeck-map/);
+    assert.equal(readFileSync(file, "utf8"), text);
+  }
+});
+
 test("a map.html that someone else wrote is left as it is", (t) => {
   const env = home(t), file = fileURLToPath(writeMapPage(env));
   writeFileSync(file, "<h1>mine</h1>");
