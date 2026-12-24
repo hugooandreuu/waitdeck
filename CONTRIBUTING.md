@@ -32,7 +32,7 @@ One file in `src/adapters/` with `detect`, `list` and, if there is an official w
 
 ## Correct or add a language
 
-Nobody who speaks them from birth has read the languages in `ui/lang/` yet, so a correction of one sentence is a good first pull request. Each language is two files: `<code>.js` for the round, the cards and the public page, and `<code>.map.js` for the map. A new one also needs its name in `names` and `spoken`, at the end of `ui/i18n.js`, and two entries in `ui/reply.js`: its Yes, No and Done in `WORDS`, and its small words in `SMALL`, or its letters if it has another alphabet. Then run `npm run build:preview`.
+Nobody who speaks them from birth has read the languages in `ui/lang/` yet, so a correction of one sentence is a good first pull request. Each language is two files: `<code>.js` for the round, the cards and the public page, and `<code>.map.js` for the map. A new one also needs its name in `names` and `spoken`, at the end of `ui/i18n.js`, and two entries in `ui/reply.js`: its Yes, No and Done in `WORDS`, and in `OTHER` the small words it does not share with English or Spanish, or its letters if it has another alphabet. Then run `npm run build:preview`.
 
 ## Tests on GitHub
 

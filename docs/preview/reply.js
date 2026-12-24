@@ -8,33 +8,48 @@
     ru: { yes: "Да", no: "Нет", done: "Готово" }, sv: { yes: "Ja", no: "Nej", done: "Klart" }, zh: { yes: "是", no: "否", done: "已完成" },
   };
   const set = (words) => new Set(words.split(" "));
-  // The small words that every text has. English and Spanish go first: another language needs more of its own than they have.
-  const ES = set("el la los las que de del para por con una es está esta son pero como cuando hay ya más sin tu lo se al"), EN = set("the and is to of for with it you your this that are should do does which what before have has was in on");
-  // Theirs too, but only against the other languages: "en" may be the English for a language, and "I" a numeral.
-  const ES_TOO = set("un en y o e os da dos mas le les no"), EN_TOO = set("i a can want would as no die men plus");
-  const SMALL = Object.entries({
-    de: "der die das und ist ich nicht ein eine einen zu den dem mit für auf im in was du wir soll sind auch oder noch wird aber",
-    fr: "le la les des et est un une en y pour dans qui pas sur je vous tu avec du de ce il se son au ou sont cette mais plus que",
-    pl: "i o w z na nie się jest że czy jak od do to po ale są lub tego ma być przez teraz już dla",
-    "pt-BR": "o os um uma e é em não com para por como da das do dos no na que se mas ou são está você eu isso ao já foi de",
-    sv: "och att det de är en ett som på för med av inte jag du den har vill ska kan eller men så till",
-  }).map(([lang, words]) => [lang, set(words)]);
-  const QUOTED = /"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»|「[^」\n]*」/g;
+  // The small words that every text in English or Spanish has, and others that only decide when those say nothing.
+  const HOME = {
+    es: [set("el la los las que de del para por con una es está esta son pero como cuando hay ya más sin tu lo se al"), set("confirma confirmas quiero quieres prefieres necesito puedo podemos hago hacemos publico despliego subo borro lanzo sigo cambio dejo uso mándame dime")],
+    en: [set("the and is to of for with it you your this that are should do does which what before have has was in on"), set("can could would will want shall need please confirm")],
+  };
+  // The other languages go by words that are neither English nor Spanish, nor a name an agent writes ("Jest", "MIT", "EU", "em").
+  // `both` = the small words above that this language has too: they say nothing between the two.
+  const OTHER = Object.entries({
+    de: ["der das und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich dir sie möchtest willst", "in was will"],
+    fr: ["je vous nous avec dans qui pas sont cette mais une veux peux dois faut où aussi être fait voulez", "la de que se son tu en es on les"],
+    pl: ["nie się że czy jak są lub tego być przez teraz już dla mam ją masz chcesz mogę", "to do on tu"],
+    "pt-BR": ["você não uma um é são isso ao já foi quer posso também até qual devo faço pelo pela", "que de para por como se está do confirma"],
+    sv: ["och att är jag inte ska på för vill det ett som kan skulle eller också när mig dig", "de in"],
+  }).map(([lang, [own, both]]) => ({ lang, own: set(own), both: set(both) }));
+  const INNER = String.raw`(?:[^'’\n]|(?<=\p{L})['’](?=\p{L}))*`; // an apostrophe does not close the quote
+  const QUOTED = new RegExp(String.raw`"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»|「[^」\n]*」|『[^』\n]*』|(?<![\p{L}\p{N}])['‘]${INNER}['’](?![\p{L}\p{N}])`, "gu");
+  const wordsOf = (text) => text.match(/\p{L}+/gu) ?? [];
 
-  /** The language of a text, or null when it does not say. Code does not count, it is always in English; nor does what is quoted. */
+  /** "es", "en" or null. */
+  function homeOf(text) {
+    const words = wordsOf(text), count = (s) => words.filter((w) => s.has(w)).length;
+    const es = count(HOME.es[0]) + (/[¿¡]/.test(text) ? 2 : 0), en = count(HOME.en[0]), lead = es - en || count(HOME.es[1]) - count(HOME.en[1]);
+    return lead ? (lead > 0 ? "es" : "en") : null;
+  }
+
+  /** The language of a text, or null when it does not say. Code does not count, it is always in English; nor does what is quoted, unless there is nothing else to go by. */
   function langOf(text) {
     const whole = String(text ?? "").replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").toLowerCase(), bare = whole.replace(QUOTED, " ");
-    const plain = /\p{L}/u.test(bare) ? bare : whole, words = plain.match(/\p{L}+/gu) ?? [], count = (...sets) => words.filter((w) => sets.some((s) => s.has(w))).length;
-    const others = SMALL.map(([lang, small]) => [lang, count(small)]).sort((a, b) => b[1] - a[1]), [[other, most], [, next]] = others;
-    const mark = /[¿¡]/.test(plain) ? 2 : 0, es = count(ES) + mark, en = count(EN);
+    const plain = /\p{L}/u.test(bare) ? bare : whole, words = wordsOf(plain), home = homeOf(plain);
+    const others = OTHER.map(({ lang, own, both }) => {
+      const against = (sets) => words.filter((w) => !both.has(w) && sets.some((s) => s.has(w))).length;
+      return { lang, own: words.filter((w) => own.has(w)).length, against: Math.max(against(HOME.es), against(HOME.en)) };
+    }).sort((a, b) => b.own - a.own);
 
-    // Another alphabet. It counts by words, about two letters each in Chinese and Japanese, and names in Latin letters do not outweigh it.
-    const find = (letters) => plain.match(letters)?.length ?? 0, latin = find(/\p{Script=Latin}+/gu), kana = find(/[\u3040-\u30ff]/gu), han = find(/\p{Script=Han}/gu);
-    const need = es || en || most ? latin : latin / 2;
+    // Another alphabet. It counts by words, about two letters each in Chinese and Japanese. Names in Latin letters do not outweigh it; a sentence around it does.
+    const find = (letters) => plain.match(letters)?.length ?? 0, kana = find(/[\u3040-\u30ff]/gu), han = find(/\p{Script=Han}/gu);
+    const need = find(/\p{Script=Latin}+/gu) * (home ? 3 : others[0].own ? 1 : 0.5);
     for (const [lang, size] of [["ja", kana * 4 > han ? (kana + han) / 2 : 0], ["ko", find(/\p{Script=Hangul}+/gu)], ["ru", find(/\p{Script=Cyrillic}+/gu)], ["zh", han / 2]]) if (size > need) return lang;
 
-    if (!mark && most > Math.max(1, count(ES, ES_TOO), count(EN, EN_TOO)) && most > next) return other;
-    return es === en ? null : es > en ? "es" : "en";
+    const [first, second] = others;
+    if (!/[¿¡]/.test(plain) && first.own > Math.max(first.against, second.own)) return first.lang;
+    return home ?? homeOf(whole);
   }
 
   /** "Fixed window: simpler, but…" -> its name and the rest, only if the names tell all the options apart. */
