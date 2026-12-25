@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import "../ui/i18n.js";
@@ -8,7 +8,8 @@ const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf
 const { en } = globalThis.WAITDECK_I18N;
 
 test("the public preview is the interface as it is now (npm run build:preview)", () => {
-  for (const f of ["style.css", "app.js", "i18n.js", "reply.js"]) assert.ok(read(`docs/preview/${f}`) === read(`ui/${f}`), f);
+  const words = readdirSync(new URL("../ui/lang/", import.meta.url)).filter((f) => !f.endsWith(".map.js")).map((f) => `lang/${f}`);
+  for (const f of ["style.css", "app.js", "i18n.js", "reply.js", ...words]) assert.ok(read(`docs/preview/${f}`) === read(`ui/${f}`), f);
 });
 
 test("the public page has its English words written in", () => {
@@ -29,9 +30,17 @@ test("the map of the preview asks nobody, and its days move with the calendar", 
   const page = read("docs/preview/map.html"), at = Date.parse("2027-03-02T12:00:00Z");
   assert.ok(!page.includes("await call(FEED"));
   class Clock extends Date { constructor(...a) { a.length ? super(...a) : super(at); } static now() { return at; } }
-  const world = { Date: Clock, navigator: { language: "en" } };
+  const heard = {}, drawn = [];
+  let chosen = null;
+  const world = { Date: Clock, navigator: { language: "en" }, addEventListener: (type, then) => { heard[type] = then; }, localStorage: { getItem: () => chosen }, langOf: (said) => said, draw: (whole) => { drawn.push([world.lang, whole]); } };
   vm.runInNewContext(page.match(/<script>([\s\S]*?)<\/script>/)[1], world);
   const map = (await world.WAITDECK_STILL()).json();
   const talk = map.projects.flatMap((p) => p.groups).flatMap((g) => g.threads).find((t) => t.id === "talk");
   assert.match(talk.line, /2027-03-0\d/);
+  // Another language chosen in the page around it: it draws again in its place.
+  assert.equal(world.WAITDECK_LANG, "en");
+  chosen = '"de"';
+  heard.storage({ key: "another" });
+  heard.storage({ key: "waitdeck.lang" });
+  assert.deepEqual(drawn, [["de", true]]);
 });

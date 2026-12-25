@@ -1,0 +1,11 @@
+MORE.pl = { permission: "czeka na twoją zgodę", input: "czeka na twoją odpowiedź", asks: "pyta cię", quota: "limit wyczerpany, niedokończone", cut: "niedokończone", unseen: "zakończone, nieobejrzane", working: "w toku", done: "zakończone", unknown: "nie wiadomo", new: "nierozpoczęte",
+  yours: (n) => n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? `${n} czekają na ciebie` : `${n} czeka na ciebie`, none: "Nic na ciebie nie czeka", going: (n) => `${n} w toku`, open: (n) => `otwarte: ${n}`,
+  agents: (n) => n === 1 ? "1 podagent" : `${n} podagentów`, review: "przegląd przerwany, niepowtórzony", ungrouped: "Bez grupy", close: (n) => `+${n} do zamknięcia`, less: "Zwiń",
+  out: (a, t) => t ? `${a}: limit wyczerpany do ${t}.` : `${a}: limit wyczerpany, nie wiadomo do kiedy.`, full: "Powiększ", inline: "Zmniejsz", empty: "Brak otwartych wątków.", loading: "Czytanie twoich wątków…",
+  resume: "Wznów", sending: "Wysyłanie…", delivered: "Wysłano", failed: "Nie udało się wysłać", check: "Sprawdź w wątku, zanim powtórzysz", changed: "Wątek się zmienił", autoResume: "Wznowi się sam",
+  down: "Usługa mapy nie odpowiada. Poproś w wątku „otwórz mapę”, a się uruchomi.", old: "Brak połączenia z usługą: to, co widzisz, może być nieaktualne.", key: "Ta mapa pochodzi z wcześniejszej instalacji. Poproś jeszcze raz „otwórz mapę”.",
+  not_found: "Na tym komputerze nie ma T3 Code.", format_changed: "T3 Code zapisuje teraz wątki inaczej i ta mapa jeszcze tego nie rozumie.", unreadable: "Nie można teraz odczytać wątków T3 Code.", timeout: "Czytanie wątków trwa zbyt długo.", now: "teraz", tree: "Mapa wątków",
+  units: ["min", "godz.", "d"],
+  tab: { down: "Usługa mapy nie odpowiada. Uruchom ją poleceniem „waitdeck-map open”.", key: "Ta mapa pochodzi z wcześniejszej instalacji. Uruchom jeszcze raz „waitdeck-map open”.",
+    not_found: "Na tym komputerze nie ma T3 Code, Claude Code ani Codex.", format_changed: "Wątki są teraz zapisywane inaczej i ta mapa jeszcze tego nie rozumie.", unreadable: "Nie można teraz odczytać twoich wątków.", timeout: "Czytanie wątków trwa zbyt długo.",
+    readerFailed: (app, code) => `Nie udało się odczytać ${app} (${code}).`, noProject: "Bez projektu", copied: "Polecenie skopiowane. Wklej je w terminalu, w folderze projektu.", byHand: "Skopiuj ręcznie:" } };

@@ -5,6 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { toolsLang } from "../lang.js";
 import { mapPage } from "./mcp.js";
 import { readConfig } from "./service.js";
 
@@ -25,7 +26,7 @@ export function writeMapPage(env) {
   if (there !== null && !isMapPage(there)) throw new Error(`${file} was not written by waitdeck-map: move it away and run this again.`);
   const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
   try {
-    writeFileSync(temp, seal(mapPage(config)), { mode: 0o600, flag: "wx" });
+    writeFileSync(temp, seal(mapPage({ ...config, lang: toolsLang(env) })), { mode: 0o600, flag: "wx" });
     renameSync(temp, file);
   } catch (error) {
     rmSync(temp, { force: true });

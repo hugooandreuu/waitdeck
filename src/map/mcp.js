@@ -1,6 +1,7 @@
 // The connector T3 Code starts with each agent session. One tool: it puts the map in the thread. The page then lives on its own.
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { LANGS } from "../lang.js";
 
 const URI = "ui://waitdeck/map.html";
 const MIME = "text/html;profile=mcp-app";
@@ -13,8 +14,13 @@ const TOOL = {
   _meta: { ui: { resourceUri: URI } },
 };
 
-export const mapPage = ({ port, token }) => readFileSync(new URL("../../ui/map.html", import.meta.url), "utf8")
-  .replace("__WAITDECK_URL__", `http://127.0.0.1:${port}/map/v1/state`).replace("__WAITDECK_KEY__", token);
+/** `lang` is the one chosen in the person's tools; without it the page follows T3 Code or the browser, so it carries every language. */
+export function mapPage({ port, token, lang }) {
+  const words = (lang ? [lang] : LANGS).filter((l) => l !== "en" && l !== "es"); // those two are in the page
+  return readFileSync(new URL("../../ui/map.html", import.meta.url), "utf8")
+    .replace("__WAITDECK_URL__", `http://127.0.0.1:${port}/map/v1/state`).replace("__WAITDECK_KEY__", token).replace("__WAITDECK_LANG__", lang ?? "")
+    .replace("/*__WAITDECK_WORDS__*/", () => words.map((l) => readFileSync(new URL(`../../ui/lang/${l}.map.js`, import.meta.url), "utf8")).join("\n"));
+}
 
 /** `config` is read every time: this process can live for days and the key may change meanwhile. */
 export function createMcp({ config, version, ensure }) {

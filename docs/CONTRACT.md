@@ -1,7 +1,7 @@
 # Waitdeck: contract between the pieces
 
 Node >= 22.15, plain JavaScript (ESM on the server, classic scripts in `ui/`), **no runtime dependencies**, no build step to run it.
-Everything the server sends is data and codes; every visible sentence lives in `ui/i18n.js` (English and Spanish).
+Everything the server sends is data and codes; every visible sentence lives in `ui/i18n.js` (English and Spanish) and `ui/lang/` (the other nine languages).
 If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 
 ## Files and owners
@@ -12,7 +12,7 @@ If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 | demo data | `src/demo.js` |
 | adapters | `src/adapters/{t3,claude,codex,index,util}.js` |
 | urgency, questions and advice | `src/core/{urgency,asks,advice}.js` |
-| interface | `ui/{index.html,style.css,app.js,i18n.js,reply.js}` |
+| interface | `ui/{index.html,style.css,app.js,i18n.js,reply.js}`, `ui/lang/*.js` |
 | tests | `test/<piece>*.test.js` with `node --test`; fixtures are built by the test in a temp folder |
 
 ## Adapter
@@ -105,7 +105,7 @@ The server adds `asks` to each session in `/api/state`. The page builds the repl
 
 ## HTTP (127.0.0.1 only, token in `Authorization: Bearer`)
 
-- `GET /` and the five `ui/` files: no token, no private data in them.
+- `GET /` and the `ui/` files: no token, no private data in them.
 - `GET /api/state` -> `{ version, run, generatedAt, demo, repliesEnabled, adapters: [{ id, name, found, detail, error: null|code }], sessions: [...], advice: [...] }`
   - each session: the fields above **minus** `edits` and `moment`, plus `rev`, `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
   - `run` is new every time the server starts, because the tries it remembers start again with it.

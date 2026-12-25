@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import "../ui/i18n.js";
 import "../ui/reply.js";
 import { demoSessions } from "../src/demo.js";
 import { readAsks } from "../src/core/asks.js";
@@ -52,6 +53,23 @@ test("Yes, No and Done speak the agent's language", () => {
   assert.equal(langOf("The site is ready. Should I publish it?"), "en");
   assert.equal(langOf("¿Publico?"), "es");
   assert.equal(langOf("He cambiado el archivo:\n```\n// the value of the header is the one you set for it\n```\n¿Sigo?"), "es");
+  assert.equal(langOf("Ready. Should I deploy alpha?"), "en"); // "i" is also a word in Polish
+  for (const [lang, text] of Object.entries({
+    de: "Die Seite ist fertig. Soll ich sie veröffentlichen?", fr: "Le site est prêt. Je le publie ?", pl: "Strona jest gotowa. Czy mam ją opublikować?", "pt-BR": "O site está pronto. Você quer que eu publique?",
+    sv: "Sidan är klar. Ska jag publicera den?", ru: "Сайт готов. Опубликовать его на GitHub?", ja: "サイトの準備ができました。公開しますか？", ko: "사이트가 준비됐습니다. 공개할까요?", zh: "网站准备好了。要发布吗？",
+  })) assert.equal(langOf(text), lang);
+  for (const [lang, ...texts] of [
+    ["es", "La publico?", "Mándame la foto.", "¿Hago un commit en un fork de un repo?", "Hago un commit en un fork de un repo?", "Te paso el de los dos o el de uno?", "¿Traduzco «Should I do it for you?»?", "¿Pongo 公開しますか en el botón?",
+      "La despliego en la región sur?", "Confirma «Sí, quiero continuar con la instalación».", "Publico «the new version»?", "Lo lanzo a las 10 EST o en EU?", "Reviso la consulta que une usuarios y pedidos?", "La despliego en São Paulo?", "¿Traduzco 请先选择一个项目然后点击确认继续下一步操作?", "Todavía no has contestado.", "Reviso los contratos de la ETT?", "Me das acceso a GitHub?", "¿Paso la web a en-US?", "¿BORRO LA TABLA?", "Has podido probarlo?", "Has subido los cambios?", "Lo subo ?"],
+    ["en", "Is Jest ready?", "I think I can deploy it if I want", "Should I translate “中文测试结果”?", "Should I translate 中文测试结果?", "Do I rename «le la les des»?", "Did the die test pass?", "Should I ship en and es?",
+      "Do I need to update Jest?", "Should I translate ‘请先选择一个项目再继续’?", "Should I translate '请先选择一个项目再继续'?", "Should I translate 请先选择一个项目再继续?", "Can I use “the new version”?", "It doesn't fit. Should I use 'je ne peux pas' as the users' text?", "Is the MIT license ok for the 2 em margin in the EU?", "Will a temp dir in /tmp work?", "Should I translate 请先选择一个项目然后点击确认继续下一步操作?", "Should the server be in Köln?", "Is the façade ready?", "The build has stopped.", "Only es-ES remains. Should I translate “Sign in with Google” now?", "Should I translate “Sign in with Google” into es-ES?", "Can I use “Sign in with Google” as a fallback for es-ES?", "Can I enable ES modules?", "Should I add es.json and de.json?", "Should I use a sans-serif font like Open Sans?", "Has Open Sans loaded?", "Has CI passed?", "Has QA signed off?", "Can I enable es-419?", "Should I delete `x` ?"],
+    ["fr", "Les tests passent. On déploie ?", "Tu valides ?", "Je publie ?", "Je la publie ?", "Je publie le site sur GitHub ?", "Tu veux que je le fasse en un seul commit ?", "On peut déployer en production ?", "Est-ce que cela te convient ?", "On installe les dépendances maintenant ?", "Est-ce que la page doit rester accessible sans connexion ?"], ["pl", "Czy mam kontynuować?", "Wdrożyć to na produkcję?"], ["sv", "Ska vi köra?"], ["pt-BR", "Posso publicar a versão que está no servidor?", "Posso publicar o site com os textos do cliente no GitHub?", "Confirma a versão do Node antes de continuar."], ["de", "Soll ich die Änderungen in GitHub veröffentlichen?", "Ist es fertig?"],
+    ["zh", "要把 waitdeck 发布到 GitHub Pages 吗？"], ["ja", "Waitdeck を GitHub Pages に公開しますか？"], ["ru", "Выложить сборку Waitdeck на GitHub Pages?"], ["ko", "Waitdeck을 GitHub Pages에 공개할까요?"],
+  ]) for (const text of texts) assert.equal(langOf(text), lang, text);
+  // Every sentence of Waitdeck itself: none in English or Spanish passes for the other one, or for any other language.
+  const said = (from) => Object.values(from).flatMap((v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? said(v) : []));
+  for (const lang of ["en", "es"]) for (const text of said(globalThis.WAITDECK_I18N[lang])) assert.ok([lang, null].includes(langOf(text)), `${langOf(text)}: ${text}`);
+  assert.equal(langOf("“¿Publico?”"), "es"); // nothing but a quote: it is all there is to go by
   for (const t of ["", null, "OK", "42"]) assert.equal(langOf(t), null);
 });
 
@@ -91,4 +109,12 @@ test("works with what readAsks really returns", () => {
   const s = demoSessions().find((x) => x.nativeId === "limits"), asks = readAsks(s);
   assert.equal(composeReply(asks.map((a) => ({ ask: a, answer: a.kind === "choice" ? { option: 1 } : a.kind === "yesno" ? { yes: true } : { text: "100" } })), langOf(s.lastText)),
     "1. Which algorithm do you prefer: Token bucket: fairer, costs one more query\n2. Should I send the remaining quota in a response header: Yes\n3. What limit should the free plan get: 100");
+});
+
+test("the language of a long hostile text is found quickly", () => {
+  for (const piece of ["\u2018", "\u201c", "\u201e", "\u00ab", "has ", "a'"]) {
+    const start = performance.now();
+    langOf(" " + piece.repeat(300000));
+    assert.ok(performance.now() - start < 1000, JSON.stringify(piece));
+  }
 });

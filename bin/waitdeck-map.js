@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { connector, install, inT3Code, keepPid, places, readStartup, removeStartup, renewKey, sameFolder, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
 import { createMapService, isRunning, readConfig } from "../src/map/service.js";
+import { toolsLang } from "../src/lang.js";
 import { ask } from "../src/map/sign.js";
 import { createMcp, serveStdio } from "../src/map/mcp.js";
 import { openPage, writeMapPage } from "../src/map/open.js";
@@ -132,7 +133,7 @@ async function run() {
     if (!keepPid(at)) console.error(`Left as it is, because waitdeck-map does not write it like that: ${at.pid}`);
     console.log(`The map is being served on this computer, port ${config.port}. Ctrl+C stops it.`);
   } else if (command === "mcp") {
-    serveStdio(createMcp({ config: () => readConfig(env), version, ensure }), process.stdin, process.stdout);
+    serveStdio(createMcp({ config: () => ({ ...readConfig(env), lang: toolsLang(env) }), version, ensure }), process.stdin, process.stdout);
   } else if (command === "open") {
     if (!await ensure()) die("The map's service did not start.");
     if (!await servesBrowser()) die("The map's service that is running is from an older version. Run \"waitdeck-map install\" again, or stop it, and then \"waitdeck-map open\".");

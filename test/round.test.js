@@ -160,7 +160,7 @@ test("a reply edited by hand survives a change of language, of answer and of que
   const w = world(make("alpha", "Should I deploy?")), p = await w.open();
   await toReply(p, "t3:alpha");
   p.type(".q textarea", mine); p.press("leave");
-  p.press("lang", "es"); p.press("round", "t3:alpha");
+  p.type("[data-act=lang]", "es"); p.press("round", "t3:alpha");
   assert.equal(p.find(".q textarea").value, mine);
   p.press("back"); p.press("pick", "no"); p.press("confirm"); p.wait(1000);
   assert.equal(p.find(".q textarea").value, "No");
@@ -379,4 +379,34 @@ test("answers without a question stay until the person discards them, whatever h
   p.press("dropLost", "t3:alpha");
   assert.ok(!p.find(".lost"));
   assert.ok(!session.getItem("waitdeck.round").includes("Valencia"));
+});
+
+test("in German the round speaks German, J answers yes, and the reply still speaks the agent's language", async () => {
+  const w = world(A()), p = await w.open({ lang: "de" });
+  assert.match(p.text(), /1 Frage von 1 Agenten/);
+  p.press("round", "t3:alpha"); p.key("j"); p.press("confirm"); p.wait(1000);
+  assert.equal(p.find(".q textarea").value, "Yes");
+});
+
+test("of two languages chosen in a row the last one stays, whatever order their words arrive in", async () => {
+  const p = await world(A()).open(), said = () => p.doc.documentElement.getAttribute("lang") ?? p.doc.documentElement.lang;
+  p.type("[data-act=lang]", "de"); p.type("[data-act=lang]", "es"); p.arrive("de");
+  assert.equal(said(), "es");
+  p.type("[data-act=lang]", "fr"); p.type("[data-act=lang]", "pl"); p.arrive("pl"); p.arrive("fr", false);
+  assert.equal(said(), "pl");
+});
+
+test("a language chosen in another tab changes the words and nothing of what was written", async () => {
+  const p = await world(make("alpha", "What name do you want?")).open();
+  p.press("round", "t3:alpha"); p.type(".q textarea", "Valencia");
+  p.elsewhere("de"); p.arrive("de");
+  assert.equal(p.doc.documentElement.lang, "de");
+  assert.equal(p.find(".q textarea").value, "Valencia");
+});
+
+test("with no sessions yet the language can still be chosen", async () => {
+  const w = world(A()); w.sessions = [];
+  const p = await w.open();
+  p.type("[data-act=lang]", "es");
+  assert.match(p.text(), /Aún no hay sesiones|sesiones/);
 });

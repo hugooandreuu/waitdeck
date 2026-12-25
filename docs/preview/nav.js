@@ -11,11 +11,13 @@
     .site-nav a:last-of-type { margin-left: auto; }
     .site-nav p { flex-basis: 100%; margin: 6px 0 8px; opacity: .75; }`;
   nav.className = "site-nav";
+  const { known, latest } = globalThis.WAITDECK_LANGS, use = latest();
   let drawn = null;
-  const draw = () => {
-    const lang = document.documentElement.lang === "es" ? "es" : "en", T = globalThis.WAITDECK_I18N[lang].site;
+  const draw = () => use(known(document.documentElement.lang) ?? "en", (lang) => {
     if (lang === drawn) return; // the page says its language again each time it draws, and the links must keep the focus
     drawn = lang;
+    const T = globalThis.WAITDECK_I18N[lang].site;
+    const at = [...nav.children].indexOf(document.activeElement);
     nav.setAttribute("aria-label", T.nav);
     nav.replaceChildren(...[["../", "Waitdeck"], ["index.html", T.round], ["map.html", T.map], ["../#start", T.get]].map(([href, text]) => {
       const a = document.createElement("a");
@@ -24,7 +26,8 @@
       return a;
     }));
     if (here === "map.html") nav.append(Object.assign(document.createElement("p"), { textContent: T.invented })); // the round says it itself
-  };
+    nav.children[at]?.focus();
+  });
   document.head.append(style);
   document.body.prepend(nav);
   draw();

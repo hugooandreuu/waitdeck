@@ -2,7 +2,8 @@
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 
-const scripts = ["i18n.js", "reply.js", "app.js"].map((f) => [f, readFileSync(new URL(`../../ui/${f}`, import.meta.url), "utf8")]);
+const load = (f) => [f, readFileSync(new URL(`../../ui/${f}`, import.meta.url), "utf8")];
+const scripts = ["i18n.js", "reply.js", "app.js"].map(load);
 const camel = (s) => s.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 
 class Node {
@@ -64,11 +65,12 @@ export const tick = () => new Promise((ok) => setImmediate(ok));
 export const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 
 /** server(path, body) -> { status, json } or a promise of it; throwing is a dropped connection. */
-export function openPage({ server, demo, session = storage(), local = storage(), clipboard = async () => {} }) {
-  const heard = {}, doc = { nodeName: "#document", hidden: false, title: "", execCommand: () => false };
+export function openPage({ server, demo, session = storage(), local = storage(), clipboard = async () => {}, lang }) {
+  const heard = {}, around = {}, scriptsAsked = [], doc = { nodeName: "#document", hidden: false, title: "", currentScript: { src: "http://127.0.0.1/i18n.js" }, execCommand: () => false };
   const el = (tag) => new Element(tag, doc);
   doc.createElement = el;
   doc.documentElement = el("html"); doc.documentElement.top = true;
+  doc.head = { append: (script) => scriptsAsked.push(script) }; // a language on its way: it arrives when the test says so
   doc.body = el("body"); doc.documentElement.append(doc.body);
   for (const id of ["app", "live"]) { const d = el("div"); d.setAttribute("id", id); doc.body.append(d); }
   doc.getElementById = (id) => doc.body.querySelector(`#${id}`);
@@ -79,9 +81,9 @@ export function openPage({ server, demo, session = storage(), local = storage(),
   const calls = [];
   const world = {
     document: doc, sessionStorage: session, localStorage: local, WAITDECK_DEMO: demo, console, URL, URLSearchParams, AbortSignal, Date: Clock,
-    navigator: { language: "en", clipboard: { writeText: (t) => clipboard(t) } }, location: { hash: "#t=k", pathname: "/", search: "" }, history: { replaceState() {} },
+    navigator: { language: lang ?? "en", clipboard: { writeText: (t) => clipboard(t) } }, location: { hash: "#t=k", pathname: "/", search: "" }, history: { replaceState() {} },
     crypto: { randomUUID: () => crypto.randomUUID() }, scrollY: 0, innerHeight: 900, scrollTo() {}, scrollBy() {}, getSelection: () => "", matchMedia: () => ({ matches: false }),
-    addEventListener() {}, setInterval: (f) => { poll = f; }, setTimeout,
+    addEventListener(type, f) { around[type] = f; }, setInterval: (f) => { poll = f; }, setTimeout,
     fetch: async (path, { body } = {}) => {
       const data = body && JSON.parse(body);
       calls.push([path, data]);
@@ -90,11 +92,19 @@ export function openPage({ server, demo, session = storage(), local = storage(),
     },
   };
   vm.createContext(world);
-  for (const [name, code] of scripts) vm.runInContext(code, world, { filename: name });
+  for (const [name, code] of lang ? scripts.toSpliced(1, 0, load(`lang/${lang}.js`)) : scripts) vm.runInContext(code, world, { filename: name });
 
   const event = (target, more) => ({ target, detail: 1, repeat: false, prevented: false, preventDefault() { this.prevented = true; }, key: "", ...more });
   const page = {
     doc, session, calls,
+    /** The words of a language arrive, or fail to. */
+    arrive(code, ok = true) {
+      const [script] = scriptsAsked.splice(scriptsAsked.findIndex((s) => s.src.endsWith(`lang/${code}.js`)), 1);
+      if (!ok) return script.onerror();
+      vm.runInContext(load(`lang/${code}.js`)[1], world); script.onload();
+    },
+    /** Another tab, or the page around the demo, chooses a language. */
+    elsewhere(code) { local.setItem("waitdeck.lang", JSON.stringify(code)); around.storage({ key: "waitdeck.lang" }); },
     sent: () => calls.filter(([p]) => p === "api/send").map(([, b]) => b),
     wait: (ms) => { clock += ms; },
     poll: async () => { poll(); await settle(); },

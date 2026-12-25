@@ -1,6 +1,6 @@
 // Writes docs/preview/: the page with the invented sessions inside, so it can be seen without installing anything.
 // docs/index.html, the page that shows both, is written by hand; here it only gets its English text from ui/i18n.js.
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { demoSessions } from "../src/demo.js";
 import { buildMap } from "../src/map/data.js";
 import { buildState } from "../src/state.js";
@@ -17,6 +17,7 @@ const state = buildState({
 
 await mkdir(out, { recursive: true });
 for (const f of ["style.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
+await cp(new URL("ui/lang/", root), new URL("lang/", out), { recursive: true });
 const html = await readFile(new URL("ui/index.html", root), "utf8");
 const withData = html.replace(/<script[^>]*src="\/?i18n\.js"/, '<script src="demo-state.js"></script>\n$&');
 if (withData === html) throw new Error("ui/index.html no longer loads i18n.js the way this script expects");
@@ -44,6 +45,7 @@ const placed = demoSessions(now).map((s, i) => {
 });
 const map = { ...buildMap({ sessions: placed, now }), failed: [] };
 const page = await readFile(new URL("ui/map.html", root), "utf8");
+const mapWords = await Promise.all((await readdir(new URL("ui/lang/", root))).filter((f) => f.endsWith(".map.js")).sort().map((f) => readFile(new URL(`ui/lang/${f}`, root), "utf8")));
 const swap = (text, from, to) => {
   if (text.split(from).length !== 2) throw new Error(`ui/map.html no longer has the mark this script expects: ${from}`);
   return text.replace(from, () => to);
@@ -52,9 +54,12 @@ const still = [
   ["__WAITDECK_URL__", "http://127.0.0.1/map/v1/state"], ["__WAITDECK_KEY__", "none"],
   ["await call(FEED", "await WAITDECK_STILL(FEED"],
   ["typeof parent !== \"undefined\" && parent === globalThis", "true"], // inside docs/index.html too: there is no T3 Code around
-  ["navigator.language", "WAITDECK_LANG"],
+  ["navigator.language", "WAITDECK_LANG"], ["__WAITDECK_LANG__", ""],
+  ["/*__WAITDECK_WORDS__*/", mapWords.join("\n")], // here the language can be any of them
   ["<script>", `<script>
-globalThis.WAITDECK_LANG = (() => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } })();
+const chosen = () => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } };
+globalThis.WAITDECK_LANG = chosen();
+addEventListener("storage", (ev) => { if (ev.key === "waitdeck.lang") { lang = langOf(chosen()); draw(true); } }); // another language chosen in the page around it
 globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => ${alive(map)} }); // invented threads: this page asks nobody for anything
 </script>
 <script>`],

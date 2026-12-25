@@ -1,6 +1,9 @@
 // What the last answer of an agent needs from you, and by when. A reading aid: it never triggers anything.
 // Session state wins; the text is only read when the agent is done. English and Spanish rules run together,
-// on lowercased, accent-free sentences. Every repetition is bounded: agent output can be long and hostile.
+// on lowercased, accent-free sentences; ask-words.js adds what they miss in the other languages. Every repetition is bounded: agent output can be long and hostile.
+
+import { elsewhere } from "./ask-words.js";
+import { calendar } from "./due-words.js";
 
 const MAX_TEXT = 20000;
 const DAY = 86_400_000;
@@ -15,7 +18,7 @@ export const REQUESTS = [
   // Offers: nothing is blocked, so they are never urgent without a date.
   ["offer", /(?:\bwant me to\b|\bshould i\b|\bshall i\b|\bwould you like\b)[^?]{0,200}\?|¿(?:quieres que|borro|limpio|te parece|lo tienes claro|lo hago|sigo con)\b/],
   ["tell", /\bdime(?:lo|la)?\b|\btell me\b|\blet me know\b/],
-  ["question", /¿|\?["')\]]{0,3}$/],
+  ["question", /¿|[?？]["')\]]{0,3}$/],
 ];
 
 export const CONDITIONAL = /^(?:[-–—] ?)?(?:(?:y|o|pero|and|or|but|also|so) )?(?:si(?![\p{L}])|if\b|in case\b|should you\b)/u;
@@ -88,21 +91,9 @@ function paragraphs(text) {
   return kept.join("\n").split(/\n[ \t\r]*\n/).filter((p) => p.trim());
 }
 
-function sentences(paragraph) {
-  const own = paragraph.replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|"[^"\n]{0,300}"/g, "…");
-  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+/);
-}
-
-/** Day number of a calendar date, or null if it does not exist. Without a year, the next one that makes sense. */
-function calendar(day, month, year, written) {
-  const make = (y) => {
-    const d = new Date(Date.UTC(y, month - 1, day));
-    return d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? d.getTime() / DAY : null;
-  };
-  if (year) return make(Number(year) % 100 + 2000);
-  const thisYear = new Date(written * DAY).getUTCFullYear();
-  const found = make(thisYear);
-  return found !== null && written - found < 180 ? found : make(thisYear + 1);
+function sentences(paragraph, other) {
+  const own = other.marks(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, "…");
+  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+|(?<=[。？！])(?!$)/);
 }
 
 /** The date written right after "before", "antes del" and friends. */
@@ -154,23 +145,27 @@ export const isSpanish = (folded) => (folded.match(/\b(?:el|la|de|que|los|para|a
 function ask(text, written, today) {
   const all = paragraphs(text);
   const folded = fold(text.slice(-MAX_TEXT));
-  const spanish = isSpanish(folded);
+  const spanish = isSpanish(folded), other = elsewhere(text);
   let best = null;
   all.forEach((paragraph, index) => {
-    const list = sentences(paragraph);
+    const list = sentences(paragraph, other);
     let quote; // cleaned once per paragraph: it can be long and hold thousands of questions
     list.forEach((raw, position) => {
       const sentence = fold(raw);
       // "if it fails, tell me" asks for nothing; "if you agree, confirm" does.
-      if (CONDITIONAL.test(raw.toLowerCase()) && !raw.includes("?") && !AGREEMENT.test(sentence)) return;
-      if (POLITE.test(sentence) || CLOSER.test(sentence)) return;
+      if (CONDITIONAL.test(raw.toLowerCase()) && !raw.includes("?") && !AGREEMENT.test(sentence) && !other.agreed(raw)) return;
+      if (POLITE.test(sentence) || CLOSER.test(sentence) || other.closer(raw)) return;
       // "I don't need the logo, but I need the fonts": only what follows the "but" still counts.
       const wanted = NEGATED.test(sentence) ? (sentence.split(/, (?:but|pero) /)[1] ?? "") : sentence;
       let code = REQUESTS.find(([, pattern]) => pattern.test(wanted))?.[0];
+      if (!code && other.asks(raw)) code = "question";
+      if (!code && other.request(raw)) code = "tell";
+      if (code === "question" && other.offer(raw)) code = "offer";
       if (!code) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.
-      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence)) || (RHETORICAL.test(sentence) && position < list.length - 1))) return;
-      const due = deadline(sentence, written, spanish);
+      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !other.you(raw)) || ((RHETORICAL.test(sentence) || other.told(raw)) && position < list.length - 1))) return;
+      if (code === "question" && position < list.length - 1 && other.answered(list[position + 1], raw)) return;
+      const due = other.due(raw, written) ?? (other.sure ? null : deadline(sentence, written, spanish));
       let level = 2;
       if (due !== null) level = due - today <= 2 ? 3 : 2;
       else if (code === "offer" || NO_RUSH.test(sentence)) level = 1;

@@ -47,12 +47,9 @@ code, pre { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: .9
 .tabs button:hover { border-color: var(--edge); }
 .tabs [aria-pressed=true] { border-color: var(--ink); color: var(--ink); }
 .find { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.find input, .find select { height: 34px; border: 1px solid var(--soft); border-radius: 3px; background: var(--strip); padding: 0 9px; max-width: 170px; }
+.find input, .find select, .message .lang { height: 34px; border: 1px solid var(--soft); border-radius: 3px; background: var(--strip); padding: 0 9px; max-width: 170px; }
 .find input { width: 170px; }
 .find input::placeholder, textarea::placeholder { color: var(--soft); opacity: 1; }
-.lang { display: flex; margin-left: 6px; }
-.lang button { padding: 6px 7px; color: var(--soft); }
-.lang [aria-pressed=true] { color: var(--ink); font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
 
 /* The sign */
 .sign { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 27%); background: var(--strip); margin-bottom: 18px; }
@@ -364,6 +361,7 @@ nav.bar :focus-visible { outline-offset: -4px; }
 .message ul { margin: 6px 0 12px; }
 .message code, .where code { background: var(--rule); padding: 2px 6px; }
 .message p + p { margin-top: 6px; }
+.message .lang { margin-top: 16px; }
 .errors { margin: 0 0 14px; padding: 10px 16px; background: var(--strip); border-left: 6px solid var(--ink); }
 .stale .card, .stale .sign, .stale nav.bar { filter: grayscale(1); }
 .stale i.bar.working::after { animation: none; opacity: 0; }
@@ -405,9 +403,10 @@ nav.bar :focus-visible { outline-offset: -4px; }
   .top h1 { flex: 1; line-height: 1.2; }
   .tabs { order: 2; width: 100%; gap: 2px 18px; }
   .find { display: contents; }
-  .lang { order: 1; }
-  .find input { order: 3; flex: 1 1 90px; width: 0; max-width: none; font-size: 16px; }
-  .find select { order: 3; flex: 1 1 90px; width: 0; padding: 0 4px; max-width: none; }
+  .find input { order: 3; flex: 1 1 100%; width: 0; max-width: none; font-size: 16px; }
+  .find select { order: 4; flex: 1 1 90px; width: 0; padding: 0 4px; max-width: none; }
+  .find select:not(.lang) { padding: 0 2px; font-size: 13px; }
+  .find .lang { order: 1; flex: none; width: auto; max-width: 160px; }
   .sign .first { grid-template-columns: minmax(0, 1fr); padding: 14px 16px 16px; }
   .since { display: flex; align-items: baseline; gap: 6px; text-align: left; }
   .since b { font-size: 40px; } .since span { font-size: 17px; }

@@ -256,9 +256,10 @@
     keep(k, v) { const ok = this.set(k, JSON.stringify(v)); S.unsaved[ok ? "delete" : "add"](k); return ok; },
   };
   const demo = globalThis.WAITDECK_DEMO ?? null, opened = Date.now();
+  const LANGS = globalThis.WAITDECK_LANGS;
   const S = {
     data: null, problem: null, readAt: 0, token: null,
-    lang: store.get("lang", null) ?? (/^es\b/i.test(navigator.language) ? "es" : "en"),
+    lang: LANGS.known(store.get("lang", null) ?? document.documentElement.dataset.lang ?? navigator.language) ?? "en", // chosen here, or the one of the person's tools, or the browser's
     filter: "all", project: "", agent: "", q: "",
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
@@ -269,7 +270,8 @@
   // Kept together: a draft without its moment would pass for one written to whatever the session says now.
   for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) { S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev; }
   const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, { text, rev: S.draftRevs[id] }])));
-  let T = globalThis.WAITDECK_I18N[S.lang];
+  let T = globalThis.WAITDECK_I18N[S.lang] ?? globalThis.WAITDECK_I18N.en;
+  const use = LANGS.latest(), speak = (lang) => use(lang, (l) => { S.lang = l; T = globalThis.WAITDECK_I18N[l]; render(); });
 
   // In the static preview the clock starts when the state was made, so an old build still reads as fresh.
   // If the server stops, the clock stops with it: nothing pretends to keep running.
@@ -320,8 +322,9 @@
         h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search, "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }),
         projects.length > 1 && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
         agents.length > 1 && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
-        h("div.lang", { role: "group", "aria-label": T.language, k: "lang" }, ["en", "es"].map((l) => button("lang", { "data-v": l, "aria-pressed": String(S.lang === l), lang: l, "aria-label": l === "en" ? "English" : "Español" }, l.toUpperCase())))));
+        languages()));
   }
+  const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
 
   // The answer to "what do I do now?": one sign with the first in line, and the queue behind it.
   function sign(v) {
@@ -542,8 +545,8 @@
   }
   function empty() {
     const A = arr(S.data.adapters), found = A.filter((a) => a.found);
-    if (found.length) return message("none", T.noSessionsTitle, h("p", null, T.noSessions(found.map((a) => a.name).join(", "))));
-    return message("none", T.emptyTitle, h("p", null, T.emptyLooked), h("ul", null, A.map((a) => h("li", null, h("b", null, a.name), " ", h("span", null, a.detail || T.notFound)))), h("p", null, T.emptyHint));
+    if (found.length) return message("none", T.noSessionsTitle, h("p", null, T.noSessions(found.map((a) => a.name).join(", "))), languages());
+    return message("none", T.emptyTitle, h("p", null, T.emptyLooked), h("ul", null, A.map((a) => h("li", null, h("b", null, a.name), " ", h("span", null, a.detail || T.notFound)))), h("p", null, T.emptyHint), languages());
   }
   function adapterErrors() {
     const E = arr(S.data.adapters).filter((a) => a.error);
@@ -900,7 +903,7 @@
     else if (k === "r") root.querySelector(".q textarea")?.focus();
     else if (ask?.kind === "choice" && /^[1-6]$/.test(k) && ask.options[k - 1]) choose(k - 1);
     else if (ask?.kind === "todo" && k === "1") choose("done");
-    else if (ask?.kind === "yesno" && /^[syn]$/.test(k)) choose(k === "n" ? "no" : "yes");
+    else if (ask?.kind === "yesno" && (/^[syn]$/.test(k) || [T.round.yesKey, T.round.noKey].includes(k.toUpperCase()))) choose(k === "n" || k.toUpperCase() === T.round.noKey ? "no" : "yes");
     else return;
     ev.preventDefault();
   }
@@ -1057,7 +1060,6 @@
     reveal: (d) => reveal(d.id),
     filter: (d) => { setFilter({ filter: d.v }); if (d.go) root.querySelector(".deck")?.scrollIntoView({ block: "start", behavior: glide() }); },
     clear: () => setFilter({ filter: "all", project: "", agent: "", q: "" }),
-    lang: (d) => { S.lang = d.v; T = globalThis.WAITDECK_I18N[d.v]; store.set("lang", d.v); render(); },
     turn: (d) => {
       const s = arr(S.data.sessions).find((x) => x.id === d.id), seen = S.turns.get(d.id) ?? new Set([withKeys(arr(s?.turns)).at(-1)?.key]);
       seen.has(d.v) ? seen.delete(d.v) : seen.add(d.v);
@@ -1118,6 +1120,7 @@
       R.hint = ""; keepSaid(); render();
     }
     else if (act === "project" || act === "agent") setFilter({ [act]: ev.target.value });
+    else if (act === "lang") { store.set("lang", ev.target.value); speak(ev.target.value); }
   });
   document.addEventListener("keydown", (ev) => {
     if (S.round && S.data) return roundKey(ev);
@@ -1176,6 +1179,8 @@
     for (const [id, n] of S.notes) { const s = data.sessions.find((x) => x.id === id); if (!n.bad && (!s || mark(s) !== n.mark || Date.now() - n.t > MIN)) S.notes.delete(id); }
   }
 
+  if (!globalThis.WAITDECK_I18N[S.lang]) speak(S.lang);
+  addEventListener("storage", (ev) => { const to = ev.key === "waitdeck.lang" && LANGS.known(store.get("lang", null)); if (to) speak(to); }); // chosen in another tab, or in the page around the demo
   if (demo) { accept(demo); render(); setInterval(() => document.hidden || render(), 5000); }
   else {
     takeToken(); render(); load();
