@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 · 2026-12-25
 
 - A list right under its question no longer hides the question, also when the answer opens with it.
 - Text inside a code block no longer turns into questions or urgency, also with one block inside another, and tables written on Windows are read as tables.

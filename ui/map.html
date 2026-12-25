@@ -385,7 +385,7 @@ async function read() {
 document.addEventListener("visibilitychange", read); addEventListener("focus", read);
 new IntersectionObserver(([entry]) => { if (seen !== entry.isIntersecting) { seen = entry.isIntersecting; read(); } }).observe(document.documentElement);
 draw(true); read();
-if (!LOOSE) ask("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "waitdeck-map", version: "0.1.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } })
+if (!LOOSE) ask("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "waitdeck-map", version: "0.2.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } })
   .then((r) => { host(r?.hostContext); tell({ method: "ui/notifications/initialized", params: {} }); sent = 0; size(); }, () => {});
 </script>
 </html>
