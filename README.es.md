@@ -83,7 +83,7 @@ No compartas el archivo `~/.waitdeck/map.html` ni el hilo «Mapa» de T3 Code: g
 2. En T3 Code, entra en Settings > Tools > MCP servers > Add server y copia los tres valores que ha escrito `install`: Name, Command y Arguments (uno por línea).
 3. Abre un hilo llamado «Mapa», escribe «abre el mapa» y fíjalo. Solo se hace una vez.
 
-`uninstall` quita el programa, su arranque al iniciar sesión y el permiso para retomar. Guarda el puerto y la clave, para que el hilo «Mapa» vuelva a funcionar si lo reinstalas; `uninstall --all` borra también eso. `status` dice en la primera línea si está listo y, si no, qué hacer. Ejecuta `install` en el ordenador donde corre el servidor de T3 Code, que tiene que ser el mismo desde el que lo miras.
+`uninstall` quita el programa, su arranque al iniciar sesión y el permiso para retomar. Guarda el puerto y la clave, para que el hilo «Mapa» vuelva a funcionar si lo reinstalas; `uninstall --all` borra también eso. `status` dice en la primera línea si está listo y, si no, qué hacer. Ejecuta `install` en el ordenador donde corre el servidor de T3 Code, que tiene que ser el mismo desde el que lo miras. Si lo instalaste con `npx` y no tienes un clon, escribe `npx -p github:hugooandreuu/waitdeck waitdeck-map` donde esta página ponga `node bin/waitdeck-map.js`.
 
 **El botón de retomar.** A un hilo cortado o sin cuota se le puede decir que siga desde el mapa. Está apagado hasta que ejecutes `node bin/waitdeck-map.js allow-resume`, solo existe para hilos de T3 Code y solo envía «sigue» (o «continue») cuando lo pulsas.
 

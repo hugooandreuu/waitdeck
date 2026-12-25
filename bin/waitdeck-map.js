@@ -109,11 +109,13 @@ Check it with: ${again("status", at.script)}`);
 /** The first thing that keeps the map from working inside T3 Code, said in the first line. */
 function ready(s) {
   if (!s.installed) return `no. Run: ${again("install")}`;
-  if (s.autostart !== "installed copy" || !s.running) return `no. Run again: ${again("install")}`;
+  // from here on the installed copy is the one to name: this one may be in a folder that npx throws away
+  const install = again("install", at.script);
+  if (s.autostart !== "installed copy" || !s.running) return `no. Run again: ${install}`;
   if (s.t3 === "added") return `yes. In a new T3 Code thread, write "open the map".`;
   if (s.t3 === "off") return `no. Turn waitdeck-map on in ${WHERE}.`;
   if (s.t3 === "unknown") return `unknown: T3 Code's settings could not be read. Look for waitdeck-map in ${WHERE}; "install" says what to put.`;
-  return `no. ${s.t3 === "other" ? "Change" : "Add"} waitdeck-map in ${WHERE}; to see what to put, run: ${again("install")}`;
+  return `no. ${s.t3 === "other" ? "Change" : "Add"} waitdeck-map in ${WHERE}; to see what to put, run: ${install}`;
 }
 const IN_T3 = { added: "added", off: "added, turned off", other: "runs something else", missing: "not added", unknown: "unknown" };
 const SYSTEMS = ["win32", "darwin", "linux"];
@@ -138,7 +140,7 @@ async function run() {
     console.log(await openPage(url) ? "Opened in your browser." : `Open this file in your browser: ${url}`);
   } else if (command === "autostart" || command === "no-autostart") {
     if (!SYSTEMS.includes(process.platform)) die("Not on this system. Add \"waitdeck-map serve\" to your session's startup.");
-    if (command === "autostart") { writeStartup(at, SELF); console.log(`Done: ${at.startup}`); } else { removeStartup(at); console.log("Removed."); }
+    if (command === "autostart") { writeStartup(at, SELF); console.log(`Done: ${at.startup}`); } else console.log(removeStartup(at) ? "Removed." : "There was nothing to remove.");
   } else if (command === "install") {
     if (!SYSTEMS.includes(process.platform)) die(`There is no installer for this system, so nothing was changed. By hand:
   1. Keep this folder somewhere it will stay.
@@ -157,7 +159,8 @@ async function run() {
     await setResume(at, command === "allow-resume");
     console.log(command === "allow-resume" ? "Allowed: the map's \"Resume\" button may send \"sigue\" (\"continue\" in English) to a thread, only when you press it." : "Off: the map cannot send anything to your threads.");
   } else if (command === "status") {
-    const s = await status(at);
+    let s;
+    try { s = await status(at); } catch (error) { die(`Ready:            no. ${error.message}`); }
     console.log(`Ready:            ${ready(s)}
 Installed:        ${s.installed ? "yes" : "no"}
 Start at sign-in: ${s.autostart === "off" ? "no" : `yes (${s.autostart})`}

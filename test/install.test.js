@@ -78,7 +78,7 @@ test("install, repeat and update with the service on, then uninstall twice", asy
   assert.deepEqual(await uninstall(p), []);
   writeFileSync(p.sent, JSON.stringify({ app: "waitdeck-map", sent: ["m".repeat(43)] }));
   writeMapPage({ home: p.home, platform: process.platform });
-  assert.deepEqual(await uninstall(p, { all: true }), ["port and key"]);
+  assert.deepEqual(await uninstall(p, { all: true }), ["record of what was sent", "map page", "port and key"]);
   assert.equal(existsSync(p.dir), false);
   assert.deepEqual(await uninstall(p, { all: true }), []);
 });
@@ -243,7 +243,7 @@ test("with a damaged map.json nothing is removed while the service may be on, an
   assert.deepEqual([readdirSync(p.dir).sort(), existsSync(p.startup)], [before, true]);
   writeFileSync(p.config, good);
   assert.equal(await up(p), true);
-  await stopService(p);
+  run("uninstall"); // a new process: this one may reuse its connection to the service that is gone
   writeFileSync(p.config, "{damaged");
   assert.deepEqual(await uninstall(p), ["start at sign-in", "installed copy"]);
   // what is damaged may not be ours: it is left, and said
@@ -592,6 +592,7 @@ test("status knows whether T3 Code has this copy, and reads nothing else of its 
   for (const wrong of [join(p.home, "gone", "node"), "invented", "", p.home, file, empty])
     assert.equal(has({ "waitdeck-map": { transport: { type: "stdio", command: wrong, args } } }), "other", wrong);
   assert.equal(has({ "waitdeck-map": { transport: { type: "http", url: "http://127.0.0.1:1" } } }), "other");
+  assert.equal(has({ "waitdeck-map": { transport: { type: "http", command, args } } }), "other");
   writeFileSync(file, "{damaged");
   assert.equal(inT3Code(p), "unknown");
 });
@@ -611,7 +612,38 @@ test("status says in its first line whether it is ready, and install gives the s
   assert.match(run("status"), /^Ready: +yes\./);
   assert.match(run("install"), /T3 Code already has it: nothing else to do/);
   await stopService(p);
-  assert.match(run("status"), /^Ready: +no\. Run again: node .*install/);
+  const stopped = run("status");
+  assert.match(stopped, /^Ready: +no\. Run again: node .*install/);
+  assert.ok(stopped.includes(p.script), stopped); // not the copy that was asked
+  execFileSync(process.execPath, [p.script, "install", ...where]); // and that one can do it
+  assert.match(run("status"), /^Ready: +yes\./);
+  run("uninstall"); // a new process stops it: this one may reuse its connection to the service that is gone
+  writeFileSync(p.config, "{damaged");
+  assert.throws(() => run("status"), (error) => /^Ready: +no\. /.test(error.stderr));
+});
+
+test("only an entry that names this copy has its program run, and an old node does not count", { skip: process.platform === "win32" && "it takes a shell script for a program" }, (t) => {
+  const { p } = at(t, process.platform);
+  const folder = join(p.home, ".t3", "userdata"), ran = join(p.home, "ran"), fake = join(p.home, "node");
+  mkdirSync(folder, { recursive: true });
+  const has = (server) => { writeFileSync(join(folder, "settings.json"), JSON.stringify({ mcpServers: { "waitdeck-map": server } })); return inT3Code(p); };
+  const prints = (version) => writeFileSync(fake, `#!/bin/sh\n: > "${ran}"\necho ${version}\n`, { mode: 0o755 });
+  const { args } = connector(p);
+  prints("v22.15.0");
+  assert.equal(has({ enabled: false, command: fake, args: ["another-server"] }), "other");
+  assert.equal(existsSync(ran), false);
+  assert.equal(has({ command: fake, args }), "added");
+  for (const old of ["v20.11.1", "v22.14.0", "v1.2"]) {
+    prints(old);
+    assert.equal(has({ command: fake, args }), "other", old);
+  }
+});
+
+test("uninstall --all says what it removed, even without map.json", async (t) => {
+  const { p } = at(t, process.platform);
+  mkdirSync(p.dir, { recursive: true });
+  writeFileSync(p.sent, JSON.stringify({ app: "waitdeck-map", sent: [] }));
+  assert.deepEqual(await uninstall(p, { all: true }), ["record of what was sent"]);
 });
 
 test("a file of someone else where the lock goes is left alone", { skip: process.platform === "win32" && "in Windows the lock is not a file" }, async (t) => {

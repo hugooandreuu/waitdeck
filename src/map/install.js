@@ -319,14 +319,18 @@ export function inT3Code(p) {
   try { servers = Object.entries(JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")).mcpServers ?? {}); }
   catch (error) { return error.code === "ENOENT" && existsSync(folder) ? "missing" : "unknown"; }
   const { name, args } = connector(p);
-  // a node that really answers: it is what T3 Code itself runs for this entry
+  // a node that really answers and is new enough for this program: it is what T3 Code itself runs for this entry
   const isNode = (command) => {
-    try { return /^v\d+\./.test(execFileSync(command, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, windowsHide: true })); } catch { return false; }
+    try {
+      const [, major, minor] = /^v(\d+)\.(\d+)\./.exec(execFileSync(command, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, windowsHide: true }));
+      return Number(major) > 22 || (Number(major) === 22 && Number(minor) >= 15);
+    } catch { return false; }
   };
   const runs = ([, server]) => {
-    const { command, args: given } = server?.transport ?? server ?? {};
-    if (!isNode(command)) return false;
-    return Array.isArray(given) && given.length === args.length && typeof given[0] === "string" && sameFolder(given[0], args[0]) && args.every((word, i) => !i || given[i] === word);
+    const { type = "stdio", command, args: given } = server?.transport ?? server ?? {};
+    const namesThis = Array.isArray(given) && given.length === args.length && typeof given[0] === "string" && sameFolder(given[0], args[0]) && args.every((word, i) => !i || given[i] === word);
+    // the program of an entry is run only when the entry already names this copy: the others belong to other servers
+    return type === "stdio" && namesThis && isNode(command);
   };
   const ours = servers.filter(runs);
   if (ours.some(([, server]) => server.enabled !== false)) return "added";
@@ -472,7 +476,7 @@ async function takeOut(p, { all = false, log = () => {} }) {
       if (!existsSync(file)) continue;
       if (!written(textOf(file) ?? "")) { log(`Left as it is, because waitdeck-map does not write it like that: ${file}`); continue; }
       rmSync(file);
-      if (file === p.config) done.push("port and key");
+      done.push(file === p.config ? "port and key" : file === p.page ? "map page" : "record of what was sent");
     }
     try { rmdirSync(p.dir); } catch (error) { if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error; }
   }
@@ -491,7 +495,7 @@ export async function status(p) {
   const config = stored(p), script = readStartup(p);
   return {
     installed: existsSync(join(p.app, MARK)) && existsSync(p.script),
-    autostart: script === null ? "off" : script === p.script ? "installed copy" : "another copy",
+    autostart: script === null ? "off" : sameFolder(script, p.script) ? "installed copy" : "another copy",
     running: config ? await isRunning(config) : false,
     resume: config?.resume === true,
     t3: inT3Code(p),

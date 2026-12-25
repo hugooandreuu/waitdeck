@@ -83,7 +83,7 @@ Do not share the file `~/.waitdeck/map.html` nor the "Map" thread of T3 Code: th
 2. In T3 Code, go to Settings > Tools > MCP servers > Add server, and copy the three values `install` printed: name, command and arguments (one per line).
 3. Start a thread called "Map", write "open the map" and pin it. You only do this once.
 
-`uninstall` removes the program, its start at sign-in and the permission to resume. It keeps the port and the key, so that the "Map" thread works again if you reinstall; `uninstall --all` deletes those too. `status` says in its first line whether it is ready, and if not, what to do next. Run `install` on the computer where T3 Code's server runs, which has to be the one you look at it from.
+`uninstall` removes the program, its start at sign-in and the permission to resume. It keeps the port and the key, so that the "Map" thread works again if you reinstall; `uninstall --all` deletes those too. `status` says in its first line whether it is ready, and if not, what to do next. Run `install` on the computer where T3 Code's server runs, which has to be the one you look at it from. Installed with `npx` and have no clone? Write `npx -p github:hugooandreuu/waitdeck waitdeck-map` wherever this page says `node bin/waitdeck-map.js`.
 
 **The Resume button.** A thread that was cut off or ran out of quota can be told to go on from the map. It is off until you run `node bin/waitdeck-map.js allow-resume`, it only exists for T3 Code threads, and it only sends "continue" (or "sigue") when you press it.
 
