@@ -5,7 +5,7 @@
 </picture>
 </h1>
 
-**[Pruébalo en tu navegador](https://hugooandreuu.github.io/waitdeck/)** · [Cómo se abre](#cómo-se-abre) · [El mapa](#el-mapa) · [English](README.md)
+**[Pruébalo en tu navegador](https://hugooandreuu.github.io/waitdeck/)** · [Cómo se abre](#cómo-se-abre) · [El mapa](#el-mapa) · [English](README.md) · [![pruebas](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml)
 
 Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de una hora han terminado tres, y cada uno ha dejado dos preguntas al final de una respuesta larga. Abres cada chat, bajas, contestas y te dejas una.
 

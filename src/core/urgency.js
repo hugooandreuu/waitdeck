@@ -64,6 +64,15 @@ export const cut = (t, n = 280) => (t.length <= n ? t : `${t.slice(0, n - 1).tri
 export const dayNumber = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
 export const isoDay = (n) => new Date(n * DAY).toISOString().slice(0, 10);
 
+const LIST = /^\s*(?:[-*+]|\d{1,3}[.)])[ \t]/;
+/** What is left of a block, or a whole line of code: "```npm test```". With words after it, it is a sentence. */
+export const CODE_LINE = /^```(?:[^`]*```)?$/;
+export const PICKS = /\b(?:which|cual|cuales|choose|pick|elige|options?|opcion|opciones|alternativ\w{0,3}|prefer\w{0,5}|prefier\w{0,3})\b|\b(?:how (?:should|do|would)|what should|como (?:lo )?(?:hacemos|hago|quieres)|que (?:hago|hacemos))\b/;
+const ASKS_WHY = /^¿?por que (?:(?:no|lo|la|los|las|te|me|nos) ){0,2}(?:necesitas|usas|haces|pides|dices|crees|piensas|eliges|descartas|buscas|vas|estas|eres)\b/;
+/** "What changed?" or "Why did it fail?" with a list under it: the list is the answer. "Why do you need access?" asks the person. */
+export const listAnswers = (low, seen, other) => !PICKS.test(low) && !other.pick(seen)
+  && (SELF_TOLD.test(low) || ((RHETORICAL.test(low) || other.told(seen)) && !TO_READER.test(low) && !other.you(seen) && !ASKS_WHY.test(low)));
+
 /** Shared with the page, which tells the language of a text without its code. */
 export const { withoutCode } = globalThis.WaitdeckReply; // ask-words.js has loaded it
 
@@ -83,7 +92,7 @@ export function proseLines(text) {
 /** Paragraphs the agent wrote itself: no fenced code, no quoted lines, no tables. */
 function paragraphs(text) {
   const kept = [];
-  for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) if (!/^\s*(?:```|~~~|>)/.test(line)) kept.push(line);
+  for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) if (!CODE_LINE.test(line.trim()) && !/^\s*>/.test(line)) kept.push(line);
   return kept.join("\n").split(/\n[ \t\r]*\n/).filter((p) => p.trim());
 }
 
@@ -162,6 +171,7 @@ function ask(text, written, today) {
       // Early questions are usually rhetorical ones that the answer itself resolves.
       if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !other.you(raw)) || ((RHETORICAL.test(sentence) || SELF_TOLD.test(sentence) || other.told(raw)) && position < list.length - 1))) return;
       if (code === "question" && position < list.length - 1 && other.answered(list[position + 1], raw)) return;
+      if (code === "question" && position === list.length - 1 && LIST.test(all[index + 1] ?? "") && listAnswers(sentence, raw, other)) return;
       const due = other.due(raw, written) ?? (other.sure ? null : deadline(sentence, written, spanish));
       let level = 2;
       if (due !== null) level = due - today <= 2 ? 3 : 2;

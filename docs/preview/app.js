@@ -611,7 +611,7 @@
   }
   const OVER = new Set(["sent", "queued", "demo", "gone"]); // nothing left to go back to
   // The agent has moved on: its reply can be taken by hand, but no longer sent. Unless a try is in doubt, which can still be asked about.
-  const onlyCopy = (e) => !S.round.busy && !!changed(e) && !(doubtIn(e) && liveOf(e));
+  const onlyCopy = (e) => !S.round.busy && !!changed(e) && !(doubtIn(e) && (liveOf(e) || doubtIn(e) === "check"));
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
   function startRound(first) {

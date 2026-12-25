@@ -46,13 +46,13 @@
   const FENCE = /^([ \t]*(?:(?:[-*+]|\d{1,3}[.)])[ \t]+)?)(`{3,}|~{3,})/;
   /**
    * The text with each fenced block of code reduced to one bare fence line. It has to see the text from its start: cut first, the end of a block looks like its beginning.
-   * As in Markdown, only a fence of the same kind, at least as long and with nothing around it closes a block, so one block can show another.
+   * As in Markdown, only a fence of the same kind, at least as long, with nothing around it and less than four spaces further in closes a block, so one block can show another.
    * A block that opens in a list item also ends with the item, unless the next fence closes it: agents often forget to indent the code.
    */
   function withoutCode(text) {
     const out = [], lines = text.split(/\r?\n/);
-    let open = "", indent = 0;
-    const closes = (line) => { const m = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line); return !!m && m[1][0] === open[0] && m[1].length >= open.length; };
+    let open = "", indent = 0, deepest = 0;
+    const closes = (line) => { const m = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/.exec(line); return !!m && m[1].length <= deepest && m[2][0] === open[0] && m[2].length >= open.length; };
     lines.forEach((line, i) => {
       if (open) {
         if (closes(line)) { open = ""; return; }
@@ -67,6 +67,7 @@
       if (mark && !line.slice(mark[0].length).includes(mark[2][0] === "`" ? "`" : "~~~")) { // "```npm test```" is a line of text
         open = mark[2];
         indent = mark[1].trim() ? mark[1].length : 0;
+        deepest = mark[1].length + 3;
         out.push("```");
       } else out.push(line);
     });

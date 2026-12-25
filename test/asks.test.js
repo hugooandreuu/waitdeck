@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readAsks } from "../src/core/asks.js";
+import { readUrgency } from "../src/core/urgency.js";
 import { buildState } from "../src/state.js";
 import { demoSessions } from "../src/demo.js";
 
@@ -220,6 +221,7 @@ test("code asks nothing, however its block is fenced", () => {
   // What comes after the block still counts, also when the text is so long that the block began before the part that is read.
   assert.deepEqual(read(`${F}\n${`${Q}\n`.repeat(900)}${F}\n\nShould I deploy it?`).map((a) => a.text), ["Should I deploy it?"]);
   assert.deepEqual(read(`${F}npm test${F}\nShould I deploy it?`).map(shape), ["yesno"]);
+  assert.deepEqual(read(`${F}npm test${F} passes. Should I deploy it?`).map(shape), ["yesno"]);
 });
 
 test("a table with Windows line endings asks nothing", () => {
@@ -250,4 +252,26 @@ test("a question to the reader with possible answers under it is not answered by
   for (const q of ["How did you sign in?\n\n- Google\n- Email", "¿Por qué necesitas acceso?\n\n- Soporte\n- Auditoría"]) assert.deepEqual(read(q).map(shape), ["open"], q);
   assert.deepEqual(read("So what should we do?\n- Roll back\n- Keep going").map(shape), ["choice[Roll back|Keep going]"]);
   assert.deepEqual(read("What changed?\n\n- The login\n- The tests"), []);
+});
+
+test("a fence deep inside the code does not close its block", () => {
+  assert.deepEqual(read("```yaml\nsteps:\n    prompt: |\n      Reply:\n      ```json\n      {}\n      ```\n```\n\nShould I deploy it?").map(shape), ["yesno"]);
+});
+
+test("a list keeps its requests when the question below does not offer it", () => {
+  assert.deepEqual(read("1. Send me the new logo.\n2. Confirm the billing email.\n\nWhich one blocks the invoice? Because the header needs both, neither can wait.").map(shape), ["todo", "todo"]);
+  assert.deepEqual(read("- Pásame el logo en SVG\n- Confirma el nombre fiscal\n\n¿Cuál tienes más a mano o me pasas los dos mañana?").map((a) => a.kind), ["todo", "todo", "open"]);
+});
+
+test("a question answered by its list leaves the session waiting for nobody", () => {
+  const level = (lastText) => readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText }, NOW).level;
+  for (const text of ["Hecho.\n\n¿Qué ha cambiado?\n\n- Se vacía la caché.\n- Pasan los tests.", "All done.\n\nWhy did it fail?\n\n- The cache was stale."]) {
+    assert.deepEqual(read(text), [], text);
+    assert.equal(level(text), 0, text);
+  }
+  assert.equal(level("¿Por qué necesitas acceso?\n\n- Soporte\n- Auditoría"), 2);
+});
+
+test("a recommendation in bold goes with its marks", () => {
+  assert.deepEqual(read("¿Cuál prefieres?\n\n1. Postgres **(mi recomendación)**\n2. SQLite").map(shape), ["choice[*Postgres|SQLite]"]);
 });

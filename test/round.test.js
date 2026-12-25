@@ -431,3 +431,16 @@ test("the chosen project keeps its place in the list when its last session goes"
   w.sessions = [{ ...B(), project: "two" }]; await p.poll();
   assert.ok(p.find("[data-act=project]"), "there is a way back");
 });
+
+test("a send in doubt whose session has gone is not copied and passed over by Ctrl+Enter", async () => {
+  const copied = [], w = world(A()), p = await w.open({ clipboard: async (t) => { copied.push(t); } });
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
+  p.press("deliver"); await settle();
+  w.sessions = [];
+  await p.poll(); p.wait(1000);
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.deepEqual(copied, []);
+  assert.equal(p.sent().length, 1);
+  assert.match(p.text(), /may or may not have arrived/);
+});

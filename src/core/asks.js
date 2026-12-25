@@ -3,7 +3,7 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, CLOSER, TO_READER, proseLines, withoutCode,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, CODE_LINE, listAnswers, CLOSER, TO_READER, proseLines, withoutCode,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 import { elsewhere, SINGLE } from "./ask-words.js";
@@ -31,8 +31,6 @@ const YESNO = new RegExp("^¿?(?:(?:y|and|so|entonces|pero|but|also) )?(?:" +
 const DESCRIBES = /\b(?:que decides tu|that you (?:decide|choose|pick))\b/g;
 
 // A question that invites picking from a list, and the stronger form that can also point back to one.
-const PICKS = /\b(?:which|cual|cuales|choose|pick|elige|options?|opcion|opciones|alternativ\w{0,3}|prefer\w{0,5}|prefier\w{0,3})\b|\b(?:how (?:should|do|would)|what should|como (?:lo )?(?:hacemos|hago|quieres)|que (?:hago|hacemos))\b/;
-const ASKS_WHY = /^¿?por que (?:(?:no|lo|la|los|las|te|me|nos) ){0,2}(?:necesitas|usas|haces|pides|dices|crees|piensas|eliges|descartas|buscas|vas|estas|eres)\b/;
 const POINTS_BACK = /\b(?:which (?:one|of|do you|would you)|cual|cuales|choose|pick|elige)\b/;
 
 const LEAD = /^¿?(?:(?:y|and|so|entonces) )?(?:(?:te referias|te refieres) a |(?:prefieres|quieres) (?:que )?|(?:pongo|uso|usamos|dejo|hago|abro) |(?:did you mean|do you mean|do you want|would you like|would you prefer|do you prefer|should i use|should we use|should i|should we|shall i) (?:to )?)/;
@@ -56,7 +54,7 @@ function blocks(text, other) {
   let open = null, list = null, under = "";
   for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) {
     const trimmed = line.trim();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) { open = list = null; continue; }
+    if (CODE_LINE.test(trimmed)) { open = list = null; continue; }
     if (!trimmed) { open = null; continue; } // a list goes on across blank lines
     if (trimmed.startsWith(">") || trimmed.startsWith("|") || /^#{1,6} /.test(trimmed)) {
       if (trimmed.startsWith("#")) under = label(trimmed.replace(/^#{1,6} /, ""));
@@ -123,7 +121,12 @@ function kindOfSentence(s) {
 
 // "(recommended)" inside code or quotes is part of a label, not advice.
 const tagOf = (text) => TAGGED.exec(hideSpans(text).replace(SINGLE, (m) => "x".repeat(m.length)));
-const untag = (text) => { const tag = tagOf(text); return tag ? text.slice(0, tag.index) + text.slice(tag.index + tag[0].length) : text; };
+const untag = (text) => {
+  const tag = tagOf(text);
+  if (!tag) return text;
+  const before = text.slice(0, tag.index), after = text.slice(tag.index + tag[0].length), bold = /[*_]{1,3}$/.exec(before)?.[0];
+  return bold && after.startsWith(bold) && /(?:^|\s)[*_]{1,3}$/.test(before) ? before.slice(0, -bold.length) + after.slice(bold.length) : before + after; // "**(recommended)**" goes with its marks
+};
 // The mark that closes the line goes, but not one inside code or that means something: "git add .".
 const optionText = (item) => clean(untag(item.text).trimEnd().replace(/(?<=[^\s.\/\\])[;,.](?=[*_]{0,3}$)/, ""));
 
@@ -246,12 +249,10 @@ function extract(text, written) {
         const offer = /^¿?(?:want me|should i|shall i|do you want|quieres|lo hago)/.test(s.low) || s.other.offer(s.seen);
         const reader = TO_READER.test(s.low) || s.other.you(s.seen), picks = PICKS.test(s.low) || s.other.pick(s.seen);
         const told = RHETORICAL.test(s.low) || SELF_TOLD.test(s.low) || other.told(s.seen);
-        // "Why do you need access?" with the possible answers under it asks the person.
-        const listTells = SELF_TOLD.test(s.low) || (told && !reader && !ASKS_WHY.test(s.low));
         const answered = (following && (ANSWER.test(following.seen.toLowerCase()) || other.answered(following.seen, s.seen)
           || (told && kindOfSentence(following) === null)))
           // "What changed?" with its list under it: the list is the answer.
-          || (listTells && !picks && position === list.length - 1 && around.kids?.every((i) => sentences(i.text, other).every((x) => kindOfSentence(x) === null)));
+          || (listAnswers(s.low, s.seen, other) && position === list.length - 1 && around.kids?.every((i) => sentences(i.text, other).every((x) => kindOfSentence(x) === null)));
         // A bold question with its explanation under it is a title.
         const title = !offer && !reader && s.raw.startsWith("**") && /[?？]\*\*$/.test(s.raw) && following && !picks
           && !around.kids && !RECOMMENDS.test(following.low) && !/^(?:si me|if you)\b/.test(following.low) && kindOfSentence(following) === null;
@@ -265,7 +266,10 @@ function extract(text, written) {
         options = asOptions(around.kids, other);
         if (options) used = true;
       }
-      if (!options && position === 0 && ((POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) || s.other.back(s.seen))) options = asOptions(around.before, other);
+      if (!options && position === 0 && ((POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) || s.other.back(s.seen))) {
+        options = asOptions(around.before, other);
+        if (options) around.takeBack(); // its items are what this question offers, not requests of their own
+      }
       const inline = !options && kind === "question" ? eitherOr(s) : null;
       options ??= inline;
       const at = { number: around.number ?? null, context: position > 0 ? label(list[position - 1].raw) : around.under ?? "" };
@@ -284,17 +288,16 @@ function extract(text, written) {
   };
 
   const taken = new Set(); // lists already given to a question above
-  // A question right below that points back to the list: its items are what it offers, not requests of their own.
-  const pointedAt = (list, after, own) => {
-    const s = after && !after.items && sentences(after.text, other)[0];
-    return !!s && isQuestion(s) && (POINTS_BACK.test(s.low) || other.back(s.seen)) && asOptions(list, other) !== null
-      && !(own && (PICKS.test(s.low) || other.pick(s.seen)) && asOptions(own, other)); // it brings its own options
+  let beforeList = 0; // how many there were when the last list began
+  const takeBack = () => {
+    for (const ask of found.splice(beforeList)) for (const [whole, places] of seenText) if ([...places.values()].includes(ask)) seenText.delete(whole);
   };
   all.forEach((block, index) => {
     const fromEnd = all.length - 1 - index;
     const next = all[index + 1], prev = all[index - 1];
     if (block.items) {
-      if (taken.has(block) || pointedAt(block.items, next, all[index + 2]?.items)) return;
+      if (taken.has(block)) return;
+      beforeList = found.length;
       for (const item of block.items) {
         const used = read(sentences(item.text, other), { kids: item.kids.length ? item.kids : null, listed: true, fromEnd, number: item.number, under: block.under });
         if (!used) for (const kid of below(item)) read(sentences(kid.text, other), { listed: true, fromEnd, under: label(item.text) });
@@ -310,6 +313,7 @@ function extract(text, written) {
       kids: nextItems,
       labelled: nextItems?.every((i) => /^\**(?:option|opcion|opción)\b/i.test(i.text)),
       before: prev?.items && !taken.has(prev) ? prev.items : null,
+      takeBack,
       next: next && !next.items ? sentences(next.text, other) : all[index + 2] && !all[index + 2].items ? sentences(all[index + 2].text, other) : null,
       previous: prev && !prev.items ? sentences(prev.text, other) : null,
     });
