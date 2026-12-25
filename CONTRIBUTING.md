@@ -36,4 +36,4 @@ Nobody who speaks them from birth has read the languages in `ui/lang/` yet, so a
 
 ## Tests on GitHub
 
-Windows and Linux run on every push. macOS runs by hand (`test-mac`) before each release, because there is not always a machine free.
+Windows and Linux run on every pull request and on `main`: open a draft to test a branch. macOS runs by hand (`test-mac`) before each release, because there is not always a machine free.
