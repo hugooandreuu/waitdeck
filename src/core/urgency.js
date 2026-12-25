@@ -31,6 +31,7 @@ export const CLOSER = /^¿?(?:any (?:other )?questions|questions|anything else|m
 // A question put to the reader, or about what the agent should do next: never a title, wherever it is.
 export const TO_READER = /\b(?:you|your|tu|tus|te|has|tienes|puedes|quieres|sabes|prefieres|should|shall|deberia\w{0,3}|\w{2,20}(?:aste|iste))\b|^¿(?:(?:lo|la|los|las|le|te) )?(?:puedo|podemos|hago|pongo|subo|borro|abro|sigo|cambio|dejo|creo|anado|quito|mando|envio|publico|aplico|despliego|lanzo|activo|actualizo|arreglo|elimino|instalo)\b/;
 export const RHETORICAL = /^(?:why|how did|por que)\b|^¿por que\b/;
+export const SELF_TOLD = /^¿?(?:que (?:ha|he) (?:cambiado|pasado|hecho)|what (?:changed|happened|did i)|so what|the result|el resultado)\b/;
 
 const WEEKDAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
 const MONTHS = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
@@ -93,7 +94,8 @@ function paragraphs(text) {
 
 function sentences(paragraph, other) {
   const own = other.marks(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, "…");
-  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+|(?<=[。？！])(?!$)/);
+  // A list item starts a sentence. After a question mark a full stop would hide the question: "?." is not an end.
+  return clean(own.replace(/(\?[*_]{0,3}[ \t\r]{0,3})?\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, (_, asked) => (asked ? `${asked} ` : ". "))).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+|(?<=[。？！])(?!$)/);
 }
 
 /** The date written right after "before", "antes del" and friends. */
@@ -163,7 +165,7 @@ function ask(text, written, today) {
       if (code === "question" && other.offer(raw)) code = "offer";
       if (!code) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.
-      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !other.you(raw)) || ((RHETORICAL.test(sentence) || other.told(raw)) && position < list.length - 1))) return;
+      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !other.you(raw)) || ((RHETORICAL.test(sentence) || SELF_TOLD.test(sentence) || other.told(raw)) && position < list.length - 1))) return;
       if (code === "question" && position < list.length - 1 && other.answered(list[position + 1], raw)) return;
       const due = other.due(raw, written) ?? (other.sure ? null : deadline(sentence, written, spanish));
       let level = 2;

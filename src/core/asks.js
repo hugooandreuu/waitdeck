@@ -3,7 +3,7 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, CLOSER, TO_READER, proseLines,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, CLOSER, TO_READER, proseLines,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 import { elsewhere, SINGLE } from "./ask-words.js";
@@ -21,7 +21,6 @@ const URL_TEXT = /\b(?:https?:\/\/|www\.)[^\s)\]]{1,2000}/g;
 const INLINE_NUMBER = /([.?!:;] )\d{1,2}[.)] (?=[¿*\p{Lu}])/gu;
 
 const ANSWER = /^(?:(?:yes|no|sí)[,.:;]|(?:because|porque|pues|turns out|it turns out|resulta que|the answer|la respuesta)(?![\p{L}]))/u;
-const SELF_TOLD = /^¿?(?:que (?:ha|he) (?:cambiado|pasado|hecho)|what (?:changed|happened|did i)|so what|the result|el resultado)\b/;
 
 const WH = /^¿?(?:(?:y|and|so|entonces|pero|but) )?(?:(?:a|de|en|con|para|por) )?(?:what|which|how|when|where|who|why|que|cual|cuales|como|cuando|donde|quien|cuanto|cuanta|cuantos|cuantas)\b/;
 const YESNO = new RegExp("^¿?(?:(?:y|and|so|entonces|pero|but|also) )?(?:" +
@@ -250,8 +249,11 @@ function extract(text, written) {
       if (kind === "question") {
         const offer = /^¿?(?:want me|should i|shall i|do you want|quieres|lo hago)/.test(s.low) || s.other.offer(s.seen);
         const reader = TO_READER.test(s.low) || s.other.you(s.seen), picks = PICKS.test(s.low) || s.other.pick(s.seen);
-        const answered = following && (ANSWER.test(following.seen.toLowerCase()) || other.answered(following.seen, s.seen)
-          || ((RHETORICAL.test(s.low) || SELF_TOLD.test(s.low) || other.told(s.seen)) && kindOfSentence(following) === null));
+        const told = RHETORICAL.test(s.low) || SELF_TOLD.test(s.low) || other.told(s.seen);
+        const answered = (following && (ANSWER.test(following.seen.toLowerCase()) || other.answered(following.seen, s.seen)
+          || (told && kindOfSentence(following) === null)))
+          // "What changed?" with its list under it: the list is the answer.
+          || (told && !picks && position === list.length - 1 && around.kids?.every((i) => sentences(i.text, other).every((x) => kindOfSentence(x) === null)));
         // A bold question with its explanation under it is a title.
         const title = !offer && !reader && s.raw.startsWith("**") && /[?？]\*\*$/.test(s.raw) && following && !picks
           && !around.kids && !RECOMMENDS.test(following.low) && !/^(?:si me|if you)\b/.test(following.low) && kindOfSentence(following) === null;
