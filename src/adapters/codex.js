@@ -36,15 +36,11 @@ function fileEdits(changes, cwd, at) {
   for (const [file, change] of records) {
     const path = editPath(change?.move_path || file, cwd);
     if (!path) continue;
-    const lines = typeof change?.content === "string" && change.content.length ?
-      change.content.replace(/\r?\n$/, "").split("\n").length : 0;
+    const text = change?.content; // without it the size is not known, which is not the same as zero
+    const lines = typeof text === "string" ? (text ? text.replace(/\r?\n$/, "").split("\n").length : 0) : null;
     const kind = typeof change?.type === "string" ? change.type.toLowerCase() : "";
     const counts = kind === "add" ? { added: lines, removed: 0 } : kind === "delete" ?
       { added: 0, removed: lines } : lineChanges(change?.unified_diff ?? change?.diff);
-    if (typeof change?.content !== "string" && ["add", "delete"].includes(kind)) {
-      if (kind === "add") counts.added = null;
-      else counts.removed = null;
-    }
     edits.push({ path, at, ...counts });
   }
   return edits;

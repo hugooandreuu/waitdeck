@@ -4,17 +4,15 @@ const MIN = 60_000, H = 60 * MIN, D = 24 * H;
 export function demoSessions(now = Date.now()) {
   const at = (ms) => new Date(now - ms).toISOString();
   const day = (ms) => new Date(now + ms).toLocaleDateString("en-CA");
-  let n = 0;
   const s = (harness, project, title, o) => {
-    const nativeId = o.nativeId ?? `demo-${++n}`;
-    const turns = o.turns ?? [];
+    const { nativeId, turns = [] } = o;
     return {
       id: `${harness}:${nativeId}`, nativeId, harness, title, project, cwd: `/work/${project}`, branch: null,
       state: "done", stateReason: null, since: turns.at(-1)?.endedAt ?? turns.at(-1)?.startedAt ?? at(H),
       createdAt: turns[0]?.startedAt ?? at(D), lastActivityAt: turns.at(-1)?.endedAt ?? at(MIN),
       lastText: turns.at(-1)?.answer ?? "", model: null, parentId: null, openUrl: null, closed: false, queued: false,
       reply: harness === "t3" ? "now" : "none", activity: null, counts: { commands: 0, files: 0, searches: 0, subagents: 0 },
-      tasks: [], edits: [], compactions: 0, quota: null, ...o, nativeId, turns,
+      tasks: [], edits: [], compactions: 0, quota: null, ...o, turns,
     };
   };
   const t = (asked, from, to, answer, state = to == null ? "working" : "done") =>

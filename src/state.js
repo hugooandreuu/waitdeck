@@ -64,7 +64,6 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
 /** The promise, or an error with the code "timeout" if it takes too long. */
 export async function within(work, timeoutMs) {
   let timer;
-  work.catch(() => {}); // it may still fail after the timeout has won
   const late = new Promise((_, reject) => {
     timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "timeout" })), timeoutMs);
   });

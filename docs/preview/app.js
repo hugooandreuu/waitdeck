@@ -328,6 +328,11 @@
   const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
 
   // The answer to "what do I do now?": one sign with the first in line, and the queue behind it.
+  /** What waits behind the first one, three at most, and the way to the rest. */
+  const thenList = (title, rest) => h("div.then", null, h("h3", null, title), h("ol", null, rest.slice(0, 3).map((x) =>
+    h("li", { k: x.s.id }, button("reveal", { "data-id": x.s.id }, x.s.title), h("span", null, reason(x.r, x.s))))),
+    rest.length > 3 && button("filter", { "data-v": "waiting", "data-go": "1" }, T.moreWaiting(rest.length - 3)));
+
   function sign(v) {
     const Q = pending(v);
     if (Q.length) return invitation(v, Q);
@@ -343,9 +348,7 @@
           quote && h("p.quote", null, quote),
           h("p.go", null, h("span.open", { "aria-hidden": "true" }, canReply(s) && !r.blocked ? T.replyHere : T.openCard), toApp(s), !canReply(s) && h("span", null, r.blocked ? T.answerIn(appName(s.harness)) : ""))),
         h("span.sr", null, T.waitingSince(dur(now() - waitStart(s, r), T)))),
-      rest.length > 0 && h("div.then", null, h("h3", null, T.then), h("ol", null, rest.slice(0, 3).map((x) =>
-        h("li", { k: x.s.id }, button("reveal", { "data-id": x.s.id }, x.s.title), h("span", null, reason(x.r, x.s))))),
-        rest.length > 3 && button("filter", { "data-v": "waiting", "data-go": "1" }, T.moreWaiting(rest.length - 3))));
+      rest.length > 0 && thenList(T.then, rest));
   }
 
   function adviceText(a) {
@@ -780,9 +783,7 @@
             h("q", null, splitLead(ask, s.asks).point), h("span.due", null, due && cap(due)));
         })),
         Q.length > some.length && h("p", null, T.round.moreAgents(Q.length - some.length))),
-      rest.length > 0 && h("div.then", null, h("h3", null, T.round.besides), h("ol", null, rest.slice(0, 3).map((x) =>
-        h("li", { k: x.s.id }, button("reveal", { "data-id": x.s.id }, x.s.title), h("span", null, reason(x.r, x.s))))),
-        rest.length > 3 && button("filter", { "data-v": "waiting", "data-go": "1" }, T.moreWaiting(rest.length - 3))));
+      rest.length > 0 && thenList(T.round.besides, rest));
   }
 
   // The questions of a card, loose, with the way into the round from that session.

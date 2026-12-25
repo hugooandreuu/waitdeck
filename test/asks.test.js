@@ -87,9 +87,9 @@ test("text is clean, short, with stable and unique ids, at most 12", () => {
 });
 
 test("a request that no sentence carries becomes one todo with the quote", () => {
-  // The agent's own quote marks hide the question from the sentence reader, not from the paragraph.
+  // The question mark is never closed: no sentence is a question, and the paragraph still asks.
   const got = read("¿Seguimos así\n\ncon el plan");
-  assert.deepEqual(got.map((a) => a.kind), ["todo"]);
+  assert.deepEqual(got.map((a) => [a.kind, a.text]), [["todo", "¿Seguimos así"]]);
 });
 
 test("a request that ends in a colon takes its list with it", () => {

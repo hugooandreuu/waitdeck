@@ -164,7 +164,7 @@ export function logReader(since, cache, parse, tailBytes) {
       return log.data ? log : null;
     },
     finish() {
-      pruneLogs(cache, seen);
+      for (const file of cache.keys()) if (!seen.has(file)) cache.delete(file);
       if (known) return;
       if (failure) throw failure;
       if (strange) throw adapterError("format_changed");
@@ -181,10 +181,6 @@ export function eachLog(logs, make) {
   }
   if (broken && !sessions.length) throw adapterError("format_changed", broken);
   return sessions;
-}
-
-function pruneLogs(cache, seen) {
-  for (const file of cache.keys()) if (!seen.has(file)) cache.delete(file);
 }
 
 export function iso(value) {
