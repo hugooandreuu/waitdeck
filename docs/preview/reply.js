@@ -17,10 +17,10 @@
   // `both` = the small words above that this language has too: they say nothing between the two.
   // A word with a letter that neither English nor Spanish has is one of its own, unless it starts with a capital: São Paulo, Köln.
   const OTHER = Object.entries({
-    de: ["bitte mir bis deine deinen bestätige brauche gibt zwei welche welchen welcher bevorzugst der und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich sie möchtest willst", "in was will es das", /[äöß]/],
+    de: ["bitte mir bis deine deinen bestätige brauche gibt zwei welche welchen welcher bevorzugst der und ist ich nicht ein eine einen zu dem für auf wir soll sollen sind auch oder noch wird aber kann diese dich sie möchtest willst kannst heute", "in was will es das", /[äöß]|(?<!g)ü/],
     fr: ["besoin moi envoie peux ou je vous nous merci avant avec dans qui pas sont cette mais veux peut dois faut où aussi être fait voulez votre aucun est il cela doit maintenant après", "la de que se son tu en es on les", /[çèêëîïôûœàâ]/],
     pl: ["potrzebuję potwierdź twojej twoją twój wyślij proszę dodaj klucz nie się że czy jak są lub tego być przez teraz już dla mam ją masz chcesz mogę ciebie", "to do on tu", /[łąęśżźćń]/],
-    "pt-BR": ["ou pode chave você agora seu sua seus suas não uma é são isso já foi quer posso também até qual devo faço", "que de para por como se está do uso confirma", /[ãõçâêôà]/],
+    "pt-BR": ["ou pode chave você agora seu sua seus suas não uma é são isso já foi quer posso também até qual devo faço envie feira hoje", "esta que de para por como se está do uso confirma", /[ãõçâêôà]/],
     sv: ["bekräfta skicka ditt och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
   }).map(([lang, [own, both, letters]]) => ({ lang, own: set(own), both: set(both), letters }));
   const KNOWN = new Set(OTHER.flatMap(({ own }) => [...own]));
@@ -45,7 +45,7 @@
     const written = /\p{L}/u.test(bare) ? bare : whole, plain = written.toLowerCase(), words = wordsOf(plain), home = homeOf(plain);
     const common = wordsOf(written).filter((w) => /^\p{Ll}/u.test(w)); // no names
     // French leaves a space before these marks: "On déploie ?". "Ready on staging ?" and "Arreglé la tabla ?" are not French.
-    const spaced = /\p{L} [?!](?:\s|$)/u.test(text) && /(?<!\p{L})(?:(?:d|r|pr)é|é(?!xito))\p{L}|(?:^|[.?!:]\s+)(?:on \p{L}|tu \p{L}+es(?!\p{L}))/u.test(plain.trimStart()) ? 1 : 0;
+    const spaced = /\p{L} [?!](?:\s|$)/u.test(text) && /(?<!\p{L})(?:(?:d|r|pr)é|é(?!xito))\p{L}|(?:^|[.?!:]\s+)(?:on (?!(?:a|it|the|prod|localhost|release|remote|device|mobile|android|cloud|site|date|what|that)(?!\p{L}))\p{L}*[aetd](?!\p{L})|tu \p{L}+es(?!\p{L}))/u.test(plain.trimStart()) ? 1 : 0;
     const others = OTHER.map(({ lang, own, both, letters }) => {
       const against = (sets) => words.filter((w) => !both.has(w) && sets.some((s) => s.has(w))).length;
       return { lang, own: words.filter((w) => own.has(w)).length + common.filter((w) => letters.test(w) && !KNOWN.has(w)).length + (lang === "fr" ? spaced : lang === "pt-BR" && /(?<!\p{L})preciso d[oa]s? /u.test(plain) ? 2 : 0), shared: words.filter((w) => both.has(w)).length, against: Math.max(against(HOME.es), against(HOME.en)) };

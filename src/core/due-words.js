@@ -28,7 +28,7 @@ const ISO = "(?<iso>\\d{4}-\\d{2}-\\d{2})(?!\\d)";
 function spaced({ close, today, tomorrow, after, from, can = "(?!)", limit, soft = "(?!)", skip, days, months, of = "", numeric, bare, then = "(?!)" }) {
   const start = "(?<![\\p{L}\\p{N}])", end = "(?![\\p{L}\\p{N}])", lead = (words) => `${start}(?:${words}) (?:(?:${skip}) ){0,3}`;
   const weekday = `(?:${days.map((d, i) => `(?<w${i}>${d})`).join("|")})${end}`;
-  const named = `(?<day>\\d{1,2})(?:er|º|°)?[.,]? ${of}(?:${months.map((m, i) => `(?<m${i + 1}>${m})`).join("|")})${end}(?:,? (?:de )?(?<year>\\d{4}))?`;
+  const named = `(?<day>\\d{1,2})(?:er|º|°)?[.,]? ${of}(?:${months.map((m, i) => `(?<m${i + 1}>${m})`).join("|")})${end}(?:[.,]{0,2} (?:de )?(?<year>\\d{4}))?`;
   // A date after the weekday says more than the weekday: "bis Freitag, den 8. Januar".
   const dated = (words) => `${lead(words)}(?:(?:${days.join("|")})${end},? (?:(?:${skip}) ){0,2})?`;
   const alone = (words) => word(`(?<!(?<!\\p{L})(?:${from}) |d')(?:${words})`);
@@ -47,9 +47,9 @@ const SLASH = `${YEAR}|(?<sday>\\d{1,2})\\/(?<smonth>\\d{1,2})(?:\\/(?<syear>\\d
 function joined({ weeks, letters, dates, ...words }) {
   return { ...Object.fromEntries(Object.entries({ can: "(?!)", ...words }).map(([k, v]) => [k, any(v)])), weeks, letters, dates: dates.map(any), soft: [] };
 }
-const JA_TIME = "(?:の?(?:朝|昼|夕方|夜|正午|午前|午後)?(?:\\d{1,2}時)?)?", JA_BY = "(?:まで(?!の)|以前|より前|前に|が(?:締め?切り|期限))", JA_NOT = "(?!の|は|も|から|以降|[^、。]{0,10}(?:した|された|している))";
-const KO_TIME = "(?: (?:오전|오후|저녁|아침|밤|정오|\\d{1,2}시)){0,2} ?", KO_BY = "(?:까지(?!의)|전에|전까지|이전)", KO_NOT = "(?![의은도]|부터| ?[가-힣]{1,6}[된한든] )";
-const ZH_TIME = "(?:早上|上午|中午|下午|晚上|下班)?", ZH_BY = "(?:[之以]?前|截止|为止)", ZH_LIMIT = "(?:截止到?|最晚|最迟|不晚于) ?", ZH_NOT = "(?!起|开始|以后|之后|[^，。？]{0,10}的)";
+const JA_TIME = "(?:の?(?:朝|昼|夕方|夜|正午|午前|午後)?(?:\\d{1,2}時)?)?", JA_BY = "(?:まで(?!の)|以前(?!の)|より前(?!の)|前に|が(?:締め?切り|期限))", JA_NOT = "(?!の|は|も|から|以降|[^、。]{0,10}(?:した|された|している))";
+const KO_TIME = "(?: (?:오전|오후|저녁|아침|밤|정오|\\d{1,2}시)){0,2} ?", KO_BY = "(?:까지(?!의)|전에|전까지|이전(?:에|까지))", KO_VERB = "(?= (?:바로 |꼭 )?[가-힣]{1,6} ?(?:주세요|주십시오|주시|줘|하세요|부탁))";
+const ZH_TIME = "(?:早上|上午|中午|下午|晚上|下班)?", ZH_DONE = "(?:创建|生成|产生|修改|更新|上传|提交|发布|收到|删除|添加|写)?的", ZH_BY = `(?:(?:[之以]?前|为止)(?!${ZH_DONE})|截止)`, ZH_LIMIT = "(?:截止到?|最晚|最迟|不晚于) ?", ZH_NOT = `(?!起|开始|以后|之后|[^，。？]{0,4}${ZH_DONE.replace("?的", "的")}|的|是)`;
 
 const DUE = {
   de: spaced({
@@ -113,7 +113,8 @@ const DUE = {
     ],
   }),
   ko: joined({
-    close: "오늘 ?(?:중|안)(?:으로|에)", today: `오늘${KO_NOT}`, tomorrow: `내일(?!모레)${KO_NOT}`, after: `모레${KO_NOT}`,
+    // "오늘 로그를 확인해 주세요" can be today's logs: the day only counts right before the verb.
+    close: "오늘 ?(?:중|안)(?:으로|에)", today: `오늘${KO_VERB}`, tomorrow: `내일${KO_VERB}`, after: `모레${KO_VERB}`,
     byTomorrow: `내일${KO_TIME}${KO_BY}`, byAfter: `모레${KO_TIME}${KO_BY}`,
     weeks: { 이번주: 0, 다음주: 1, 다다음주: 2 }, letters: "일월화수목금토",
     dates: [
@@ -122,8 +123,8 @@ const DUE = {
     ],
   }),
   zh: joined({
-    close: "(?:今天|今晚)(?:下班)?(?:[之以]?[前内])|今日内", today: `(?:今天|今晚)${ZH_NOT}`, tomorrow: `明天${ZH_NOT}`, after: `(?<![大滞])后天(?!数)${ZH_NOT}`,
-    byTomorrow: `明天${ZH_TIME}${ZH_BY}|${ZH_LIMIT}明天`, byAfter: `(?<![大滞])后天${ZH_TIME}${ZH_BY}|${ZH_LIMIT}后天`,
+    close: `(?:今[天日晚])(?:下班)?[之以]?[前内](?!${ZH_DONE})`, today: `今[天日晚]${ZH_NOT}`, tomorrow: `明[天日]${ZH_NOT}`, after: `(?<![大滞])后天(?!数)${ZH_NOT}`,
+    byTomorrow: `明[天日]${ZH_TIME}${ZH_BY}|${ZH_LIMIT}明[天日]`, byAfter: `(?<![大滞])后天${ZH_TIME}${ZH_BY}|${ZH_LIMIT}后天`,
     weeks: { 这: 0, 本: 0, 下: 1, 下下: 2 }, letters: "日一二三四五六",
     dates: [
       `(?:${ISO}|(?:(?<year>\\d{4})年)?(?<month>\\d{1,2})月(?<day>\\d{1,2})[日号]|(?<![\\d./])(?<month2>\\d{1,2})\\/(?<day2>1[3-9]|2\\d|3[01])) ?${ZH_TIME}${ZH_BY}`,
@@ -175,7 +176,13 @@ export function dueIn(lang, text, written, asked, sure) {
 
 const SHORT = "Jan|Feb|Apr|Jun|Jul|Aug|Sept?|Okt|Nov|Dez";
 // A capital after "dem 28." may start a sentence ("Danach geht es live") or be what is counted ("dem 1. Neustart").
-const STARTS = "Danach|Dann|Sonst|Ich|Wir|Du|Sie|Er|Es|Das|Die|Der|Den|Dem|Ein|Eine|Bitte|Kannst|Können|Soll|Sollen|Darf|Möchtest|Willst|Wenn|Falls|Ohne|Vorher|Und|Oder|Aber|Sobald|Nach|Bis|Im|In|Am|Mit|Sag|Gib|Alles|Alle|Damit|Dazu|Dafür|Außerdem|Welche[nrs]?|Was|Wie|Wer|Ist|Hast|Passt";
-const GERMAN_DAY = new RegExp(`(\\d)\\.(?=\\s(?:\\p{Ll}|(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|${SHORT})(?!\\p{L})))|(?<=(?<!\\p{L})(?:dem|den|der|die|das|zum|zur|am|im|vom|beim|jede[mnrs]?) (\\d{1,2}))\\.(?=\\s(?!(?:${STARTS})(?!\\p{L}))\\p{Lu})|(?<=\\d\\.\\s(?:${SHORT}))\\.(?=\\s\\p{Ll})`, "gu");
+const STARTS = "Danach|Dann|Sonst|Ich|Wir|Du|Sie|Er|Es|Das|Die|Der|Den|Dem|Ein|Eine|Bitte|Kannst|Können|Soll|Sollen|Darf|Möchtest|Willst|Wenn|Falls|Ohne|Vorher|Und|Oder|Aber|Sobald|Nach|Bis|Im|In|Am|Mit|Sag|Gib|Alles|Alle|Damit|Dazu|Dafür|Außerdem|Welche[nrs]?|Was|Wie|Wer|Ist|Hast|Passt|Morgen|Übermorgen|Heute|Spätestens|Vielen|Danke|Dies(?:e[rs]?)?|Dein[e]?|Ihre?|Unser[e]?|Mein[e]?|Kein[e]?|Alternativ|Ansonsten|Andernfalls|Zusätzlich|Jetzt|Nur|Noch|Zum|Für|Von|Vor|Seit|So|Hier|Dort|Dadurch|Deshalb|Dabei|Denn|Man|Ob|Wo|Wann|Warum|Wird|Werden|Sind|Hat|Haben|Bestätige|Schick|Prüfe|Optional|Anschließend|Zuerst|Zudem|Weil|Während|Auf|An|Aus|Bei|Um|Wir";
+const NOUN = `(?=\\s(?!(?:${STARTS})(?!\\p{L}))\\p{L})`; // goes on: a small letter, or a capital that starts no sentence
+const GERMAN_DAY = new RegExp([
+  `(\\d)\\.(?=\\s(?:\\p{Ll}|(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|${SHORT})(?!\\p{L})))`,
+  `(?<=(?<!\\p{L})(?:dem|den|der|die|das|zum|zur|am|im|vom|beim|jede[mnrs]?) \\d{1,2})\\.${NOUN}`,
+  `(?<=(?<![\\d.])\\d{1,2}\\.\\d{1,2})\\.${NOUN}`, // 28.12. Bescheid
+  `(?<=\\d\\.\\s(?:${SHORT}))\\.(?:(?=\\s\\d)|${NOUN})`,
+].join("|"), "gu");
 /** "28. Dezember" and "1. Neustart" do not end a sentence. Same length, only for finding where they end. */
 export const keepDays = (lang, text) => (lang === "de" ? text.replace(GERMAN_DAY, (_, digit) => `${digit ?? ""},`) : text);

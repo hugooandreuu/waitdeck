@@ -48,7 +48,7 @@ const DATES = {
     ["12月28日までに文章を送ってください。", "12-28"], ["来週の金曜日までに請求書を送ってください。", "2027-01-01"], ["明後日までに返信をお願いします。", "12-25"], ["今日の変更を公開しますか？", null], ["金曜日までの売上を表示しますか？", null],
   ],
   ko: [
-    ["금요일까지 이름을 확인해 주세요.", "12-25"], ["내일까지 승인해 주세요.", "12-24"], ["오늘 DNS를 확인해 주세요.", "12-23"],
+    ["금요일까지 이름을 확인해 주세요.", "12-25"], ["내일까지 승인해 주세요.", "12-24"], ["DNS를 오늘 확인해 주세요.", "12-23"],
     ["12월 28일까지 문구를 보내 주세요.", "12-28"], ["다음 주 금요일까지 청구서를 보내 주세요.", "2027-01-01"], ["오늘의 변경 사항을 배포할까요?", null],
   ],
   zh: [
@@ -73,6 +73,8 @@ const NOTHING = [
   "Czy mam usunąć logi z dzisiaj?", "Czy nowy cennik ma obowiązywać od jutra?", "Czy mam ustawić harmonogram backupu na piątek?", "Posso revisar o rascunho de amanhã?", "Devo aplicar o desconto até a quinta ou sexta compra?",
   "Удалить логи за сегодня?", "Отменить рассылку на завтра?", "Переключить деплой на среду?", "Настроить запуск бэкапа на воскресенье?", "Ska jag rensa loggarna från idag?", "Ska jag pausa utskicket för imorgon?",
   "明後日の変更を公開しますか？", "明日から新しい料金プランを適用しますか？", "今日作成した一時ブランチを削除しますか？", "오늘 로그를 삭제할까요?", "내일 배포에 이 패치를 포함할까요?", "모레의 배포 일정을 취소할까요?", "내일부터 캐시를 활성화할까요?", "今天创建的临时分支要删除吗？", "明天开始启用新费率吗？",
+  "Devo mostrar um alerta antes de 8/10 tentativas?", "Devo parar o retry antes de 3/15 tentativas?", "Posso manter o monitor ativo antes de 24/7?", "Posso apagar o rascunho esta tarde?",
+  "要清理 12月20日之前的旧日志吗？", "要显示周五之前的销售额吗？", "要删除12月20日之前创建的文件吗？", "12月20日以前のログを削除しますか？", "12월 20일 이전 로그를 삭제할까요?", "오늘 올린 파일을 확인해 주세요.", "오늘 로그를 확인해 주세요.",
   "Hold release till 03/04?", "Retry till 8/10?", "Bitte prüfe die Änderungen von heute.", "Peux-tu relire les notes d'aujourd'hui ?", "今日作成したブランチを確認してください。", "请检查今天创建的分支。",
 ];
 test("what only looks like a limit gives no date", () => {
@@ -84,13 +86,24 @@ test("an ordinal in German does not cut the question", () => {
   assert.equal(ask.text, "Bitte leere den Cache vor dem 1. Neustart.");
 });
 
+test("what is quoted between single quotes asks nothing, in any language", () => {
+  const read = (lastText) => readAsks({ lastText, state: "done", lastActivityAt: new Date(on(23)).toISOString() }, on(23)).map((a) => a.text);
+  assert.deepEqual(read("I changed the button label to '공개할까요?' in the modal. Should I deploy?"), ["Should I deploy?"]);
+  assert.deepEqual(read("He cambiado el texto del botón por 'Voulez-vous continuer ?' en el modal. ¿Despliego?"), ["¿Despliego?"]);
+  assert.deepEqual(read("He cambiado el aviso por '¿Eliminar cuenta?' en el modal."), []);
+  assert.deepEqual(read("Kannst du mir bis zum 28. Jan. Bescheid geben?"), ["Kannst du mir bis zum 28. Jan. Bescheid geben?"]);
+  assert.deepEqual(read("Bitte schick mir die Texte bis zum 28. Morgen geht es live."), ["Bitte schick mir die Texte bis zum 28."]);
+});
+
 test("a week or a short month next to the day changes it, and one further away does not", () => {
   for (const [text, day, expected] of [
     ["今週の変更を月曜日までに確認してください。", 25, "2026-12-28"], ["이번 주 변경 사항을 월요일까지 확인해 주세요.", 25, "2026-12-28"], ["请在周一之前确认本周的更改。", 25, "2026-12-28"],
     ["来週のリリースに向けて、金曜日までに名前を確認してください。", 23, "2026-12-25"], ["다음 주 배포를 위해 금요일까지 승인해 주세요.", 23, "2026-12-25"], ["为了下周的发布，请在周五前确认。", 23, "2026-12-25"],
     ["请在下下周五前确认名称。", 23, "2027-01-08"], ["来週の金曜日までに確認してください。", 28, "2027-01-08"], ["今週の金曜日までに確認してください。", 27, "2027-01-01"],
     ["Bitte schick mir die Texte bis zum 28. Jan.", 23, "2027-01-28"], ["Bitte bestätige den Termin bis Mittwoch, 6.1.", 23, "2027-01-06"], ["Bitte bestätige den Termin bis Sonnabend, 9.1.", 23, "2027-01-09"],
-    ["Kannst du die Preise morgen früh prüfen?", 23, "2026-12-24"], ["Bitte bestätige das bis 28. Dez.", 23, "2026-12-28"], ["Bitte schick mir die Texte bis zum 28. Danach geht es live.", 23, "2026-12-28"], ["Peux-tu valider ça d'ici la fin de la journée ?", 23, "2026-12-23"], ["Peux-tu signer avant le 28.12.2026 ?", 23, "2026-12-28"],
+    ["Kannst du die Preise morgen früh prüfen?", 23, "2026-12-24"], ["Bitte bestätige den Termin bis zum 15. Jan. 2028.", 23, "2028-01-15"], ["Bitte schick mir die Texte bis zum 28. Morgen geht es live.", 23, "2026-12-28"], ["Kannst du mir bis zum 28. Jan. Bescheid geben?", 23, "2027-01-28"], ["Kannst du mir bis zum 28.12. Bescheid geben?", 23, "2026-12-28"], ["Kannst du das heute prüfen?", 23, "2026-12-23"], ["Me envie o logo para sexta-feira.", 23, "2026-12-25"],
+    ["请下下周五前确认名称。", 23, "2027-01-08"], ["请明天下午前确认名称。", 23, "2026-12-24"], ["请今日内确认名称。", 23, "2026-12-23"], ["请今天确认新的域名。", 23, "2026-12-23"], ["请明天把你的密钥发给我。", 23, "2026-12-24"],
+    ["Bitte bestätige das bis 28. Dez.", 23, "2026-12-28"], ["Bitte schick mir die Texte bis zum 28. Danach geht es live.", 23, "2026-12-28"], ["Peux-tu valider ça d'ici la fin de la journée ?", 23, "2026-12-23"], ["Peux-tu signer avant le 28.12.2026 ?", 23, "2026-12-28"],
     ["Peux-tu signer avant le 5/1 ?", 23, "2027-01-05"], ["Proszę wyślij mi fakturę do 28/12/2026.", 23, "2026-12-28"], ["Пришлите счёт до 28/12/2026.", 23, "2026-12-28"], ["Пришлите тексты до 28 числа.", 23, "2026-12-28"], ["Jag behöver svar före slutet av dagen.", 23, "2026-12-23"],
     ["明日の夕方までに承認をお願いします。", 23, "2026-12-24"], ["12/28までに文章を送ってください。", 23, "2026-12-28"], ["请周五前确认名称。", 23, "2026-12-25"], ["请12月28日前批准。", 23, "2026-12-28"], ["请最晚周一确认。", 23, "2026-12-28"], ["请在12/28前把文案发给我。", 23, "2026-12-28"],
   ]) assert.equal(due(text, on(day)), expected, text);

@@ -44,7 +44,7 @@ const LANGUAGES = [
     request: word("(?:me )?confirme(?= (?:se|que|o|a|os|as|por favor)(?!\\p{L}))(?<=^confirme|me confirme|favor,? confirme)|me confirma|preciso (?:de|do|da|que|saber)|me diga|diga-me|me avise|avise-me|me envie|envie-me|me mande|me passe|você (?:precisa|tem que|deve|decide|escolhe)|depende de você|cabe a você|sua vez|sem (?:o seu|a sua|seu|sua) (?:ok|aval|aprovação|confirmação|autorização)|aguardo (?:o |a )?(?:seu|sua)|por favor,? (?:adicione|envie|verifique|execute|rode|abra|crie|escolha|atualize)|(?<=^)escolha"),
     not: word("não (?:precisa|preciso|é preciso|é necessário)|nada (?:a|para) fazer"), when: first("se|caso"), agreed: word("se (?:você )?(?:concordar|concorda|estiver de acordo)|se (?:estiver|for) (?:bom|ok) para você"),
     bye: word("(?:alguma|outra|qualquer) (?:dúvida|pergunta)|dúvidas|algo mais|mais alguma coisa"),
-    yes: first("(?:e |então )?(?:posso|podemos|devo|devemos|quer|você|deseja|pode|já|está|é|há|tem|faço|publico|subo|envio|apago|continuo|crio|tudo bem|confirma)"), open: any("^(?:e |então )?(?:(?:a|de|em|com|para|por) )?(?:o que|que|como|quando|onde|quem|quanto)(?!\\p{L})|(?<!\\p{L})qua(?:l|is)(?!\\p{L})"), or: word("ou"), orNot: any("ou não ?\\?"),
+    yes: first("(?:e |então )?(?:posso|podemos|devo|devemos|quer|você|deseja|pode|já|está|é|há|tem|faço|publico|subo|envio|apago|continuo|crio|tudo bem|confirma)"), open: any("^(?:e |então )?(?:(?:a|de|em|com|para|por) )?(?:o que|que|como|quando|onde|quem|quanto)(?!\\p{L})|(?<!\\p{L})(?:qua(?:l|is)|quant[ao]s?)(?!\\p{L})|(?<!\\p{L})(?:o quê|onde|como|quando|quem) ?\\?"), or: word("ou"), orNot: any("ou não ?\\?"),
     back: word("qual (?:você|prefere|deles|delas|das|dos|opção|é)|escolha"), pick: word("qual|quais|opção|opções|prefere"), you: word("você|quer|posso|devo|prefere"), offer: first("(?:você )?quer que eu|posso|devo"),
   },
   { // Russian
@@ -52,7 +52,7 @@ const LANGUAGES = [
     request: word("подтверди(?:те)?|пожалуйста|(?:мне|нам) (?:нужн[аоы]?|нужен)|нужно,? чтобы (?:ты|вы)|нуж(?:ен|но|на|ны) (?:твой|ваш|твоё|твое|ваше|твоя|ваша)|жду (?:твоего|вашего|твой|ваш|твоё|ваше)|скажи(?:те)?|дай(?:те)? (?:мне )?знать|сообщи(?:те)?|напиши(?:те)? мне|пришлите|(?<=^)пришли (?:мне|сюда|нам|его|её)|(?<=^)(?:добавьте|проверьте|введите|укажите|подпишите|загрузите)|отправь(?:те)? мне|дай(?:те)? мне|выбери(?:те)?|реши(?:те)?|(?:тебе|вам) (?:нужно|надо)|решать (?:тебе|вам)|без (?:твоего|вашего) (?:согласия|подтверждения|разрешения|одобрения|решения|ответа|ок)"),
     not: word("не (?:нужн[аоы]?|нужен|надо|требуется)|ничего"), when: first("если|в случае"), agreed: word("если (?:ты )?(?:согласен|согласна)|если вы согласны|если (?:тебя|вас) устраивает"),
     bye: word("(?:есть|остались|другие) вопросы|вопросы есть|что-нибудь ещё|что-то ещё"),
-    yes: any("(?<=\\p{L}) ли(?!\\p{L})|^(?:а |и )?(?:мне |нам )?(?:\\p{L}{2,18}(?:ть|ться|ти)|можно|нужно|стоит|хочешь|хотите|могу|я могу|согласен|согласны|подходит|ты|вы|можешь|можете|всё верно)(?!\\p{L})"), open: word("как(?:ой|ая|ое|ие|ую|им|ом|их)?|что|где|когда|кто|почему|зачем|сколько|куда"), or: word("или"), orNot: any("или нет ?\\?"),
+    yes: any("(?<=\\p{L}) ли(?!\\p{L})|^(?:а |и )?(?:мне |нам )?(?:\\p{L}{2,18}(?:ть|ться|ти)|можно|нужно|стоит|хочешь|хотите|могу|я могу|согласен|согласны|подходит|ты|вы|можешь|можете|всё верно)(?!\\p{L})"), open: word("как(?:ой|ая|ое|ие|ую|им|ом|их|ого|ому|ими)?|что|где|откуда|когда|кто|почему|зачем|сколько|куда"), or: word("или"), orNot: any("или нет ?\\?"),
     back: word("(?:что|как(?:ой|ую|ое)|котор\\p{L}{2,3}) (?:из|вариант|выб\\p{L}{1,8}|предпоч\\p{L}{1,8}|лучше|берём|берем)|выбери(?:те)?"), pick: word("как(?:ой|ая|ое|ие|ую|им|ом)|котор\\p{L}{2,3}|вариант\\p{L}{0,2}|предпоч\\p{L}{1,8}"), you: word("ты|вы|тебе|вам|тебя|вас|мне|хочешь|хотите|можно"), offer: first("мне|хочешь|хотите|можно"),
   },
   { // Swedish
@@ -81,7 +81,7 @@ const LANGUAGES = [
   },
   { // Chinese
     lang: "zh", told: any("^(?:为什么|(?:我|这次|本次)?(?:都)?(?:修改|改|修复|做|发生|更新)了(?:什么|哪些))"),
-    request: any("请(?:(?:最晚|最迟)?(?:今天|今晚|明天|后天|[这本下]?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|\\d{1,2}月\\d{1,2}[日号])(?:[之以]?前|内)?)?(?:先|再|你|您|帮我)?(?:确认|告诉|告知|提供|选择|决定|批准|检查|运行|执行|回复|给我|发|把|在|用|添加|登录|更新|打开|输入|查看|授权)|告诉我(?!的)|(?<!不|不再)需要(?:你|您)|等(?:待)?(?:你|您)的?(?:确认|批准|回复|决定)|由(?:你|您)来?(?:决定|选择|确认)(?!的)|取决于(?:你|您)|(?:你|您)来?决定(?!的)|麻烦(?:你|您)|发给我(?!的)"),
+    request: any("请(?:(?:最晚|最迟)?(?:今[天日晚]|明[天日]|后天|(?:下下|[这本下])?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|(?:\\d{4}年)?\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}\\/\\d{1,2})(?:早上|上午|中午|下午|晚上|下班)?(?:[之以]?[前内])?)?(?:先|再|你|您|帮我)?(?:确认|告诉|告知|提供|选择|决定|批准|检查|运行|执行|回复|给我|发|把|在|用|添加|登录|更新|打开|输入|查看|授权)|告诉我(?!的)|(?<!不|不再)需要(?:你|您)|等(?:待)?(?:你|您)的?(?:确认|批准|回复|决定)|由(?:你|您)来?(?:决定|选择|确认)(?!的)|取决于(?:你|您)|(?:你|您)来?决定(?!的)|麻烦(?:你|您)|发给我(?!的)"),
     not: any("不需要|无需|不用|不必"), when: any("^(?:如果|若|要是|假如|万一)|时请"), agreed: any("(?:如果|若|要是)(?:你|您)?(?:同意|没问题|没有问题|觉得可以|可以|认可)"),
     bye: any("(?:有|任何|其他|其它|什么)(?:问题|疑问)|随时"), asks: any("吗[。.]?$"),
     yes: any("吗[。.?？]$|是否|要不要|可不可以|能不能|行不行|好不好|可以[?？]$"), open: any("哪|什么|怎么|怎样|如何|几|多少|谁|何时"), or: any("还是|或者"), orNot: any("还是不"),
@@ -133,8 +133,7 @@ function reader(languages) {
     marks(text) {
       const asian = languages.length === 1 && /^(?:ja|ko|zh)$/.test(languages[0].lang);
       if (!asian) text = text.replace(/[。？！：]/g, "・"); // "I renamed it to 公開しますか？ in the modal" asks nothing
-      if (languages.length !== 1) return text;
-      return keepDays(languages[0].lang, text).replace(asian ? SINGLE_ASIAN : SINGLE, (m) => m[0] + "x".repeat(m.length - 2) + m.at(-1));
+      return (languages.length === 1 ? keepDays(languages[0].lang, text) : text).replace(asian ? SINGLE_ASIAN : SINGLE, (m) => m[0] + "x".repeat(m.length - 2) + m.at(-1));
     },
     /** Does this sentence answer the question before it? "需要重启吗？不需要重启，…" says its words again. */
     answered(text, question) {

@@ -224,7 +224,7 @@ function extract(text, written) {
     const places = seenText.get(whole) ?? new Map();
     // The same words again are the same question, unless each one is about something else: then both say about what.
     if (places.size && (!context || places.has(context))) return;
-    const due = other.due(s.seen, written) ?? deadline(s.low, written, spanish);
+    const due = other.due(s.seen, written) ?? (other.sure ? null : deadline(s.low, written, spanish));
     const id = createHash("sha1").update(places.size ? `${whole}\n${context}` : whole).digest("hex").slice(0, 8);
     const ask = { id, kind, text: cut(clean(s.raw)), number, options: options.map(({ text, recommended }) => ({ text, recommended })), due: due === null ? null : isoDay(due) };
     found.push(ask);
