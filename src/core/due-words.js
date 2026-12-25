@@ -17,6 +17,7 @@ export function calendar(day, month, year, written) {
 }
 
 const any = (source) => new RegExp(source, "u");
+const every = (source) => new RegExp(source, "gu"); // a fraction before the date does not hide it
 const word = (source) => any(`(?<![\\p{L}\\p{N}])(?:${source})(?![\\p{L}\\p{N}])`);
 const ISO = "(?<iso>\\d{4}-\\d{2}-\\d{2})(?!\\d)";
 
@@ -35,8 +36,8 @@ function spaced({ close, today, tomorrow, after, from, can = "(?!)", limit, soft
   return {
     can: word(can), close: word(close), today: alone(today), tomorrow: alone(tomorrow), after: alone(after),
     byAfter: any(`${lead(limit)}(?:${after})${end}`), byTomorrow: any(`${lead(limit)}(?:${tomorrow})${end}`),
-    dates: [any(`${dated(limit)}(?:${ISO}|${named}|${numeric})`), any(lead(limit) + weekday), any(`${start}(?:${bare}) (?<day>\\d{1,2})(?:er|º|°)?(?:[.,]?$|\\.?,? ?[;:!?)]|\\.?,? (?:${then})${end})`)],
-    soft: [any(`${dated(soft)}(?:${ISO}|${named})`), any(lead(soft) + weekday)],
+    dates: [every(`${dated(limit)}(?:${ISO}|${named}|${numeric})`), every(lead(limit) + weekday), every(`${start}(?:${bare}) (?<day>\\d{1,2})(?:er|º|°)?(?:[.,]?$|\\.?,? ?[;:!?)]|\\.?,? (?:${then})${end})`)],
+    soft: [every(`${dated(soft)}(?:${ISO}|${named})`), every(lead(soft) + weekday)],
   };
 }
 
@@ -45,7 +46,7 @@ const SLASH = `${YEAR}|(?<sday>\\d{1,2})\\/(?<smonth>\\d{1,2})(?:\\/(?<syear>\\d
 
 /** A language without spaces, or that says "until" after the date. `weeks` = how many weeks from this one. */
 function joined({ weeks, letters, dates, ...words }) {
-  return { ...Object.fromEntries(Object.entries({ can: "(?!)", ...words }).map(([k, v]) => [k, any(v)])), weeks, letters, dates: dates.map(any), soft: [] };
+  return { ...Object.fromEntries(Object.entries({ can: "(?!)", ...words }).map(([k, v]) => [k, any(v)])), weeks, letters, dates: dates.map(every), soft: [] };
 }
 const JA_TIME = "(?:の?(?:朝|昼|夕方|夜|正午|午前|午後)?(?:\\d{1,2}時)?)?", JA_BY = "(?:まで(?!の)|以前(?!の)|より前(?!の)|前に|が(?:締め?切り|期限))", JA_NOT = "(?!の|は|も|から|以降|[^、。]{0,10}(?:した|された|している))";
 const KO_TIME = "(?: (?:오전|오후|저녁|아침|밤|정오|\\d{1,2}시)){0,2} ?", KO_BY = "(?:까지(?!의)|전에|전까지|이전(?:에|까지))", KO_VERB = "(?= (?:바로 |꼭 )?[가-힣]{1,6} ?(?:주세요|주십시오|주시|줘|하세요|부탁))";
@@ -58,7 +59,7 @@ const DUE = {
     limit: "bis|vor|spätestens|frist(?: ist)?|fällig", skip: "spätestens|zum|zu|am|dem|den|der|nächsten|nächstem|kommenden|kommendem|diesen|diesem|einschließlich",
     days: ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag|sonnabend"].map((d) => `(?:${d})(?:abend|mittag|morgen|nachmittag|früh)?`),
     months: ["januar|jan", "februar|feb", "märz", "april|apr", "mai", "juni|jun", "juli|jul", "august|aug", "september|sept?", "oktober|okt", "november|nov", "dezember|dez"],
-    numeric: `${YEAR}|(?<=(?:zum|dem|den|am|(?:tag|woch|abend),) )(?<sday>\\d{1,2})\\.(?<smonth>\\d{1,2})[.,](?!\\d)`, bare: "bis (?:spätestens )?zum|vor dem|spätestens am", then: "die|das|deine|mir|an|per|danach|dann|sonst",
+    numeric: `${YEAR}|(?<=(?:zum|dem|den|am|(?:tag|woch|abend),) )(?<sday>\\d{1,2})\\.(?<smonth>\\d{1,2})[.,](?!\\d)`, bare: "bis (?:spätestens )?zum|vor dem|spätestens am", then: "die|das|den|dem|ein|eine[nm]?|deine|mir|mich|uns|an|per|ob|danach|dann|sonst|bescheid|rückmeldung|feedback|\\p{L}{2,20}en(?= ?[?.!]?$)",
   }),
   fr: spaced({
     close: "(?:avant|d'ici) (?:la |à la )?fin de (?:la )?journée|(?:avant|d'ici) ce soir",
@@ -114,7 +115,7 @@ const DUE = {
   }),
   ko: joined({
     // "오늘 로그를 확인해 주세요" can be today's logs: the day only counts right before the verb.
-    close: "오늘 ?(?:중|안)(?:으로|에)", today: `오늘${KO_VERB}`, tomorrow: `내일${KO_VERB}`, after: `모레${KO_VERB}`,
+    close: `오늘 ?(?:중|안)(?:으로|에)|오늘${KO_TIME}${KO_BY}`, today: `오늘${KO_VERB}`, tomorrow: `내일${KO_VERB}`, after: `모레${KO_VERB}`,
     byTomorrow: `내일${KO_TIME}${KO_BY}`, byAfter: `모레${KO_TIME}${KO_BY}`,
     weeks: { 이번주: 0, 다음주: 1, 다다음주: 2 }, letters: "일월화수목금토",
     dates: [
@@ -167,8 +168,7 @@ export function dueIn(lang, text, written, asked, sure) {
   if (rule.byAfter.test(text)) return written + 2;
   if (rule.byTomorrow.test(text)) return written + 1;
   for (const pattern of asked ? [...rule.dates, ...rule.soft] : rule.dates) {
-    const m = pattern.exec(text), found = m && dayOf(m, rule, text, written);
-    if (found) return found;
+    for (const m of text.matchAll(pattern)) { const found = dayOf(m, rule, text, written); if (found) return found; }
   }
   if (!asked) return null;
   return rule.after.test(text) ? written + 2 : rule.today.test(text) ? written : rule.tomorrow.test(text) ? written + 1 : null;
@@ -176,11 +176,14 @@ export function dueIn(lang, text, written, asked, sure) {
 
 const SHORT = "Jan|Feb|Apr|Jun|Jul|Aug|Sept?|Okt|Nov|Dez";
 // A capital after "dem 28." may start a sentence ("Danach geht es live") or be what is counted ("dem 1. Neustart").
-const STARTS = "Danach|Dann|Sonst|Ich|Wir|Du|Sie|Er|Es|Das|Die|Der|Den|Dem|Ein|Eine|Bitte|Kannst|Können|Soll|Sollen|Darf|Möchtest|Willst|Wenn|Falls|Ohne|Vorher|Und|Oder|Aber|Sobald|Nach|Bis|Im|In|Am|Mit|Sag|Gib|Alles|Alle|Damit|Dazu|Dafür|Außerdem|Welche[nrs]?|Was|Wie|Wer|Ist|Hast|Passt|Morgen|Übermorgen|Heute|Spätestens|Vielen|Danke|Dies(?:e[rs]?)?|Dein[e]?|Ihre?|Unser[e]?|Mein[e]?|Kein[e]?|Alternativ|Ansonsten|Andernfalls|Zusätzlich|Jetzt|Nur|Noch|Zum|Für|Von|Vor|Seit|So|Hier|Dort|Dadurch|Deshalb|Dabei|Denn|Man|Ob|Wo|Wann|Warum|Wird|Werden|Sind|Hat|Haben|Bestätige|Schick|Prüfe|Optional|Anschließend|Zuerst|Zudem|Weil|Während|Auf|An|Aus|Bei|Um|Wir";
+const STARTS = "Danach|Dann|Sonst|Ich|Wir|Du|Sie|Er|Es|Das|Die|Der|Den|Dem|Ein|Eine|Bitte|Kannst|Können|Soll|Sollen|Darf|Möchtest|Willst|Wenn|Falls|Ohne|Vorher|Und|Oder|Aber|Sobald|Nach|Bis|Im|In|Am|Mit|Sag|Gib|Alles|Alle|Damit|Dazu|Dafür|Außerdem|Welche[nrs]?|Was|Wie|Wer|Ist|Hast|Passt|Morgen|Übermorgen|Heute|Spätestens|Vielen|Danke|Dies(?:e[rs]?)?|Dein[e]?|Ihre?|Unser[e]?|Mein[e]?|Kein[e]?|Alternativ|Ansonsten|Andernfalls|Zusätzlich|Jetzt|Nur|Noch|Zum|Für|Von|Vor|Seit|So|Hier|Dort|Dadurch|Deshalb|Dabei|Denn|Man|Ob|Wo|Wann|Warum|Wird|Werden|Sind|Hat|Haben|Bestätige|Schick|Prüfe|Optional|Anschließend|Zuerst|Zudem|Weil|Während|Könntest|Könnten|Könnte|Würdest|Würden|Lass|Melde|Auf|An|Aus|Bei|Um|Wir";
 const NOUN = `(?=\\s(?!(?:${STARTS})(?!\\p{L}))\\p{L})`; // goes on: a small letter, or a capital that starts no sentence
+// After "bis zum 28." a noun with its verb is a new sentence ("Staging ist bereit"); with an infinitive, or none, it goes on ("Bescheid geben?").
+const LIMIT = "(?<=(?<!\\p{L})(?:bis(?: spätestens)? zum|vor dem|spätestens am) \\d{1,2})", VERB = "(?:\\p{Ll}{1,20}t|sind|war|waren|\\p{Ll}{2,20}en(?! ?[?.!]| ?$))";
 const GERMAN_DAY = new RegExp([
   `(\\d)\\.(?=\\s(?:\\p{Ll}|(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|${SHORT})(?!\\p{L})))`,
-  `(?<=(?<!\\p{L})(?:dem|den|der|die|das|zum|zur|am|im|vom|beim|jede[mnrs]?) \\d{1,2})\\.${NOUN}`,
+  `${LIMIT}\\.(?!\\s\\p{Lu}[\\p{L}\\d-]{0,30} ${VERB}(?!\\p{L}))${NOUN}`,
+  `(?<!(?:bis(?: spätestens)? zum|vor dem|spätestens am) \\d{1,2})(?<=(?<!\\p{L})(?:dem|den|der|die|das|zum|zur|am|im|vom|beim|jede[mnrs]?) \\d{1,2})\\.${NOUN}`,
   `(?<=(?<![\\d.])\\d{1,2}\\.\\d{1,2})\\.${NOUN}`, // 28.12. Bescheid
   `(?<=\\d\\.\\s(?:${SHORT}))\\.(?:(?=\\s\\d)|${NOUN})`,
 ].join("|"), "gu");

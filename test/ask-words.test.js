@@ -423,3 +423,39 @@ test("which one, how many and what are open questions wherever they stand", () =
     assert.equal(readAsks({ lastText: text, state: "done", lastActivityAt: new Date().toISOString() })[0]?.kind, "open", text);
   }
 });
+
+// Everyday sentences that were read wrong once: "" = nothing is asked, "yesno 28" = and it is due on the 28th.
+const EVERYDAY = [
+  ["Should I wait 'til Friday? I updated the users' roles.", "yesno"], ["Wait 'til Friday. Should I reset the users' passwords?", "yesno"],
+  ["I changed the warning to 'Don't delete account?' in the modal. Should I deploy?", "yesno"], ["J'ai changé le bouton en 'L'équipe continue ?' dans la fenêtre. Je publie ?", "yesno"],
+  ["He terminado. El modelo preciso da 98% de acierto.", ""], ["Preciso da chave da API.", "todo"], ["Eu preciso do seu aval.", "todo"], ["El valor preciso das 3 tablas está bien.", ""],
+  ["Build finished (est. 2 min). Deploy today?", "open 23"], ["Le port est 8080. Je continue ?", "yesno"], ["Où est la clé ?", "open"],
+  ["Bitte schick mir die Texte bis zum 28. Staging ist bereit.", "todo 28"], ["Bitte schick mir die Texte bis zum 28. Tests laufen noch.", "todo 28"], ["Bitte schick mir die Texte bis zum 28. Könntest du auch das Logo prüfen?", "todo 28|yesno"], ["Kannst du mir bis zum 28. Bescheid geben?", "yesno 28"], ["Kannst du das bis zum 28. prüfen?", "yesno 28"], ["Kannst du mir bis zum 28. den Schlüssel schicken?", "yesno 28"], ["Soll ich bis zum 3. Versuch warten?", "yesno"], ["Soll ich nach dem 1. Neustart prüfen?", "yesno"], ["Bitte bestätige bis zum 28. Dezember.", "todo 28"],
+  ["Kannst du mir sagen, wie groß das Banner sein soll?", "open"], ["Kan du säga vilken port jag ska använda?", "open"], ["Soll ich prüfen, welche Dateien fehlen?", "yesno"], ["Soll ich wie besprochen deployen?", "yesno"], ["Soll ich die Logs wie viele Tage behalten?", "open"], ["Ska jag kolla vilka filer som saknas?", "yesno"], ["Vet du vilken port vi ska använda?", "open"], ["Kannst du das prüfen?", "yesno"], ["Kan du godkänna det?", "yesno"], ["Weißt du, welche Version läuft?", "open"], ["Ska jag ta bort filen?", "yesno"],
+  ["Der Prozess startet zwei Worker und wartet auf sie.", ""], ["Die Felder sind Pflicht. Sie müssen vor dem Speichern ausgefüllt sein.", ""], ["Sie müssen den Schlüssel erneuern.", "todo"], ["Alles bereit, ich warte auf Sie.", "todo"], ["Ich warte auf deine Freigabe.", "todo"], ["Мне нужно было только обновить кеш, теперь всё работает.", ""], ["Мне нужен ключ API.", "todo"], ["Мне нужно твоё подтверждение.", "todo"], ["Мне нужны были только логи.", ""],
+  ["かならず今日中に確認してください。", "todo 23"], ["あたらしいキーを入力してください。", "todo"], ["エラーが出たら教えてください。", ""], ["問題がなければ確認してください。", "todo"], ["ご質問があればお知らせください。", ""], ["何か質問はありますか？", ""],
+  ["Veux-tu ajouter une question au formulaire ?", "yesno"], ["As-tu des questions ?", ""], ["Tu as d'autres questions ?", ""], ["Des questions ?", ""], ["Autre chose ?", ""], ["Dis-moi si tu as des questions.", ""],
+  ["Posso apagar a tabela de dúvidas?", "yesno"], ["Alguma dúvida?", ""], ["Tem alguma dúvida?", ""], ["Se tiver dúvidas, me avise.", ""], ["Me avise se tiver alguma dúvida.", ""], ["Mais alguma coisa?", ""], ["Posso ajudar com mais alguma coisa?", ""],
+  ["보안 질문을 추가할까요?", "yesno"], ["질문이 있으신가요?", ""], ["궁금한 점이 있으면 알려 주세요.", ""], ["더 필요한 것이 있나요?", ""],
+  ["你觉得这个方案有什么问题？", "open"], ["还有什么问题吗？", ""], ["有什么问题吗？", ""], ["有任何问题请告诉我。", ""], ["如果有问题，请告诉我。", ""], ["有问题随时告诉我。", ""], ["有其他问题吗？", ""],
+  ["Hast du noch Fragen?", ""], ["Soll ich noch Fragen ins FAQ aufnehmen?", "yesno"], ["Noch Fragen?", ""], ["Sag Bescheid, wenn du Fragen hast.", ""], ["Masz jakieś pytania?", ""], ["Czy dodać inne pytania do ankiety?", "yesno"], ["Coś jeszcze?", ""], ["Есть вопросы?", ""], ["Есть ещё вопросы?", ""], ["Добавить другие вопросы в анкету?", "yesno"], ["Что-нибудь ещё?", ""], ["Har du några frågor?", ""], ["Ska jag lägga till fler frågor i formuläret?", "yesno"], ["Något mer?", ""],
+  ["Tests pass. On Chrome ?", "open"], ["Tests pass. On Edge ?", "open"], ["Tests pass. On SQLite ?", "open"], ["Tests pass. On beta ?", "open"], ["On déploie ?", "yesno"], ["On publie demain ?", "yesno"], ["On attend ?", "yesno"], ["On va en prod ?", "yesno"],
+  ["请尽快确认域名。", "todo"], ["请配置 .env 中的密钥。", "todo"], ["请于周五前确认名称。", "todo 25"], ["请于 2026-12-28 前确认名称。", "todo 28"], ["申请确认已发送。", ""], ["请注意，测试已通过。", ""],
+  ["Devo parar o retry antes de 8/10 tentativas até 28/12?", "yesno 28"], ["Podemos publicar amanhã?", "yesno"], ["¿Podemos publicar mañana?", "yesno 24"], ["Podemos publicar?", "yesno"], ["Podemos subir la web hoy?", "yesno 23"],
+  ["Die Tests sind grün. Soll ich den Branch mergen?", "yesno"], ["Ich habe die Datei angepasst, sie wird beim Start geladen.", ""], ["Bitte prüfe den Entwurf bis Freitag.", "todo 25"], ["Welche Farbe soll der Header haben?", "open"], ["Ihre Freigabe fehlt noch. Bitte bestätigen Sie.", "todo"], ["Möchten Sie, dass ich fortfahre?", "yesno"], ["Der Cache wartet auf ihre Antwort.", ""], ["Brauchst du noch etwas?", ""],
+  ["Les tests passent. Tu veux que je pousse la branche ?", "yesno"], ["Peux-tu me donner la clé avant vendredi ?", "yesno 25"], ["J'ai corrigé le bug, tout fonctionne.", ""], ["Quelle couleur pour le bouton ?", "open"], ["J'ai besoin de ton accord pour continuer.", "todo"], ["La fonction renvoie une question par page.", ""], ["Vérifie que la clé est valide, s'il te plaît.", "todo"],
+  ["Testy przechodzą. Czy mam scalić gałąź?", "yesno"], ["Jaki kolor ma mieć przycisk?", "open"], ["Potrzebuję klucza API do piątku.", "todo 25"], ["Naprawiłem błąd, wszystko działa.", ""], ["Czy możesz to sprawdzić dzisiaj?", "yesno 23"],
+  ["Os testes passaram. Posso fazer o merge?", "yesno"], ["Qual cor você prefere para o botão?", "open"], ["Preciso da sua confirmação até sexta-feira.", "todo 25"], ["Corrigi o erro e está tudo funcionando.", ""], ["Quer que eu publique agora?", "yesno"], ["O formulário tem três perguntas novas.", ""], ["Você pode revisar o texto hoje?", "yesno 23"], ["Atualizei a tabela. Quer que eu rode a migração?", "yesno"],
+  ["Тесты прошли. Сливать ветку?", "yesno"], ["Какой цвет сделать для кнопки?", "open"], ["Мне нужен доступ к серверу до пятницы.", "todo 25"], ["Исправил ошибку, всё работает.", ""], ["Можешь проверить это сегодня?", "yesno 23"], ["Нам нужны были старые логи, я их сохранил.", ""], ["Хочешь, чтобы я создал PR?", "yesno"],
+  ["Testerna går igenom. Ska jag slå ihop grenen?", "yesno"], ["Vilken färg ska knappen ha?", "open"], ["Jag behöver din API-nyckel senast fredag.", "todo 25"], ["Jag har fixat felet, allt fungerar.", ""], ["Kan du kolla det idag?", "yesno 23"], ["Vill du att jag skapar en PR?", "yesno"],
+  ["テストは通りました。マージしますか？", "yesno"], ["ボタンの色はどれがいいですか？", "open"], ["金曜日までにAPIキーを教えてください。", "todo 25"], ["バグを修正しました。すべて動作しています。", ""], ["新しいページを公開してもいいですか？", "yesno"], ["設定が正しくなければ、エラーになります。", ""], ["必ず明日までに返信してください。", "todo 24"],
+  ["테스트가 통과했습니다. 병합할까요?", "yesno"], ["버튼 색상은 어떤 게 좋을까요?", "open"], ["금요일까지 API 키를 알려 주세요.", "todo 25"], ["버그를 수정했습니다. 모두 정상 작동합니다.", ""], ["질문 페이지를 삭제해도 될까요?", "yesno"], ["오늘까지 확인해 주세요.", "todo 23"],
+  ["测试通过了。要合并分支吗？", "yesno"], ["按钮用什么颜色？", "open"], ["请在周五之前提供 API 密钥。", "todo 25"], ["已修复错误，一切正常。", ""], ["需要我创建 PR 吗？", "yesno"], ["请求超时的问题已修复。", ""], ["是否现在发布？", "yesno"], ["页面上的问题已经解决。", ""],
+  ["Tests pass. Should I merge it today?", "yesno 23"], ["The users' data is safe. Want me to continue?", "yesno"], ["El cálculo es preciso. ¿Lo subo hoy?", "yesno 23"], ["Change 'foo' to 'bar'. Is that OK?", "yesno"], ["It's the client's call. Which color do they want?", "open"],
+];
+test("everyday sentences of the eleven languages", () => {
+  for (const [text, wanted] of EVERYDAY) {
+    assert.equal(readAsks(done(text), NOW).map((a) => a.kind + (a.due ? ` ${a.due.slice(8)}` : "")).join("|"), wanted, text);
+    if (!wanted) assert.equal(readUrgency(done(text), NOW).level, 0, text);
+  }
+});
