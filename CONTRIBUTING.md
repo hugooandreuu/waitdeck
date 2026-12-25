@@ -14,7 +14,7 @@ You need Node 22.15 or newer. There is nothing to install.
 
 ```sh
 node bin/waitdeck.js --demo   # invented sessions, to try the interface
-npm test                      # everything, about a minute on Windows
+npm test                      # everything, under a minute
 npm run build:preview         # after touching ui/, so that the public demo matches
 ```
 
@@ -36,4 +36,4 @@ Nobody who speaks them from birth has read the languages in `ui/lang/` yet, so a
 
 ## Tests on GitHub
 
-Windows and Linux run on every pull request and on `main`: open a draft to test a branch. macOS runs by hand (`test-mac`) before each release, because there is not always a machine free.
+Windows and Linux run on every pull request and on `main`; for a branch without a pull request, run `test` by hand. macOS runs by hand (`test-mac`) before each release, because there is not always a machine free.

@@ -1,14 +1,16 @@
 name: test
+# A branch with a pull request used to run twice for each push. Without one, run it by hand from the Actions tab.
 on:
-  pull_request:
   push:
     branches: [main]
-permissions:
-  contents: read
-# A new push to a pull request stops the run of the one before. On main every commit is tested to the end.
+  pull_request:
+  workflow_dispatch:
+# A new push to a pull request stops the run of the previous one. On main every run ends.
 concurrency:
   group: test-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
   test:
     strategy:

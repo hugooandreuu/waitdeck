@@ -113,9 +113,14 @@ test("works with what readAsks really returns", () => {
 
 test("the language of a long hostile text is found quickly", () => {
   for (const piece of ["\u2018", "\u201c", "\u201e", "\u00ab", "has ", "a'"]) {
-    const start = performance.now();
-    langOf(" " + piece.repeat(300000));
-    assert.ok(performance.now() - start < 1000, JSON.stringify(piece));
+    // The best of three: a busy computer can be slow once, a slow expression is slow every time.
+    let best = Infinity;
+    for (let turn = 0; turn < 3 && best >= 1000; turn++) {
+      const start = performance.now();
+      langOf(" " + piece.repeat(300000));
+      best = Math.min(best, performance.now() - start);
+    }
+    assert.ok(best < 1000, JSON.stringify(piece));
   }
 });
 
