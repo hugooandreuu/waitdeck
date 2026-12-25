@@ -127,3 +127,8 @@ test("the language of a long hostile text is found quickly", () => {
 test("a «¿» inside code does not change the language of the reply", () => {
   for (const [a, b] of [["```", "```"], ["~~~", "~~~"], ["````\n```\n```", "````"]]) assert.equal(langOf(`The page is ready.\n\n${a}\n¿Qué es esto?\n${b}\n\nShould I publish it?`), "en", a);
 });
+
+test("a fence written inside the code does not end it for the language either", () => {
+  assert.equal(langOf("~~~js\nconst demo = '~~~';\n~~~\n\nПодтвердите до завтра."), "ru");
+  assert.equal(langOf("Listo.\n\n~~~js\nconst demo = '~~~';\n~~~\n\n¿Lo publico?"), "es");
+});

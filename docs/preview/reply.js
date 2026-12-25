@@ -43,9 +43,39 @@
     return lead ? (lead > 0 ? "es" : "en") : null;
   }
 
+  const FENCE = /^([ \t]*(?:(?:[-*+]|\d{1,3}[.)])[ \t]+)?)(`{3,}|~{3,})/;
+  /**
+   * The text with each fenced block of code reduced to one bare fence line. It has to see the text from its start: cut first, the end of a block looks like its beginning.
+   * As in Markdown, only a fence of the same kind, at least as long and with nothing around it closes a block, so one block can show another.
+   * A block that opens in a list item also ends with the item, unless the next fence closes it: agents often forget to indent the code.
+   */
+  function withoutCode(text) {
+    const out = [], lines = text.split(/\r?\n/);
+    let open = "", indent = 0;
+    const closes = (line) => { const m = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line); return !!m && m[1][0] === open[0] && m[1].length >= open.length; };
+    lines.forEach((line, i) => {
+      if (open) {
+        if (closes(line)) { open = ""; return; }
+        if (!indent || !line.trim() || /^[ \t]*/.exec(line)[0].length >= indent) return;
+        let next = i;
+        while (next < lines.length && !FENCE.test(lines[next])) next++;
+        indent = 0;
+        if (next < lines.length && closes(lines[next])) return;
+        open = "";
+      }
+      const mark = FENCE.exec(line);
+      if (mark && !line.slice(mark[0].length).includes(mark[2][0] === "`" ? "`" : "~~~")) { // "```npm test```" is a line of text
+        open = mark[2];
+        indent = mark[1].trim() ? mark[1].length : 0;
+        out.push("```");
+      } else out.push(line);
+    });
+    return out.join("\n");
+  }
+
   /** The language of a text, or null when it does not say. Code does not count, it is always in English; nor does what is quoted, unless there is nothing else to go by. */
   function langOf(text) {
-    const whole = String(text ?? "").slice(-20000).replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")).replace(EST, " "), bare = whole.replace(QUOTED, " ");
+    const whole = withoutCode(String(text ?? "")).slice(-20000).replace(/`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")).replace(EST, " "), bare = whole.replace(QUOTED, " ");
     const written = /\p{L}/u.test(bare) ? bare : whole, plain = written.toLowerCase(), words = wordsOf(plain), home = homeOf(plain);
     const common = wordsOf(written).filter((w) => /^\p{Ll}/u.test(w)); // no names
     // French leaves a space before these marks: "On déploie ?". "Ready on staging ?" and "Arreglé la tabla ?" are not French.
@@ -122,5 +152,5 @@
     }).join("\n");
   }
 
-  globalThis.WaitdeckReply = { composeReply, answerText, langOf, splitOptions, splitLead, shortQuestion, QUOTE, HOME_WORDS: [...HOME.es, ...HOME.en].flatMap((s) => [...s]) };
+  globalThis.WaitdeckReply = { composeReply, answerText, langOf, withoutCode, splitOptions, splitLead, shortQuestion, QUOTE, HOME_WORDS: [...HOME.es, ...HOME.en].flatMap((s) => [...s]) };
 })();

@@ -9,7 +9,7 @@
 
 Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de una hora han terminado tres, y cada uno ha dejado dos preguntas al final de una respuesta larga. Abres cada chat, bajas, contestas y te dejas una.
 
-**Todas las preguntas de tus agentes, en un sitio.** Waitdeck las saca de T3 Code, Claude Code y Codex y te las pone en una sola ronda, primero lo más urgente. Pulsas un botón o escribes una línea, y a cada agente le llega una única respuesta con todo contestado.
+**Todas las preguntas de tus agentes, en un sitio.** Waitdeck las saca de T3 Code, Claude Code y Codex y te las pone en una sola ronda, primero lo más urgente. Pulsas un botón o escribes una línea, y Waitdeck prepara una única respuesta para cada agente, con todo contestado.
 
 [![Una ronda: una pregunta de T3 Code contestada por escrito y luego tres de Claude Code, que recibe una sola respuesta con las tres](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
 

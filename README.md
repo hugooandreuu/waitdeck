@@ -9,7 +9,7 @@
 
 You start five coding agents and look away. An hour later three have finished, and each one left two questions at the bottom of a long answer. You open every chat, scroll, answer, and miss one.
 
-**All the questions from your agents, in one place.** Waitdeck takes them out of T3 Code, Claude Code and Codex and puts them in one round, the most urgent first. You press a button or type a line, and each agent gets a single reply with all its answers.
+**All the questions from your agents, in one place.** Waitdeck takes them out of T3 Code, Claude Code and Codex and puts them in one round, the most urgent first. You press a button or type a line, and Waitdeck writes a single reply for each agent, with all its answers.
 
 [![A round: a question from T3 Code answered by typing, then three from Claude Code, which gets a single reply with the three answers](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
 

@@ -236,3 +236,18 @@ test("«mi recomendación» with its accent marks the option, and «o qué» is 
   assert.deepEqual(read("¿Cuál prefieres?\n\n1. Postgres (mi recomendación)\n2. SQLite").map(shape), ["choice[*Postgres|SQLite]"]);
   assert.deepEqual(read("¿Prefieres React o qué?").map(shape), ["open"]);
 });
+
+test("a bullet does not close a block, and a block left open in a list item ends with the item", () => {
+  for (const code of ["~~~text\n- ~~~\nShould I archive?\n~~~", "- ~~~js\n  const a = 1;", "- ```sh\nnpm test\n```", "1. ```sh\n   npm test\n   ```"])
+    assert.deepEqual(read(`${code}\n\nShould I deploy?`).map((a) => a.text), ["Should I deploy?"], code);
+});
+
+test("a list above a question that brings its own options keeps its requests", () => {
+  assert.deepEqual(read("- Send me the logo\n- Confirm the deadline\n\nWhich one do you prefer?\n- Grid\n- List").map(shape), ["todo", "todo", "choice[Grid|List]"]);
+});
+
+test("a question to the reader with possible answers under it is not answered by them", () => {
+  for (const q of ["How did you sign in?\n\n- Google\n- Email", "¿Por qué necesitas acceso?\n\n- Soporte\n- Auditoría"]) assert.deepEqual(read(q).map(shape), ["open"], q);
+  assert.deepEqual(read("So what should we do?\n- Roll back\n- Keep going").map(shape), ["choice[Roll back|Keep going]"]);
+  assert.deepEqual(read("What changed?\n\n- The login\n- The tests"), []);
+});

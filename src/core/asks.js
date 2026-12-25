@@ -32,6 +32,7 @@ const DESCRIBES = /\b(?:que decides tu|that you (?:decide|choose|pick))\b/g;
 
 // A question that invites picking from a list, and the stronger form that can also point back to one.
 const PICKS = /\b(?:which|cual|cuales|choose|pick|elige|options?|opcion|opciones|alternativ\w{0,3}|prefer\w{0,5}|prefier\w{0,3})\b|\b(?:how (?:should|do|would)|what should|como (?:lo )?(?:hacemos|hago|quieres)|que (?:hago|hacemos))\b/;
+const ASKS_WHY = /^¿?por que (?:(?:no|lo|la|los|las|te|me|nos) ){0,2}(?:necesitas|usas|haces|pides|dices|crees|piensas|eliges|descartas|buscas|vas|estas|eres)\b/;
 const POINTS_BACK = /\b(?:which (?:one|of|do you|would you)|cual|cuales|choose|pick|elige)\b/;
 
 const LEAD = /^¿?(?:(?:y|and|so|entonces) )?(?:(?:te referias|te refieres) a |(?:prefieres|quieres) (?:que )?|(?:pongo|uso|usamos|dejo|hago|abro) |(?:did you mean|do you mean|do you want|would you like|would you prefer|do you prefer|should i use|should we use|should i|should we|shall i) (?:to )?)/;
@@ -245,10 +246,12 @@ function extract(text, written) {
         const offer = /^¿?(?:want me|should i|shall i|do you want|quieres|lo hago)/.test(s.low) || s.other.offer(s.seen);
         const reader = TO_READER.test(s.low) || s.other.you(s.seen), picks = PICKS.test(s.low) || s.other.pick(s.seen);
         const told = RHETORICAL.test(s.low) || SELF_TOLD.test(s.low) || other.told(s.seen);
+        // "Why do you need access?" with the possible answers under it asks the person.
+        const listTells = SELF_TOLD.test(s.low) || (told && !reader && !ASKS_WHY.test(s.low));
         const answered = (following && (ANSWER.test(following.seen.toLowerCase()) || other.answered(following.seen, s.seen)
           || (told && kindOfSentence(following) === null)))
           // "What changed?" with its list under it: the list is the answer.
-          || (told && !picks && position === list.length - 1 && around.kids?.every((i) => sentences(i.text, other).every((x) => kindOfSentence(x) === null)));
+          || (listTells && !picks && position === list.length - 1 && around.kids?.every((i) => sentences(i.text, other).every((x) => kindOfSentence(x) === null)));
         // A bold question with its explanation under it is a title.
         const title = !offer && !reader && s.raw.startsWith("**") && /[?？]\*\*$/.test(s.raw) && following && !picks
           && !around.kids && !RECOMMENDS.test(following.low) && !/^(?:si me|if you)\b/.test(following.low) && kindOfSentence(following) === null;
@@ -282,15 +285,16 @@ function extract(text, written) {
 
   const taken = new Set(); // lists already given to a question above
   // A question right below that points back to the list: its items are what it offers, not requests of their own.
-  const pointedAt = (list, after) => {
+  const pointedAt = (list, after, own) => {
     const s = after && !after.items && sentences(after.text, other)[0];
-    return !!s && isQuestion(s) && (POINTS_BACK.test(s.low) || other.back(s.seen)) && asOptions(list, other) !== null;
+    return !!s && isQuestion(s) && (POINTS_BACK.test(s.low) || other.back(s.seen)) && asOptions(list, other) !== null
+      && !(own && (PICKS.test(s.low) || other.pick(s.seen)) && asOptions(own, other)); // it brings its own options
   };
   all.forEach((block, index) => {
     const fromEnd = all.length - 1 - index;
     const next = all[index + 1], prev = all[index - 1];
     if (block.items) {
-      if (taken.has(block) || pointedAt(block.items, next)) return;
+      if (taken.has(block) || pointedAt(block.items, next, all[index + 2]?.items)) return;
       for (const item of block.items) {
         const used = read(sentences(item.text, other), { kids: item.kids.length ? item.kids : null, listed: true, fromEnd, number: item.number, under: block.under });
         if (!used) for (const kid of below(item)) read(sentences(kid.text, other), { listed: true, fromEnd, under: label(item.text) });
