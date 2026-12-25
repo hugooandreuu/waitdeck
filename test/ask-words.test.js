@@ -459,3 +459,21 @@ test("everyday sentences of the eleven languages", () => {
     if (!wanted) assert.equal(readUrgency(done(text), NOW).level, 0, text);
   }
 });
+
+test("a list right under its question, with no blank line, never hides the question", () => {
+  for (const [text, wanted] of [
+    ["Which option works best?\n- Grid\n- List", "choice[Grid|List]"],
+    ["Which option works best?\n1. Grid\n2. List", "choice[Grid|List]"],
+    ["**Which option works best?**\n- Grid\n- List", "choice[Grid|List]"],
+    ["Which option works best?\r\n- Grid\r\n- List", "choice[Grid|List]"],
+    ["What database should we use?\n- Postgres\n- SQLite", "open"],
+    ["Welche Datenbank sollen wir verwenden?\n- Postgres\n- SQLite", "choice[Postgres|SQLite]"],
+    ["Quelle option préfères-tu ?\n- Grille (recommandée)\n- Liste", "choice[*Grille|Liste]"],
+    ["Какой вариант выбираешь?\n- Сетка\n- Список", "choice[Сетка|Список]"],
+    ["What changed?\n- The cache is cleared on start.\n- The tests pass.", ""],
+    ["Why did it fail?\n- The key had expired.\n\nIt is fixed now.", ""],
+  ]) {
+    assert.equal(shape(text), wanted, text);
+    assert.equal(readUrgency(done(text), NOW).level > 0, wanted !== "", text);
+  }
+});
