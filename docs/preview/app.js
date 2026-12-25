@@ -1017,8 +1017,9 @@
     if (!code || (code === 200 && !res?.result)) return "unknown";
     if (res?.detail === "check_thread_before_retry" || res?.error === "attempt_reused") { settle("check"); return "unknown"; }
     if (code === 200) { settle(null); return { delivered: "sent", queued: "queued", unsupported: "unsupported" }[res.result] ?? "failed"; }
-    // The server did not take this one, which says nothing of an earlier one that was already in doubt.
-    settle(before);
+    // The server did not take this one, which says nothing of an earlier one that was already in doubt. Unless it is the same
+    // server, which remembers every try that may have gone out: then this one never did.
+    settle(res?.detail === "not_sent" && t.run ? null : before);
     if (code === 401) { S.problem = "token"; return "token"; }
     return code === 403 ? "forbidden" : res?.error === "changed" ? "changed" : "failed";
   }

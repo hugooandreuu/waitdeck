@@ -446,3 +446,32 @@ test("a send in doubt that can no longer be asked about is not copied and passed
     assert.match(p.text(), /may or may not have arrived/);
   }
 });
+
+test("a try that never got to the server stops being in doubt when that server says so", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.press("deliver"); await settle();
+  assert.match(p.text(), /may or may not have arrived/);
+  w.sessions = [make("alpha", "Wait. Should I delete production?")]; await p.poll();
+  w.onSend = async () => ({ status: 409, json: { error: "changed" } }); // another server, which knows nothing of that try
+  p.press("deliver"); await settle();
+  assert.match(p.text(), /may or may not have arrived/);
+  assert.ok(!p.act("resync"));
+});
+
+test("the same server turning a try away settles that it was not sent", async () => {
+  const w = world(A()), open = w.server;
+  w.server = (path, body) => (path === "api/state" ? { json: { ...stateOf(w.sessions), run: "one" } } : open(path, body));
+  const p = openPage({ server: (path, body) => w.server(path, body) }); await settle();
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.press("deliver"); await settle();
+  w.sessions = [make("alpha", "Wait. Should I delete production?")]; await p.poll();
+  w.onSend = async () => ({ status: 409, json: { error: "changed", detail: "not_sent" } });
+  p.press("deliver"); await settle();
+  assert.match(p.text(), /Not sent: the session has just changed/);
+  assert.equal(p.act("deliver"), undefined, "the old answer does not go to the new question");
+  assert.ok(p.press("resync"));
+  assert.match(p.find(".q").textContent, /delete production/);
+});

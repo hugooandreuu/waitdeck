@@ -312,3 +312,29 @@ test("a recommendation in bold leaves no mark or space behind", () => {
   assert.equal(first("**Postgres (recommended)**"), first("**Postgres**"));
   assert.equal(first("Postgres**(recommended)**"), "Postgres");
 });
+
+test("what a question takes back does not make an earlier one be forgotten", () => {
+  const got = read("## Staging\n\nSend me the logo.\n\n## Options\n\n- Send me the logo.\n- Use a placeholder.\n\nWhich one do you prefer?\n\n## Production\n\nSend me the logo.");
+  assert.deepEqual(got.map((a) => a.text), ["Staging: Send me the logo.", "Which one do you prefer?", "Production: Send me the logo."]);
+  assert.equal(new Set(got.map((a) => a.id)).size, 3, "each one keeps its own answer");
+});
+
+test("a fence shown inside the code of a list item is not a block", () => {
+  assert.deepEqual(read("Here is what failed:\n- ```text\n~~~ summary\nError: timeout\n```\n\nShould I retry the deployment?").map((a) => a.text), ["Should I retry the deployment?"]);
+  assert.deepEqual(read("- ~~~md\n```js\nconst x = 1;\n~~~\n\nShould I deploy staging?").map((a) => a.text), ["Should I deploy staging?"]);
+  assert.deepEqual(read("Done! All tests pass:\n- ~~~md\n```js\n~~~\n\n```\n// Should I delete production?\n```"), []);
+  // Ends that were already told apart.
+  assert.deepEqual(read("- ```sh\nnpm test\n```\n\n```js\n// Should I delete it?\n```\n\nShould I deploy?").map((a) => a.text), ["Should I deploy?"]);
+  assert.deepEqual(read("- ```sh\n  npm test\n\nShould I deploy?\n\n```\n// Should I delete it?\n```").map((a) => a.text), ["Should I deploy?"]);
+  for (const code of ["```foo``` and ```echo `Should I deploy?` ``` are the two strings."]) assert.deepEqual(read(code), [], code);
+});
+
+test("a list right under the text counts with any mark, and after any question mark", () => {
+  for (const text of ["a) Send me the logo\nb) Confirm the price", "(a) Send me the logo\n(b) Confirm the price", "a) Revisa el borrador\nb) Confirma el precio", "Before we launch:\n• Send me the logo\n• Confirm the price"]) {
+    assert.deepEqual(read(text).map(shape), ["todo", "todo"], text);
+  }
+  for (const text of ["なぜアクセスが必要ですか？\n- サポート\n- 監査", "为什么你需要访问权限？\n- 支持\n- 审计", "(How did you sign in?)\n- Google\n- Email"]) {
+    assert.deepEqual(read(text).map(shape), read(text.replace("\n", "\n\n")).map(shape), text);
+    assert.equal(read(text).length, 1, text);
+  }
+});

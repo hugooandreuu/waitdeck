@@ -291,7 +291,7 @@ function extract(text, written) {
   const taken = new Set(); // lists already given to a question above
   let beforeList = 0; // how many there were when the last list began
   const takeBack = () => {
-    for (const ask of found.splice(beforeList)) for (const [whole, places] of seenText) if ([...places.values()].includes(ask)) seenText.delete(whole);
+    for (const ask of found.splice(beforeList)) for (const places of seenText.values()) for (const [where, a] of places) if (a === ask) places.delete(where);
   };
   all.forEach((block, index) => {
     const fromEnd = all.length - 1 - index;

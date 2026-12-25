@@ -98,7 +98,7 @@ function paragraphs(text) {
 function sentences(paragraph, other) {
   const own = other.marks(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, "…");
   // A list item starts a sentence. After a question mark a full stop would hide the question: "?." is not an end. The "•" says that its list comes next.
-  return clean(own.replace(/(\?[*_]{0,3}[ \t\r]{0,3})?\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, (_, asked) => (asked ? `${asked} • ` : ". "))).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+|(?<=[。？！])(?!$)/);
+  return clean(own.replace(/([?？]["'”’»)\]）」』*_]{0,3}[ \t\r]{0,3})?\n[ \t]{0,20}(?:[-*+•]|\d{1,3}[.)]|\(?[a-hA-H]\))[ \t]+/g, (_, asked) => (asked ? `${asked} • ` : ". "))).replace(/^(?:[-+*•] |\d{1,3}[.)] |\(?[a-hA-H]\) )/, "").split(/(?<=[.?!])\s+|(?<=[?？]["'”’»)\]）」』]{1,3})\s+(?=• )|(?<=[。？！])(?!$|["'”’»)\]）」』]{1,3} • )/);
 }
 
 /** The date written right after "before", "antes del" and friends. */

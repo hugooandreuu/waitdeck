@@ -53,15 +53,28 @@
   }
   // As in Markdown: a fence of the same kind, at least as long, with nothing around it and less than four spaces further in.
   const closes = (f, open) => f.bare && f.lead <= open.lead + 3 && f.mark[0] === open.mark[0] && f.mark.length >= open.mark.length;
+  /** Whether every block that these fences open is also closed by one of them. */
+  function pairUp(fences) {
+    let inner = null;
+    for (const f of fences) if (!inner) inner = f; else if (closes(f, inner)) inner = null;
+    return !inner;
+  }
   /** Whether a block that opened in a list item has its own end further on. If the fences left pair up among themselves, none of them is its end. */
   function endsLater(open, fences, from) {
+    const left = fences.slice(from, from + 60).map((f) => f.fence); // bounded: a text can hold thousands
+    const end = left.findIndex((f) => closes(f, open));
+    if (end < 0) return false;
+    // Only one of the two readings leaves no block open: that one. A fence shown inside the code is not a block.
+    const closed = pairUp(left.slice(end + 1));
+    if (closed !== pairUp(left)) return closed;
     let inner = null, own = 0;
-    for (let i = from; i < fences.length && i < from + 60; i++) { // bounded: a text can hold thousands
-      const f = fences[i].fence;
+    for (const f of left) {
       if (inner) { if (closes(f, inner)) inner = null; } else if (closes(f, open)) own++; else inner = f;
     }
     return own % 2 === 1;
   }
+  /** More "```code```" after the first one of a line, as plain spans of code. */
+  const inlineCode = (line) => line.replace(/(?<!`)```(?!`)([^\n]{0,500}?)(?<!`)```(?!`)/g, (_, code) => `\`${code.replaceAll("`", "")}\``);
   /** A line that starts with "```code```": nothing else in it, a bare fence line; with words after it, one plain span of code. */
   function codeLine(line) {
     const m = FENCE.exec(line);
@@ -69,7 +82,7 @@
     const end = line.indexOf(m[2], m[0].length);
     if (end < 0) return line;
     if (!m[1].trim() && !line.slice(end + m[2].length).trim()) return "```";
-    return m[2][0] === "~" ? line : `${m[1]}\`${line.slice(m[0].length, end).replaceAll("`", "")}\`${line.slice(end + m[2].length)}`;
+    return m[2][0] === "~" ? line : `${m[1]}\`${line.slice(m[0].length, end).replaceAll("`", "")}\`${inlineCode(line.slice(end + m[2].length))}`;
   }
   /**
    * The text with each fenced block of code reduced to one bare fence line. It has to see the text from its start: cut first, the end of a block looks like its beginning.

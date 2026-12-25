@@ -171,7 +171,7 @@ test("a reply to something the agent no longer says does not go out", async () =
     assert.equal((await post(deck, { id, text: "yes", rev, attempt: "one" })).json().result, "delivered");
     list = list.map((s) => (s.id === id ? { ...s, lastText: "Something else. Should I delete it?" } : s)); // the page has not read it yet
     const late = await post(deck, { id, text: "yes", rev, attempt: "two" });
-    assert.deepEqual([late.status, late.json()], [409, { error: "changed" }]);
+    assert.deepEqual([late.status, late.json()], [409, { error: "changed", detail: "not_sent" }]);
     assert.equal(got, 1);
     assert.equal((await post(deck, { id, text: "yes", rev, attempt: "one" })).json().result, "delivered"); // what became of the first try
     assert.equal(got, 1);
