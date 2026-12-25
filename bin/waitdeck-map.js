@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { connector, install, keepPid, places, readStartup, removeStartup, renewKey, sameFolder, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
+import { connector, install, inT3Code, keepPid, places, readStartup, removeStartup, renewKey, sameFolder, setResume, status, uninstall, writeStartup } from "../src/map/install.js";
 import { createMapService, isRunning, readConfig } from "../src/map/service.js";
 import { toolsLang } from "../src/lang.js";
 import { ask } from "../src/map/sign.js";
@@ -19,15 +19,15 @@ A live map of your open threads: inside T3 Code, or in your browser with Claude 
 
   waitdeck-map open          show the map in your browser; T3 Code is not needed
 
-  waitdeck-map install       Windows: copy the program to ~/.waitdeck/app, start it now and at sign-in
+  waitdeck-map install       copy the program to ~/.waitdeck/app, start it now and at sign-in
   waitdeck-map uninstall     remove all that and the permission to resume; the port and key stay, unless --all
-  waitdeck-map status
+  waitdeck-map status        whether it is ready, and if not, what to do next
   waitdeck-map allow-resume  let the map's "Resume" button send "sigue" (or "continue") to a thread when you press it
   waitdeck-map no-resume
 
-  waitdeck-map mcp           the connector: add this command in T3 Code, Settings, MCP servers
+  waitdeck-map mcp           the connector T3 Code runs: install says where to add it
   waitdeck-map serve         the local service the map reads (the connector starts it when needed)
-  waitdeck-map autostart     Windows: start the service when you sign in
+  waitdeck-map autostart     start the service when you sign in
   waitdeck-map no-autostart
 
   --home DIR, --startup DIR   use other folders (for trials)
@@ -79,17 +79,47 @@ async function servesBrowser() {
   } catch { return true; } // slow is not old: the page says what happens
 }
 
-/** What to type in T3 Code, and where. */
+const WHERE = "T3 Code, Settings > Tools > MCP servers";
+const again = (word, script = SELF) => `node "${script}" ${[word, ...at.flags.map((w) => (w.startsWith("--") ? w : `"${w}"`))].join(" ")}`;
+
+/** What to type in T3 Code, and where. Each value starts its line: T3 Code keeps the spaces in front of an argument. */
 function sayConnector() {
   const { name, command: program, args } = connector(at);
+  const state = inT3Code(at);
+  if (state === "added") return console.log(`
+T3 Code already has it: nothing else to do. No "Map" thread yet? Write "open the map" in a new one and pin it.`);
+  if (state === "off") return console.log(`
+T3 Code has it, turned off: turn it on in ${WHERE}. Then write "open the map" in a new thread.`);
   console.log(`
-T3 Code has no command to add an MCP server, so add it once in T3 Code, Settings, MCP servers
-(if you already have one for the map, change that one instead):
-  Name:      ${name}
-  Command:   ${program}
-  Arguments, one by one:
-${args.map((word) => `    ${word}`).join("\n")}`);
+One step left, once, in ${WHERE}:
+  ${state === "other" ? `"${name}" runs something else there: press "Edit" on it and put` : `press "Add server", keep "Command" and put`}
+
+Name
+${name}
+
+Command
+${program}
+
+Arguments, one per line, without quotes
+${args.join("\n")}
+
+Save, write "open the map" in a new thread and pin it.
+Check it with: ${again("status", at.script)}`);
 }
+
+/** The first thing that keeps the map from working inside T3 Code, said in the first line. */
+function ready(s) {
+  if (!s.installed) return `no. Run: ${again("install")}`;
+  // from here on the installed copy is the one to name: this one may be in a folder that npx throws away
+  const install = again("install", at.script);
+  if (s.autostart !== "installed copy" || !s.running) return `no. Run again: ${install}`;
+  if (s.t3 === "added") return `yes. In a new T3 Code thread, write "open the map".`;
+  if (s.t3 === "off") return `no. Turn waitdeck-map on in ${WHERE}.`;
+  if (s.t3 === "unknown") return `unknown: T3 Code's settings could not be read. Look for waitdeck-map in ${WHERE}; "install" says what to put.`;
+  return `no. ${s.t3 === "other" ? "Change" : "Add"} waitdeck-map in ${WHERE}; to see what to put, run: ${install}`;
+}
+const IN_T3 = { added: "added", off: "added, turned off", other: "runs something else", missing: "not added", unknown: "unknown" };
+const SYSTEMS = ["win32", "darwin", "linux"];
 
 async function run() {
   if (command === "serve") {
@@ -110,29 +140,33 @@ async function run() {
     const url = writeMapPage(env);
     console.log(await openPage(url) ? "Opened in your browser." : `Open this file in your browser: ${url}`);
   } else if (command === "autostart" || command === "no-autostart") {
-    if (process.platform !== "win32") die("Only on Windows for now. Elsewhere, add \"waitdeck-map serve\" to your session's startup.");
-    if (command === "autostart") { writeStartup(at, SELF); console.log(`Done: ${at.startup}`); } else { removeStartup(at); console.log("Removed."); }
+    if (!SYSTEMS.includes(process.platform)) die("Not on this system. Add \"waitdeck-map serve\" to your session's startup.");
+    if (command === "autostart") { writeStartup(at, SELF); console.log(`Done: ${at.startup}`); } else console.log(removeStartup(at) ? "Removed." : "There was nothing to remove.");
   } else if (command === "install") {
-    if (process.platform !== "win32") die(`Installing is not tested on this system yet, so nothing was changed. By hand:
+    if (!SYSTEMS.includes(process.platform)) die(`There is no installer for this system, so nothing was changed. By hand:
   1. Keep this folder somewhere it will stay.
-  2. In T3 Code, Settings, MCP servers, add command "${process.execPath}" with arguments "${SELF}" and "mcp".
+  2. In ${WHERE}, add command "${process.execPath}" with arguments "${SELF}" and "mcp".
   3. To have it on after a restart, add "${process.execPath} ${SELF} serve" to your session's startup.`);
     await install(at, { port, log: console.log });
     console.log(`Installed in ${at.app}. The service is running and will start when you sign in.`);
+    if (process.platform === "linux") console.log("Without a desktop session it does not start by itself: T3 Code starts it when you ask for the map.");
     sayConnector();
   } else if (command === "uninstall") {
-    if (process.platform !== "win32") die("Nothing to uninstall on this system: remove the startup line and the MCP server you added by hand.");
+    if (!SYSTEMS.includes(process.platform)) die("Nothing to uninstall on this system: remove the startup line and the MCP server you added by hand.");
     const done = await uninstall(at, { all: values.all, log: console.log });
     console.log(done.length ? `Removed: ${done.join(", ")}.` : "There was nothing to remove.");
-    console.log("In T3 Code, Settings, MCP servers, remove the map's server (waitdeck-map) if you added it.");
+    console.log(`In ${WHERE}, remove waitdeck-map if you added it.`);
   } else if (command === "allow-resume" || command === "no-resume") {
     await setResume(at, command === "allow-resume");
     console.log(command === "allow-resume" ? "Allowed: the map's \"Resume\" button may send \"sigue\" (\"continue\" in English) to a thread, only when you press it." : "Off: the map cannot send anything to your threads.");
   } else if (command === "status") {
-    const s = await status(at);
-    console.log(`Installed:        ${s.installed ? "yes" : "no"}
+    let s;
+    try { s = await status(at); } catch (error) { die(`Ready:            no. ${error.message}`); }
+    console.log(`Ready:            ${ready(s)}
+Installed:        ${s.installed ? "yes" : "no"}
 Start at sign-in: ${s.autostart === "off" ? "no" : `yes (${s.autostart})`}
 Service:          ${s.running ? "running" : "stopped"}
+T3 Code:          ${IN_T3[s.t3]}
 Resume allowed:   ${s.resume ? "yes" : "no"}`);
   } else { console.log(HELP); if (command && command !== "help") process.exit(1); }
 }

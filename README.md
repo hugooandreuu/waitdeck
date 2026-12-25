@@ -74,15 +74,16 @@ node bin/waitdeck-map.js open
 
 A click on a T3 Code thread opens it. On a Claude Code or Codex session it copies the terminal command that takes you back to it.
 
-Do not share the file `~/.waitdeck/map.html` nor the "Map" thread of T3 Code: they hold the key that lets the page read your thread titles on this computer. The map is an early version, tried only on Windows.
+Do not share the file `~/.waitdeck/map.html` nor the "Map" thread of T3 Code: they hold the key that lets the page read your thread titles on this computer. The map is an early version. It has been used with T3 Code only on Windows; on macOS and Linux it has only been through the automated tests.
 
 <details>
 <summary>Inside T3 Code, as one of its own threads</summary>
 
-1. On Windows, run `node bin/waitdeck-map.js install`. It copies the program to `~/.waitdeck/app`, turns it on and starts it when you sign in. It ends by telling you what to type in T3 Code, Settings, MCP servers.
-2. Start a thread called "Map", write "open the map" and pin it. You only do this once.
+1. Run `npx -p github:hugooandreuu/waitdeck waitdeck-map install` (or `node bin/waitdeck-map.js install` from a clone). It copies the program to `~/.waitdeck/app`, turns it on and starts it when you sign in: a Startup file on Windows, a LaunchAgent on macOS, an autostart entry on a Linux desktop.
+2. In T3 Code, go to Settings > Tools > MCP servers > Add server, and copy the three values `install` printed: name, command and arguments (one per line).
+3. Start a thread called "Map", write "open the map" and pin it. You only do this once.
 
-`uninstall` removes the program, its start at sign-in and the permission to resume. It keeps the port and the key, so that the "Map" thread works again if you reinstall; `uninstall --all` deletes those too. `status` tells you what is on. On macOS and Linux `install` changes nothing and prints the steps to do by hand.
+`uninstall` removes the program, its start at sign-in and the permission to resume. It keeps the port and the key, so that the "Map" thread works again if you reinstall; `uninstall --all` deletes those too. `status` says in its first line whether it is ready, and if not, what to do next. Run `install` on the computer where T3 Code's server runs, which has to be the one you look at it from. Installed with `npx` and have no clone? Write `npx -p github:hugooandreuu/waitdeck waitdeck-map` wherever this page says `node bin/waitdeck-map.js`.
 
 **The Resume button.** A thread that was cut off or ran out of quota can be told to go on from the map. It is off until you run `node bin/waitdeck-map.js allow-resume`, it only exists for T3 Code threads, and it only sends "continue" (or "sigue") when you press it.
 

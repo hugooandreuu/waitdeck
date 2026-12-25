@@ -39,7 +39,8 @@ export function run(cmd, args, { input, timeoutMs = 5_000, cwd, windowsVerbatimA
 /** No -wal and no -journal next to it: nobody has the database open, so its file cannot change under us. */
 export const atRest = (file) => !existsSync(file + "-wal") && !existsSync(file + "-journal");
 
-export function openDatabase(file) {
+/** node:sqlite, loaded only when it is needed. */
+export function sqlite() {
   // Node 22 may emit an experimental warning when this built-in is first loaded.
   const emit = process.emitWarning;
   let DatabaseSync;
@@ -53,6 +54,11 @@ export function openDatabase(file) {
   } finally {
     process.emitWarning = emit;
   }
+  return DatabaseSync;
+}
+
+export function openDatabase(file) {
+  const DatabaseSync = sqlite();
   // With a -wal but no -shm, opening it would create the -shm: whoever had it open closed badly, and only they should mend it.
   if (existsSync(file + "-wal") && !existsSync(file + "-shm")) throw adapterError("not_running");
   // Reading a WAL database at rest would leave -wal and -shm files in somebody else's folder. "immutable" does not.
