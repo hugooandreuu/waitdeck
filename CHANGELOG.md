@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A list right under its question no longer hides the question, also when the answer opens with it.
+- Text inside a code block no longer turns into questions or urgency, also with one block inside another, and tables written on Windows are read as tables.
+- "My recommendation" in Spanish, "o qué" and "setiembre" are understood, and a date keeps the year it was written with.
+- Ctrl+Enter does what the button says: if the agent has moved on, it copies the reply instead of sending it.
+- The project or agent you chose stays chosen when its last session goes away.
+- Two sessions without a folder no longer count as one reviewing the other, unless they share a thread.
+- README: the round comes first and the map after it.
 - Eleven languages, the same ones as T3 Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish and Chinese. It starts in the one you chose in T3 Code or Claude Code, and the page can change it. The nine new ones have not been read by a native speaker yet.
 - Questions, requests and dates such as "before Friday" are found in those eleven languages too, not only in English and Spanish, where it still works best.
 - A public page with the round and the map working on invented data, and the ways to download Waitdeck.
