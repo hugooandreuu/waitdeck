@@ -107,6 +107,7 @@ test("the box of a card keeps the same promise", async () => {
   p.submit(".reply"); await settle();
   assert.equal(p.type(".reply textarea", "yes!"), false);
   p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 2);
   assert.deepEqual(p.sent()[1], p.sent()[0]);
   assert.ok(p.sent()[0].rev);
   p.press("cardAbsent");
@@ -238,6 +239,7 @@ test("asking again about a try keeps the moment it was written for", async () =>
   p.submit(".reply"); await settle();
   w.sessions = [make("alpha", "Should I delete production?")]; await p.poll();
   p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 2);
   assert.deepEqual(p.sent()[1], p.sent()[0]);
 });
 
@@ -331,6 +333,7 @@ test("the card and the round share one try: what is in doubt in one is in doubt 
     assert.equal(p.find(".reply2 textarea").value, "maybe");
     w.onSend = answers({ result: "delivered" });
     p.press("deliver"); await settle();
+    assert.equal(p.sent().length, 2);
     assert.deepEqual(p.sent()[1], p.sent()[0]);
     assert.equal(p.find(".reply2 textarea").value, "No", "what the round had is still there");
     assert.equal(JSON.parse(session.getItem("waitdeck.drafts"))["t3:alpha"], undefined);
@@ -409,4 +412,22 @@ test("with no sessions yet the language can still be chosen", async () => {
   const p = await w.open();
   p.type("[data-act=lang]", "es");
   assert.match(p.text(), /Aún no hay sesiones|sesiones/);
+});
+
+test("when the agent has moved on, Ctrl+Enter copies, as the button and the hint say", async () => {
+  const copied = [], w = world(A()), p = await w.open({ clipboard: async (t) => { copied.push(t); } });
+  await toReply(p, "t3:alpha");
+  assert.match(p.find(".shortcuts").textContent, /Ctrl Enter Send/);
+  w.sessions = [make("alpha", "Should I delete production?")]; await p.poll(); p.wait(1000);
+  assert.doesNotMatch(p.find(".shortcuts").textContent, /Send/);
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.deepEqual(copied, ["Yes"]);
+  assert.equal(p.sent().length, 0);
+});
+
+test("the chosen project keeps its place in the list when its last session goes", async () => {
+  const w = world({ ...A(), project: "one" }, { ...B(), project: "two" }), p = await w.open();
+  p.type("[data-act=project]", "one");
+  w.sessions = [{ ...B(), project: "two" }]; await p.poll();
+  assert.ok(p.find("[data-act=project]"), "there is a way back");
 });

@@ -45,7 +45,7 @@
 
   /** The language of a text, or null when it does not say. Code does not count, it is always in English; nor does what is quoted, unless there is nothing else to go by. */
   function langOf(text) {
-    const whole = String(text ?? "").slice(-20000).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")).replace(EST, " "), bare = whole.replace(QUOTED, " ");
+    const whole = String(text ?? "").slice(-20000).replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")).replace(EST, " "), bare = whole.replace(QUOTED, " ");
     const written = /\p{L}/u.test(bare) ? bare : whole, plain = written.toLowerCase(), words = wordsOf(plain), home = homeOf(plain);
     const common = wordsOf(written).filter((w) => /^\p{Ll}/u.test(w)); // no names
     // French leaves a space before these marks: "On déploie ?". "Ready on staging ?" and "Arreglé la tabla ?" are not French.

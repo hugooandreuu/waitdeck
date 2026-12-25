@@ -773,3 +773,8 @@ test("a failed resume says so in words, also in a browser tab", () => {
     assert.ok(page.texts().some((x) => String(x).includes("Codex")));
   }
 });
+
+test("groups without a name do not take the map down, and code never becomes a line", () => {
+  assert.equal(buildMap({ sessions: [thread("a", {}, { groupId: "1" }), thread("b", {}, { groupId: "2" })], now: NOW }).projects[0].groups.length, 2);
+  for (const code of ["```js\nconst x = '```';\nsecret()\n```", "````md\n```\nsecret()\n```\n````", "~~~\n```\nsecret()\n~~~", "- ```js\n  secret()\n  ```"]) assert.equal(lineOf(`${code}\n\nAll of it is done and published.`), "All of it is done and published.");
+});

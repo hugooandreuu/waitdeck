@@ -313,15 +313,16 @@
     const n = (b) => v.near.filter((x) => x.b === b).length;
     const tabs = [["waiting", n("waiting"), T.fWaiting], ["working", n("working"), T.fWorking], ["done", n("done"), T.fDone], ["all", v.near.filter((x) => x.b !== "closed").length, T.fAll]];
     const select = (act, label, any, list, value) => h("select", { "data-act": act, "aria-label": label, value, k: act }, h("option", { value: "" }, any), list.map(([id, name]) => h("option", { value: id }, name)));
-    const projects = [...new Set(v.all.map((x) => x.s.project))].filter(Boolean).sort(), agents = [...new Set(v.all.map((x) => x.s.harness))];
+    // What is chosen stays in its list even when its last session is gone, or there would be no way back to the rest.
+    const projects = [...new Set([...v.all.map((x) => x.s.project), S.project])].filter(Boolean).sort(), agents = [...new Set([...v.all.map((x) => x.s.harness), S.agent])].filter(Boolean);
     return h("header.top", { k: "top" },
       h("h1", null, T.appTitle),
       h("div.tabs", { role: "group", "aria-label": T.filterBy }, tabs.map(([id, c, label]) =>
         button("filter", { "data-v": id, "aria-pressed": String(S.filter === id), k: id }, h("b", null, c), typeof label === "function" ? label(c) : label))),
       h("div.find", null,
         h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search, "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }),
-        projects.length > 1 && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
-        agents.length > 1 && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
+        (projects.length > 1 || S.project) && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
+        (agents.length > 1 || S.agent) && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
         languages()));
   }
   const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
@@ -609,6 +610,8 @@
     return rec.text != null && rec.base === baseOf(e) ? rec.text : madeText(e); // what you edited by hand lasts until you change an answer
   }
   const OVER = new Set(["sent", "queued", "demo", "gone"]); // nothing left to go back to
+  // The agent has moved on: its reply can be taken by hand, but no longer sent. Unless a try is in doubt, which can still be asked about.
+  const onlyCopy = (e) => !S.round.busy && !!changed(e) && !(doubtIn(e) && liveOf(e));
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
   function startRound(first) {
@@ -842,7 +845,7 @@
     const remade = !doubt && !R.busy && rec.text != null && rec.base !== baseOf(e) && rec.text !== text; // an answer changed after editing by hand
     const hint = R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${T.sendUnknown(app)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
       : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
-    const main = doubt === "check" ? null : c && !(doubt && s) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
+    const main = doubt === "check" ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
     return h("article.q.reply2", { k: `r:${e.id}:${e.sig}`, "data-dir": R.dir, class: R.full ? "with" : "" },
       h("div.stub", null, h("b", null, n), h("em", null, T.round.answers(n))),
@@ -874,7 +877,7 @@
       after.length > 0 && h("ol.pile", { k: "pile", "aria-label": T.then }, some.map((x, i) => h("li", { k: x.id, style: { "--i": i } }, h("span.stub", null, ticksOf(x.asks.length)), h("b", null, x.title),
         h("span", null, [T.round.asks(x.asks.length), dueText(x)].filter(Boolean).join(", ")))), after.length > some.length && h("li.rest2", null, T.round.moreAgents(after.length - some.length))),
       h("p.shortcuts", { k: "keys" }, (ask ? [ask.kind === "choice" && [`1-${ask.options.length}`, T.round.keyPick], ask.kind === "yesno" && [`${T.round.yesKey} ${T.round.noKey}`, T.round.keyPick], ask.kind === "todo" && ["1", T.round.done], ["Enter", T.round.keyConfirm], ["← →", T.round.keyMove], ["r", T.round.keyWrite], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]
-        : [["Ctrl Enter", canReply(e) ? T.send : T.round.copyOnly], ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
+        : [doubtIn(e) !== "check" && ["Ctrl Enter", canReply(e) && !onlyCopy(e) ? T.send : T.round.copyOnly], ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
   }
 
   // Enter that only accepts a word of an input method. Safari says it with the old code.
@@ -883,7 +886,7 @@
     const t = ev.target, area = t.nodeName === "TEXTAREA", { R, ask } = here(), k = ev.key.toLowerCase(), act = t.closest?.("[data-act]")?.dataset.act;
     if (composing(ev)) return;
     if (k === "enter" && ev.repeat && !(area && !ev.ctrlKey && !ev.metaKey && (!ask || ev.shiftKey))) return ev.preventDefault(); // held down, it only writes new lines
-    if (k === "enter" && (ev.ctrlKey || ev.metaKey) && !ask && R.queue[R.at]) { ev.preventDefault(); return deliver(); }
+    if (k === "enter" && (ev.ctrlKey || ev.metaKey) && !ask && R.queue[R.at]) { ev.preventDefault(); return onlyCopy(R.queue[R.at]) ? copyReply() : deliver(); }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const move = { arrowleft: back, arrowright: () => { const { e } = here(); if (ask) answerText(ask, answerOf(e, ask), e.lang) ? confirm() : skip(); } }[k];
     if (area) {

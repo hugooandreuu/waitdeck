@@ -212,3 +212,27 @@ test("the recommended option is the one the agent names", () => {
   assert.equal(between("I recommend to wait for the review.", "Deploy now", "Wait for the review"), "Wait for the review");
   assert.equal(between("Recomiendo esperar antes de borrar.", "Borrar la tabla", "Nada"), undefined);
 });
+
+test("code asks nothing, however its block is fenced", () => {
+  const F = "```", Q = "Which do you prefer, A or B?";
+  for (const code of [`${F}js\n// ${Q}\n${F}`, `${F}md\n~~~\n${Q}\n${F}`, `~~~\n${F}\n${Q}\n~~~`, `${F}md\n${F}js\n${Q}\n${F}`, `${F}\`md\n${F}\n${Q}\n${F}\n${F}\``, `- ${F}sh\n  ${Q}\n  ${F}`, `${F}\r\n${Q}\r\n${F}\r`, `${F}\n${Q}`])
+    assert.deepEqual(read(`Done.\n\n${code}`), [], code);
+  // What comes after the block still counts, also when the text is so long that the block began before the part that is read.
+  assert.deepEqual(read(`${F}\n${`${Q}\n`.repeat(900)}${F}\n\nShould I deploy it?`).map((a) => a.text), ["Should I deploy it?"]);
+  assert.deepEqual(read(`${F}npm test${F}\nShould I deploy it?`).map(shape), ["yesno"]);
+});
+
+test("a table with Windows line endings asks nothing", () => {
+  assert.deepEqual(read("Done.\r\n\r\n| Q | A |\r\n|---|---|\r\n| Which do you prefer? | x |\r\n\r\nAll good."), []);
+  assert.deepEqual(readAsks({ state: "done", lastActivityAt: WRITTEN, lastText: "Which one?\r\n\r\n1. Red\r\n2. Blue" }, NOW).map(shape), ["choice[Red|Blue]"]);
+});
+
+test("a list that opens the answer is the options of the question below, not requests", () => {
+  for (const before of ["", "## Options\n\n", "Two ways:\n\n"])
+    assert.deepEqual(read(`${before}- Send me the logo\n- Use a placeholder\n\nWhich one do you prefer?`).map(shape), ["choice[Send me the logo|Use a placeholder]"]);
+});
+
+test("«mi recomendación» with its accent marks the option, and «o qué» is not one", () => {
+  assert.deepEqual(read("¿Cuál prefieres?\n\n1. Postgres (mi recomendación)\n2. SQLite").map(shape), ["choice[*Postgres|SQLite]"]);
+  assert.deepEqual(read("¿Prefieres React o qué?").map(shape), ["open"]);
+});

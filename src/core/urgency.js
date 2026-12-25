@@ -34,7 +34,7 @@ export const RHETORICAL = /^(?:why|how did|por que)\b|^¿por que\b/;
 export const SELF_TOLD = /^¿?(?:que (?:ha|he) (?:cambiado|pasado|hecho)|what (?:changed|happened|did i)|so what|the result|el resultado)\b/;
 
 const WEEKDAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
-const MONTHS = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
+const MONTHS = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
 const EN_MONTH = "(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\b\\.?";
 const ES_MONTH = "(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|abr|ago|dic)\\b";
 const LIMIT = /\b(?:before|by|until|no later than|due(?: on)?|deadline(?: is)?|antes del?|para el|hasta el|como tarde|a mas tardar)\b/g;
@@ -64,6 +64,25 @@ export const cut = (t, n = 280) => (t.length <= n ? t : `${t.slice(0, n - 1).tri
 export const dayNumber = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
 export const isoDay = (n) => new Date(n * DAY).toISOString().slice(0, 10);
 
+/**
+ * The text with each fenced block of code reduced to one bare fence line. It has to see the text from its start: cut first, the end of a block looks like its beginning.
+ * As in Markdown, only a fence of the same kind, at least as long and with nothing behind it closes a block, so one block can show another.
+ */
+export function withoutCode(text) {
+  const out = [];
+  let open = "";
+  for (const line of text.split(/\r?\n/)) {
+    const mark = /^[ \t]*(?:(?:[-*+]|\d{1,3}[.)])[ \t]+)?(`{3,}|~{3,})/.exec(line), rest = mark && line.slice(mark[0].length);
+    if (open) {
+      if (mark && mark[1][0] === open[0] && mark[1].length >= open.length && !rest.trim()) open = "";
+    } else if (mark && !rest.includes(mark[1][0] === "`" ? "`" : "~~~")) { // "```npm test```" is a line of text
+      open = mark[1];
+      out.push("```");
+    } else out.push(line);
+  }
+  return out.join("\n");
+}
+
 /** The lines of a text without its Markdown tables, with or without pipes at the edges. */
 export function proseLines(text) {
   const out = [];
@@ -80,15 +99,7 @@ export function proseLines(text) {
 /** Paragraphs the agent wrote itself: no fenced code, no quoted lines, no tables. */
 function paragraphs(text) {
   const kept = [];
-  let fenced = false;
-  for (const line of proseLines(text.slice(-MAX_TEXT))) {
-    const trimmed = line.trimStart();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      if (trimmed.indexOf(trimmed.slice(0, 3), 3) === -1) fenced = !fenced;
-      continue;
-    }
-    if (!fenced && !trimmed.startsWith(">")) kept.push(line);
-  }
+  for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) if (!/^\s*(?:```|~~~|>)/.test(line)) kept.push(line);
   return kept.join("\n").split(/\n[ \t\r]*\n/).filter((p) => p.trim());
 }
 

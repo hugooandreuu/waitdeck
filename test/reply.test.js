@@ -118,3 +118,7 @@ test("the language of a long hostile text is found quickly", () => {
     assert.ok(performance.now() - start < 1000, JSON.stringify(piece));
   }
 });
+
+test("a «¿» inside code does not change the language of the reply", () => {
+  for (const [a, b] of [["```", "```"], ["~~~", "~~~"], ["````\n```\n```", "````"]]) assert.equal(langOf(`The page is ready.\n\n${a}\n¿Qué es esto?\n${b}\n\nShould I publish it?`), "en", a);
+});

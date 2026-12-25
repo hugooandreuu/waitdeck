@@ -43,6 +43,7 @@ test("the ruler: now is at the right, older is further left, marks never collide
   assert.equal(spanFor(400 * DAY), 30 * DAY);
   for (const width of [330, 620]) for (const span of [3 * HOUR, DAY, 3 * DAY, 30 * DAY]) {
     const xs = ticks(span, width).map((a) => place(a, span) * width);
+    assert.ok(xs.length >= 2, `${span} in ${width}`);
     xs.forEach((x, i) => i && assert.ok(xs[i - 1] - x >= 24));
   }
 });

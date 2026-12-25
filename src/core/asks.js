@@ -3,7 +3,7 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, CLOSER, TO_READER, proseLines,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, CLOSER, TO_READER, proseLines, withoutCode,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 import { elsewhere, SINGLE } from "./ask-words.js";
@@ -37,7 +37,7 @@ const POINTS_BACK = /\b(?:which (?:one|of|do you|would you)|cual|cuales|choose|p
 const LEAD = /^¿?(?:(?:y|and|so|entonces) )?(?:(?:te referias|te refieres) a |(?:prefieres|quieres) (?:que )?|(?:pongo|uso|usamos|dejo|hago|abro) |(?:did you mean|do you mean|do you want|would you like|would you prefer|do you prefer|should i use|should we use|should i|should we|shall i) (?:to )?)/;
 
 const RECOMMENDS = /\b(?:(?:i would|i'd|i) (?:go with|recommend|suggest|pick|choose|lean towards?)|my (?:recommendation|pick|vote)|(?:yo )?(?:recomiendo|recomendaria|iria (?:con|a por)|elegiria|usaria|me quedo con)|mi (?:recomendacion|voto))\b/;
-const TAGGED = / ?[([](?:recommended|recomendad[oa]|my (?:pick|recommendation)|i(?:'d| would) (?:go with this|pick this|choose this)|mi recomendacion|empfohlen|recommandée?|polecan[aey]|recomendad[oa]|рекомендуется|рекомендую|rekommenderas|推奨|おすすめ|추천|推荐)[)\]]|(?:（|\()(?:推奨|おすすめ|お勧め|추천|推荐)(?:）|\))| ?[-–—:,] (?:recommended|recomendad[oa])\.?$/i;
+const TAGGED = / ?[([](?:recommended|recomendad[oa]|my (?:pick|recommendation)|i(?:'d| would) (?:go with this|pick this|choose this)|mi recomendaci[oó]n|empfohlen|recommandée?|polecan[aey]|recomendad[oa]|рекомендуется|рекомендую|rekommenderas|推奨|おすすめ|추천|推荐)[)\]]|(?:（|\()(?:推奨|おすすめ|お勧め|추천|推荐)(?:）|\))| ?[-–—:,] (?:recommended|recomendad[oa])\.?$/i;
 const ORDINALS = [/\b(?:first|primer[oa]?)\b/, /\b(?:second|segund[oa])\b/, /\b(?:third|tercer[oa]?)\b/, /\b(?:fourth|cuart[oa])\b/, /\b(?:fifth|quint[oa])\b/, /\b(?:sixth|sext[oa])\b/];
 const SMALL_WORDS = new Set(["the", "and", "with", "for", "this", "that", "one", "option", "opcion", "los", "las", "una", "con", "por", "para", "que", "del", "would", "recommend", "recomiendo"]);
 
@@ -52,15 +52,10 @@ const below = (item) => item.kids.flatMap((k) => [k, ...below(k)]);
 /** The answer as paragraphs and lists. Code, quotes, tables and headings are left out; `under` = the heading or short label above. */
 function blocks(text, other) {
   const out = [];
-  let fenced = false, open = null, list = null, under = "";
-  for (const line of proseLines(text.slice(-MAX_TEXT))) {
+  let open = null, list = null, under = "";
+  for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) {
     const trimmed = line.trim();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      if (trimmed.indexOf(trimmed.slice(0, 3), 3) === -1) fenced = !fenced;
-      open = list = null;
-      continue;
-    }
-    if (fenced) continue;
+    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) { open = list = null; continue; }
     if (!trimmed) { open = null; continue; } // a list goes on across blank lines
     if (trimmed.startsWith(">") || trimmed.startsWith("|") || /^#{1,6} /.test(trimmed)) {
       if (trimmed.startsWith("#")) under = label(trimmed.replace(/^#{1,6} /, ""));
@@ -197,7 +192,7 @@ function eitherOr(s) {
   const [a, b] = parts.map((p) => p.replace(/^(?:a|que) /i, "").trim());
   const clear = (p) => p && p.length <= 60 && p.split(" ").length <= 6 && !/[,;:()…]/.test(p);
   const tail = / (?:for|in|on|to|with|para|en|con|de) /i;
-  if (!clear(a) || !clear(b) || /^(?:not?|something else|otra cosa|what|que)\b/i.test(b) || (tail.test(b) && !tail.test(a))) return null;
+  if (!clear(a) || !clear(b) || /^(?:not?|something else|otra cosa|what|que)\b/.test(fold(b)) || (tail.test(b) && !tail.test(a))) return null;
   return [a, b].map((t) => ({ text: t, recommended: false, full: fold(t) }));
 }
 
@@ -286,12 +281,16 @@ function extract(text, written) {
   };
 
   const taken = new Set(); // lists already given to a question above
-  const pending = new Set(); // lists that a question below points back to: not requests of their own
+  // A question right below that points back to the list: its items are what it offers, not requests of their own.
+  const pointedAt = (list, after) => {
+    const s = after && !after.items && sentences(after.text, other)[0];
+    return !!s && isQuestion(s) && (POINTS_BACK.test(s.low) || other.back(s.seen)) && asOptions(list, other) !== null;
+  };
   all.forEach((block, index) => {
     const fromEnd = all.length - 1 - index;
     const next = all[index + 1], prev = all[index - 1];
     if (block.items) {
-      if (taken.has(block) || pending.has(block)) return;
+      if (taken.has(block) || pointedAt(block.items, next)) return;
       for (const item of block.items) {
         const used = read(sentences(item.text, other), { kids: item.kids.length ? item.kids : null, listed: true, fromEnd, number: item.number, under: block.under });
         if (!used) for (const kid of below(item)) read(sentences(kid.text, other), { listed: true, fromEnd, under: label(item.text) });
@@ -311,12 +310,6 @@ function extract(text, written) {
       previous: prev && !prev.items ? sentences(prev.text, other) : null,
     });
     if (used) taken.add(next);
-    // A list that a later question points back to is not read as requests of its own.
-    if (next?.items && !used) {
-      const after = all[index + 2];
-      const pointing = after && !after.items && sentences(after.text, other)[0];
-      if (pointing && isQuestion(pointing) && (POINTS_BACK.test(pointing.low) || other.back(pointing.seen)) && asOptions(next.items, other)) pending.add(next);
-    }
   });
   return { found, dismissed };
 }
