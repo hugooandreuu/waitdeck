@@ -125,8 +125,9 @@ async function run() {
   if (command === "serve") {
     const config = readConfig(env);
     try { await createMapService({ env, key: () => readConfig(env).token, resume: () => readConfig(env).resume }).listen(config.port); } catch (error) {
-      // already on; asked more than once because the one that is on may be changing an old key
-      for (let left = 5; error.code === "EADDRINUSE" && left; left--) { if (await isRunning(readConfig(env))) process.exit(0); await pause(200); }
+      // already on; asked more than once because the one that is on may be changing an old key. A program that never answers
+      // uses up a whole wait each time, so there is a limit of time too
+      for (let left = 5, end = Date.now() + 3_000; error.code === "EADDRINUSE" && left && Date.now() < end; left--) { if (await isRunning(readConfig(env))) process.exit(0); await pause(200); }
       die(`Could not open port ${config.port}: ${error.code ?? error.message}`);
     }
     if (await renewKey(at)) console.log("The key was changed: open again the maps you had open.");
