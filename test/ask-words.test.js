@@ -400,3 +400,26 @@ test("long hostile text stays quick", () => {
     assert.ok(best < 600, `${JSON.stringify(piece)}: ${Math.round(best)} ms`);
   }
 });
+
+test("a text in another language that an English or Spanish message names is not its question", () => {
+  for (const text of [
+    "I changed the button label to '公開しますか？' in the modal.", "I updated the prompt ‘确定要删除吗？’ as requested.", "I changed the label to 公開しますか？ in the modal.",
+    "He cambiado el texto del botón por '公開しますか？' en el modal.", "我把按钮文字改成了‘确定要删除吗？’。", "ボタンを'公開しますか？'に変更しました。",
+    "Informe preciso de cambios in staging.", "Cálculo preciso de memoria on Windows.",
+  ]) {
+    const session = { lastText: text, state: "done", lastActivityAt: new Date().toISOString() };
+    assert.deepEqual(readAsks(session), [], text);
+    assert.equal(readUrgency(session).code, "none", text);
+  }
+});
+
+test("a space before the mark is French only when the words are too", () => {
+  const { langOf } = globalThis.WaitdeckReply;
+  for (const [text, lang] of [["Ready on staging ?", "en"], ["Arreglé la tabla. Elimino la vieja ?", "es"], ["On déploie ?", "fr"], ["On lance ?", "fr"]]) assert.equal(langOf(text), lang, text);
+});
+
+test("which one, how many and what are open questions wherever they stand", () => {
+  for (const text of ["로그 보관 주기를 며칠로 설정할까요?", "버튼의 기본값이 뭔가요?", "Você prefere qual opção?", "É para qual ambiente?", "Можешь сказать, какой порт использовать?"]) {
+    assert.equal(readAsks({ lastText: text, state: "done", lastActivityAt: new Date().toISOString() })[0]?.kind, "open", text);
+  }
+});

@@ -23,7 +23,6 @@
     "pt-BR": ["ou pode chave você agora seu sua seus suas não uma é são isso já foi quer posso também até qual devo faço", "que de para por como se está do uso confirma", /[ãõçâêôà]/],
     sv: ["bekräfta skicka mig ditt och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
   }).map(([lang, [own, both, letters]]) => ({ lang, own: set(own), both: set(both), letters }));
-  const OTHER_FR = OTHER.find((o) => o.lang === "fr");
   const KNOWN = new Set(OTHER.flatMap(({ own }) => [...own]));
   const INNER = String.raw`(?:[^'’‘\n]|(?<=\p{L})['’](?=\p{L})){0,300}`; // an apostrophe does not close the quote; an opening mark inside ends the search, or a run of them takes a second
   const QUOTED = new RegExp(String.raw`"[^"\n]{0,1000}"|“[^“”\n]{0,1000}”|„[^„“”\n]{0,1000}[“”]|«[^«»\n]{0,1000}»|「[^「」\n]{0,1000}」|『[^『』\n]{0,1000}』|(?<![\p{L}\p{N}])['‘]${INNER}['’](?![\p{L}\p{N}])`, "gu");
@@ -45,7 +44,8 @@
     const whole = String(text ?? "").slice(-20000).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")), bare = whole.replace(QUOTED, " ");
     const written = /\p{L}/u.test(bare) ? bare : whole, plain = written.toLowerCase(), words = wordsOf(plain), home = homeOf(plain);
     const common = wordsOf(written).filter((w) => /^\p{Ll}/u.test(w)); // no names
-    const spaced = /\p{L} [?!](?:\s|$)/u.test(text) && (/é/.test(plain) || words.some((w) => OTHER_FR.both.has(w))) ? 1 : 0; // French leaves a space before these marks: "On déploie ?". "Ready ?" is not
+    // French leaves a space before these marks: "On déploie ?". "Ready on staging ?" and "Arreglé la tabla ?" are not French.
+    const spaced = /\p{L} [?!](?:\s|$)/u.test(text) && /(?<!\p{L})(?:(?:d|r|pr)é|é(?!xito))\p{L}|(?:^|[.?!:]\s+)(?:on \p{L}|tu \p{L}+es(?!\p{L}))/u.test(plain.trimStart()) ? 1 : 0;
     const others = OTHER.map(({ lang, own, both, letters }) => {
       const against = (sets) => words.filter((w) => !both.has(w) && sets.some((s) => s.has(w))).length;
       return { lang, own: words.filter((w) => own.has(w)).length + common.filter((w) => letters.test(w) && !KNOWN.has(w)).length + (lang === "fr" ? spaced : lang === "pt-BR" && /(?<!\p{L})preciso d[oa]s? /u.test(plain) ? 2 : 0), shared: words.filter((w) => both.has(w)).length, against: Math.max(against(HOME.es), against(HOME.en)) };
@@ -118,5 +118,5 @@
     }).join("\n");
   }
 
-  globalThis.WaitdeckReply = { composeReply, answerText, langOf, splitOptions, splitLead, shortQuestion };
+  globalThis.WaitdeckReply = { composeReply, answerText, langOf, splitOptions, splitLead, shortQuestion, HOME_WORDS: [...HOME.es, ...HOME.en].flatMap((s) => [...s]) };
 })();

@@ -105,7 +105,7 @@ The server adds `asks` to each session in `/api/state`. The page builds the repl
 
 ## HTTP (127.0.0.1 only, token in `Authorization: Bearer`)
 
-- `GET /` and the five `ui/` files: no token, no private data in them.
+- `GET /` and the `ui/` files: no token, no private data in them.
 - `GET /api/state` -> `{ version, run, generatedAt, demo, repliesEnabled, adapters: [{ id, name, found, detail, error: null|code }], sessions: [...], advice: [...] }`
   - each session: the fields above **minus** `edits` and `moment`, plus `rev`, `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
   - `run` is new every time the server starts, because the tries it remembers start again with it.

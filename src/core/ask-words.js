@@ -44,7 +44,7 @@ const LANGUAGES = [
     request: word("(?:me )?confirme(?= (?:se|que|o|a|os|as|por favor)(?!\\p{L}))(?<=^confirme|me confirme|favor,? confirme)|me confirma|preciso (?:de|do|da|que|saber)|me diga|diga-me|me avise|avise-me|me envie|envie-me|me mande|me passe|você (?:precisa|tem que|deve|decide|escolhe)|depende de você|cabe a você|sua vez|sem (?:o seu|a sua|seu|sua) (?:ok|aval|aprovação|confirmação|autorização)|aguardo (?:o |a )?(?:seu|sua)|por favor,? (?:adicione|envie|verifique|execute|rode|abra|crie|escolha|atualize)|(?<=^)escolha"),
     not: word("não (?:precisa|preciso|é preciso|é necessário)|nada (?:a|para) fazer"), when: first("se|caso"), agreed: word("se (?:você )?(?:concordar|concorda|estiver de acordo)|se (?:estiver|for) (?:bom|ok) para você"),
     bye: word("(?:alguma|outra|qualquer) (?:dúvida|pergunta)|dúvidas|algo mais|mais alguma coisa"),
-    yes: first("(?:e |então )?(?:posso|podemos|devo|devemos|quer|você|deseja|pode|já|está|é|há|tem|faço|publico|subo|envio|apago|continuo|crio|tudo bem|confirma)"), open: first("(?:e |então )?(?:(?:a|de|em|com|para|por) )?(?:o que|que|qual|quais|como|quando|onde|quem|quanto)"), or: word("ou"), orNot: any("ou não ?\\?"),
+    yes: first("(?:e |então )?(?:posso|podemos|devo|devemos|quer|você|deseja|pode|já|está|é|há|tem|faço|publico|subo|envio|apago|continuo|crio|tudo bem|confirma)"), open: any("^(?:e |então )?(?:(?:a|de|em|com|para|por) )?(?:o que|que|como|quando|onde|quem|quanto)(?!\\p{L})|(?<!\\p{L})qua(?:l|is)(?!\\p{L})"), or: word("ou"), orNot: any("ou não ?\\?"),
     back: word("qual (?:você|prefere|deles|delas|das|dos|opção|é)|escolha"), pick: word("qual|quais|opção|opções|prefere"), you: word("você|quer|posso|devo|prefere"), offer: first("(?:você )?quer que eu|posso|devo"),
   },
   { // Russian
@@ -52,7 +52,7 @@ const LANGUAGES = [
     request: word("подтверди(?:те)?|пожалуйста|(?:мне|нам) (?:нужн[аоы]?|нужен)|нужно,? чтобы (?:ты|вы)|нуж(?:ен|но|на|ны) (?:твой|ваш|твоё|твое|ваше|твоя|ваша)|жду (?:твоего|вашего|твой|ваш|твоё|ваше)|скажи(?:те)?|дай(?:те)? (?:мне )?знать|сообщи(?:те)?|напиши(?:те)? мне|пришлите|(?<=^)пришли (?:мне|сюда|нам|его|её)|(?<=^)(?:добавьте|проверьте|введите|укажите|подпишите|загрузите)|отправь(?:те)? мне|дай(?:те)? мне|выбери(?:те)?|реши(?:те)?|(?:тебе|вам) (?:нужно|надо)|решать (?:тебе|вам)|без (?:твоего|вашего) (?:согласия|подтверждения|разрешения|одобрения|решения|ответа|ок)"),
     not: word("не (?:нужн[аоы]?|нужен|надо|требуется)|ничего"), when: first("если|в случае"), agreed: word("если (?:ты )?(?:согласен|согласна)|если вы согласны|если (?:тебя|вас) устраивает"),
     bye: word("(?:есть|остались|другие) вопросы|вопросы есть|что-нибудь ещё|что-то ещё"),
-    yes: any("(?<=\\p{L}) ли(?!\\p{L})|^(?:а |и )?(?:мне |нам )?(?:\\p{L}{2,18}(?:ть|ться|ти)|можно|нужно|стоит|хочешь|хотите|могу|я могу|согласен|согласны|подходит|ты|вы|можешь|можете|всё верно)(?!\\p{L})"), open: word("как|что|где|когда|кто|почему|зачем|сколько|куда"), or: word("или"), orNot: any("или нет ?\\?"),
+    yes: any("(?<=\\p{L}) ли(?!\\p{L})|^(?:а |и )?(?:мне |нам )?(?:\\p{L}{2,18}(?:ть|ться|ти)|можно|нужно|стоит|хочешь|хотите|могу|я могу|согласен|согласны|подходит|ты|вы|можешь|можете|всё верно)(?!\\p{L})"), open: word("как(?:ой|ая|ое|ие|ую|им|ом|их)?|что|где|когда|кто|почему|зачем|сколько|куда"), or: word("или"), orNot: any("или нет ?\\?"),
     back: word("(?:что|как(?:ой|ую|ое)|котор\\p{L}{2,3}) (?:из|вариант|выб\\p{L}{1,8}|предпоч\\p{L}{1,8}|лучше|берём|берем)|выбери(?:те)?"), pick: word("как(?:ой|ая|ое|ие|ую|им|ом)|котор\\p{L}{2,3}|вариант\\p{L}{0,2}|предпоч\\p{L}{1,8}"), you: word("ты|вы|тебе|вам|тебя|вас|мне|хочешь|хотите|можно"), offer: first("мне|хочешь|хотите|можно"),
   },
   { // Swedish
@@ -76,7 +76,7 @@ const LANGUAGES = [
     request: any("주세요|주십시오|주시겠|줘요?(?![가-힣])|부탁(?:드립니다|드려요|합니다|해요)|(?:확인|승인|결정|허가)이? 필요(?:합니다|해요)|(?:선택|결정|확인|입력|추가|설정)하세요|하셔야"),
     not: any("필요(?:는|가)? ?(?:없|하지 않)|않으셔도|안 하셔도|않아도"), when: any("(?:으|하|되|나|이|라|다|리|기|시)면(?:[ ,]|$)"), agreed: any("괜찮(?:으시|으)면|동의하(?:시)?면|좋으(?:시)?면"),
     bye: any("(?:질문|궁금)|(?:더|다른) (?:필요|도와)"), asks: any("(?:까요|[았었했겠있없하되시]나요|니까|(?:인|은|는|한|던)가요)[.。]?$"),
-    yes: any("(?:까요?|나요|니까|가요|[어아해래]요|될까)[.。?？]$"), open: any("어느|어떤|어떻게|어디|무엇|무슨|뭐|뭘|언제|누가|누구|왜|몇|얼마"), or: any("아니면|또는|혹은"), orNot: any("(?:까요?|나요) 말까요?"),
+    yes: any("(?:까요?|나요|니까|가요|[어아해래]요|될까)[.。?？]$"), open: any("어느|어떤|어떻게|어디|무엇|무슨|뭐|뭘|뭔(?!가(?!요))|며칠|언제|누가|누구|왜|몇|얼마"), or: any("아니면|또는|혹은"), orNot: any("(?:까요?|나요) 말까요?"),
     back: any("어느 (?:쪽|것|걸)|어떤 (?:것|걸|옵션|쪽)|선택해"), pick: any("어느|어떤|옵션|선택지|무엇을 선택"), you: any("까요|시겠|시나요|원하"), offer: any("(?:할|를|릴|볼|둘|갈|될)까요"),
   },
   { // Chinese
@@ -89,10 +89,14 @@ const LANGUAGES = [
   },
 ];
 
-// Words that only Spanish or English has: with one of them, a text whose language is not clear is not read as any of these.
-const HOME = word("el|los|las|una|pero|hay|ya|más|al|todavía|puedo|podemos|quiero|quieres|prefieres|necesito|hago|hacemos|the|and|is|of|for|with|it|you|your|this|that|are|should|does|which|what|before|have|can|could|would|need|please");
+// Words of Spanish or English: with one of them, a text whose language is not clear is not read as any of these.
+const HOME = word("el|los|las|una|pero|hay|ya|más|al|todavía|puedo|podemos|quiero|quieres|prefieres|necesito|hago|hacemos|the|and|is|of|for|with|it|you|your|this|that|are|should|does|which|what|before|have|can|could|would|need|please"), SMALL = new Set(globalThis.WaitdeckReply.HOME_WORDS);
+const atHome = (text) => { const t = read(text); return HOME.test(t) || (t.match(/\p{L}+/gu) ?? []).some((w) => SMALL.has(w)); };
 const ANSWERED = /^(?:(?:ja|nein|oui|non|tak|nie|sim|não|да|нет|nej)[,.:;]|(?:weil|parce que|ponieważ|потому|eftersom)(?!\p{L})|はい|いいえ|なぜなら|네[,.]|아니요|왜냐|(?:不|是|会|可以|没有|需要)(?:需要|用|会|是|能|行|必|的)?[，,。…]|因为)/u;
 const ADVICE = /(?<!\p{L})(?:ich empfehle|je recommande|polecam|rekomenduję|recomendo|рекомендую|советую|jag rekommenderar)(?!\p{L})|おすすめ|お勧め|推奨|추천|推荐|建议/u;
+
+export const SINGLE = /(?<![\p{L}\p{N}])(?:‘[^‘’\n]{0,300}’|'[^'\n]{0,300}')(?![\p{L}\p{N}])/gu; // between single quotes
+const SINGLE_ASIAN = /‘[^‘’\n]{0,300}’|(?<![A-Za-z0-9])'[^'\n]{0,300}'(?![A-Za-z0-9])/g; // no space around them
 
 const read = (text) => text.normalize("NFC").toLowerCase().replaceAll("’", "'").replace(/^[-–—\s]{1,5}/, "");
 
@@ -125,7 +129,13 @@ function reader(languages) {
       for (const l of languages) { const found = dueIn(l.lang, t, written); if (found !== null) return found; }
       return null;
     },
-    keepDays: (text) => (languages.length === 1 ? keepDays(languages[0].lang, text) : text),
+    /** The text with the marks that count in its language, and only those. Same length: it is for finding the sentences, not for showing. */
+    marks(text) {
+      const asian = languages.length === 1 && /^(?:ja|ko|zh)$/.test(languages[0].lang);
+      if (!asian) text = text.replace(/[。？！：]/g, "・"); // "I renamed it to 公開しますか？ in the modal" asks nothing
+      if (languages.length !== 1) return text;
+      return keepDays(languages[0].lang, text).replace(asian ? SINGLE_ASIAN : SINGLE, (m) => m[0] + "x".repeat(m.length - 2) + m.at(-1));
+    },
     /** Does this sentence answer the question before it? "需要重启吗？不需要重启，…" says its words again. */
     answered(text, question) {
       if (!languages.length) return false;
@@ -152,7 +162,7 @@ let last = { text: "", reader: NOBODY }; // urgency and questions read the same 
 export function elsewhere(text) {
   if (text !== last.text) {
     const lang = globalThis.WaitdeckReply.langOf(text);
-    last = { text, reader: BY_LANG.get(lang) ?? (lang || text.length > 400 || /[¿¡ñ]/i.test(text) || HOME.test(read(text)) ? NOBODY : LATIN) };
+    last = { text, reader: BY_LANG.get(lang) ?? (lang || text.length > 400 || /[¿¡ñ]/i.test(text) || atHome(text) ? NOBODY : LATIN) };
   }
   return last.reader;
 }

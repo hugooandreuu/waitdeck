@@ -6,7 +6,7 @@ import {
   readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, CLOSER, TO_READER, proseLines,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
-import { elsewhere } from "./ask-words.js";
+import { elsewhere, SINGLE } from "./ask-words.js";
 
 const MAX_TEXT = 20000;
 const MAX_ASKS = 12;
@@ -17,7 +17,6 @@ const ASKED = new Set(["confirm", "approval", "decide", "your_step", "needs_some
 const ITEM = /^([ \t]{0,20})(?:([-*+•])|(\d{1,2})[.)]|\(?([a-hA-H])\))[ \t]+(?=\S)/;
 const OPTION_LINE = /^([ \t]{0,20})(?=(?:\*\*)?(?:option|opción|opcion) [a-h1-9](?![\p{L}\d]))/iu;
 const SPANS = /`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g;
-const SINGLE = /(?<![\p{L}\p{N}])(?:‘[^‘’\n]{0,300}’|'[^'\n]{0,300}')(?![\p{L}\p{N}])/gu; // a label between single quotes
 const URL_TEXT = /\b(?:https?:\/\/|www\.)[^\s)\]]{1,2000}/g;
 const INLINE_NUMBER = /([.?!:;] )\d{1,2}[.)] (?=[¿*\p{Lu}])/gu;
 
@@ -52,7 +51,7 @@ function hang(parent, item) {
 const below = (item) => item.kids.flatMap((k) => [k, ...below(k)]);
 
 /** The answer as paragraphs and lists. Code, quotes, tables and headings are left out; `under` = the heading or short label above. */
-function blocks(text) {
+function blocks(text, other) {
   const out = [];
   let fenced = false, open = null, list = null, under = "";
   for (const line of proseLines(text.slice(-MAX_TEXT))) {
@@ -75,14 +74,14 @@ function blocks(text) {
       if (!list) out.push(list = { items: [], under });
       const last = list.items.at(-1);
       // Deeper items, and bullets under a numbered question, are the options of the item above.
-      if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:？：]\**$/.test(last.text)))) hang(last, item);
+      if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:？：]\**$/.test(other.marks(last.text))))) hang(last, item);
       else list.items.push(item);
       open = item;
     } else if (list && open && /^[ \t]{2}/.test(line)) open.text += ` ${trimmed}`;
     else if (!list && open) open.text += ` ${trimmed}`;
     else {
       list = null;
-      if (trimmed.length <= 80 && /^(?:[^?？]{1,80}[:：]\**|\*\*[^?*]{1,80}\*\*)$/.test(trimmed)) under = label(trimmed);
+      if (trimmed.length <= 80 && /^(?:[^?？]{1,80}[:：]\**|\*\*[^?*]{1,80}\*\*)$/.test(other.marks(trimmed))) under = label(trimmed);
       out.push(open = { text: trimmed, under });
     }
   }
@@ -99,7 +98,7 @@ const hideSpans = (text) => text.replace(SPANS, (m) => m[0] + "x".repeat(m.lengt
 /** Sentences with their original words and a same-length copy where code, quotes and links say nothing. */
 function sentences(text, other) {
   const own = text.replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1").replace(INLINE_NUMBER, "$1");
-  const masked = other.keepDays(hideSpans(own).replace(URL_TEXT, hideUrl));
+  const masked = other.marks(hideSpans(own).replace(URL_TEXT, hideUrl));
   const out = [];
   let from = 0;
   const push = (to) => {
@@ -146,7 +145,7 @@ const markOf = (item) => item.letter ?? (item.number === null ? null : String(it
 /** The items as options, or null if they do not look like a clean set of 2 to 6 that can be shown whole. */
 function asOptions(items, other) {
   if (!items || items.length < 2 || items.length > 6) return null;
-  if (items.some((i) => [i, ...below(i)].some((x) => /[?？]\**$/.test(x.text) || other.asks(x.text) || !optionText(x)))) return null;
+  if (items.some((i) => [i, ...below(i)].some((x) => /[?？]\**$/.test(other.marks(x.text)) || other.asks(x.text) || !optionText(x)))) return null;
   const options = items.map((i) => ({ text: wholeOption(i), recommended: tagOf(i.text) !== null, mark: markOf(i) }));
   return options.some((o) => o.text.length > MAX_OPTION) ? null : options.map((o) => ({ ...o, full: fold(o.text) }));
 }
@@ -213,7 +212,7 @@ function questionKind(s) {
 
 function extract(text, written) {
   const spanish = isSpanish(fold(text.slice(-MAX_TEXT))), other = elsewhere(text);
-  const all = blocks(text);
+  const all = blocks(text, other);
   const found = [];
   const seenText = new Map(); // what was asked -> where: { [context]: ask }
   let dismissed = false;

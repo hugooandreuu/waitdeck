@@ -92,7 +92,7 @@ function paragraphs(text) {
 }
 
 function sentences(paragraph, other) {
-  const own = other.keepDays(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, "…");
+  const own = other.marks(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, "…");
   return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+|(?<=[。？！])(?!$)/);
 }
 
