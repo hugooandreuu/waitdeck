@@ -176,7 +176,7 @@ test("hostile input stays fast", () => {
 });
 
 test("demo sessions", () => {
-  const now = Date.now();
+  const now = new Date().setHours(12, 0, 0, 0); // after midnight, what it wrote an hour ago is from yesterday
   const got = Object.fromEntries(demoSessions(now).map((s) => [s.nativeId, readUrgency(s, now)]));
   const short = (id) => [got[id].level, got[id].code];
   assert.deepEqual(short("checkout"), [3, "due_today"]);
