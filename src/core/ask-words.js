@@ -81,7 +81,7 @@ const LANGUAGES = [
   },
   { // Chinese
     lang: "zh", told: any("^(?:为什么|(?:我|这次|本次)?(?:都)?(?:修改|改|修复|做|发生|更新)了(?:什么|哪些))"),
-    request: any("请(?:(?:今天|今晚|明天|后天)(?:之?前|内)?)?(?:先|再|你|您|帮我)?(?:确认|告诉|告知|提供|选择|决定|批准|检查|运行|执行|回复|给我|发|把|在|用|添加|登录|更新|打开|输入|查看|授权)|告诉我(?!的)|(?<!不|不再)需要(?:你|您)|等(?:待)?(?:你|您)的?(?:确认|批准|回复|决定)|由(?:你|您)来?(?:决定|选择|确认)(?!的)|取决于(?:你|您)|(?:你|您)来?决定(?!的)|麻烦(?:你|您)|发给我(?!的)"),
+    request: any("请(?:(?:最晚|最迟)?(?:今天|今晚|明天|后天|[这本下]?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|\\d{1,2}月\\d{1,2}[日号])(?:[之以]?前|内)?)?(?:先|再|你|您|帮我)?(?:确认|告诉|告知|提供|选择|决定|批准|检查|运行|执行|回复|给我|发|把|在|用|添加|登录|更新|打开|输入|查看|授权)|告诉我(?!的)|(?<!不|不再)需要(?:你|您)|等(?:待)?(?:你|您)的?(?:确认|批准|回复|决定)|由(?:你|您)来?(?:决定|选择|确认)(?!的)|取决于(?:你|您)|(?:你|您)来?决定(?!的)|麻烦(?:你|您)|发给我(?!的)"),
     not: any("不需要|无需|不用|不必"), when: any("^(?:如果|若|要是|假如|万一)|时请"), agreed: any("(?:如果|若|要是)(?:你|您)?(?:同意|没问题|没有问题|觉得可以|可以|认可)"),
     bye: any("(?:有|任何|其他|其它|什么)(?:问题|疑问)|随时"), asks: any("吗[。.]?$"),
     yes: any("吗[。.?？]$|是否|要不要|可不可以|能不能|行不行|好不好|可以[?？]$"), open: any("哪|什么|怎么|怎样|如何|几|多少|谁|何时"), or: any("还是|或者"), orNot: any("还是不"),
@@ -125,8 +125,8 @@ function reader(languages) {
     /** By when, as a day number, or null. */
     due(text, written) {
       if (!languages.length) return null;
-      const t = read(text);
-      for (const l of languages) { const found = dueIn(l.lang, t, written); if (found !== null) return found; }
+      const t = read(text), sure = languages.length === 1; // "Retry till 8/10?" may be English; "Kannst du …" is not
+      for (const l of languages) { const found = dueIn(l.lang, t, written, l.request.test(t) && !l.not.test(t), sure); if (found !== null) return found; }
       return null;
     },
     /** The text with the marks that count in its language, and only those. Same length: it is for finding the sentences, not for showing. */

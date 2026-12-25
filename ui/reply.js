@@ -21,7 +21,7 @@
     fr: ["besoin moi envoie peux ou je vous nous merci avant avec dans qui pas sont cette mais veux peut dois faut où aussi être fait voulez votre aucun est il cela doit maintenant après", "la de que se son tu en es on les", /[çèêëîïôûœàâ]/],
     pl: ["potrzebuję potwierdź twojej twoją twój wyślij proszę dodaj klucz nie się że czy jak są lub tego być przez teraz już dla mam ją masz chcesz mogę ciebie", "to do on tu", /[łąęśżźćń]/],
     "pt-BR": ["ou pode chave você agora seu sua seus suas não uma é são isso já foi quer posso também até qual devo faço", "que de para por como se está do uso confirma", /[ãõçâêôà]/],
-    sv: ["bekräfta skicka mig ditt och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
+    sv: ["bekräfta skicka ditt och att är jag inte ska på för vill det kan skulle eller också när här behöver", "de in", /[åäö]/],
   }).map(([lang, [own, both, letters]]) => ({ lang, own: set(own), both: set(both), letters }));
   const KNOWN = new Set(OTHER.flatMap(({ own }) => [...own]));
   const INNER = String.raw`(?:[^'’‘\n]|(?<=\p{L})['’](?=\p{L})){0,300}`; // an apostrophe does not close the quote; an opening mark inside ends the search, or a run of them takes a second
@@ -59,7 +59,7 @@
     for (const [lang, size] of [["ja", kana * 4 > han ? (kana + han) / 2 : 0], ["ko", find(/\p{Script=Hangul}+/gu)], ["ru", find(/\p{Script=Cyrillic}+/gu)], ["zh", han / 2]]) if (size > need) return lang;
 
     const [first, second] = others;
-    if (!/[¿¡]/.test(plain) && first.own > first.against) return first.own > second.own || first.shared > second.shared ? first.lang : null;
+    if (!/[¿¡ñ]/.test(plain) && first.own > first.against) return first.own > second.own || first.shared > second.shared ? first.lang : null;
     return home ?? homeOf(whole.toLowerCase());
   }
 

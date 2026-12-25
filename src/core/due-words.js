@@ -1,5 +1,6 @@
 // "By when", in the languages that urgency.js does not read by itself (it knows English and Spanish).
-// Takes lowercased text that keeps its accents, and only what is clearly a date: "до 22.12" can be a version, so it says nothing.
+// Takes lowercased text that keeps its accents, and only what is clearly a limit: "до 22.12" can be a version and "8/10" a fraction, so they say nothing.
+// "Today" alone only counts when the person is asked to do something: "can you check it today", not "shall I delete today's logs".
 
 const DAY = 86_400_000;
 
@@ -15,143 +16,166 @@ export function calendar(day, month, year, written) {
   return found !== null && written - found < 180 ? found : make(thisYear + 1);
 }
 
-const word = (source) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${source})(?![\\p{L}\\p{N}])`, "u");
-const any = (source) => new RegExp(source, "u"); // no spaces between words
+const any = (source) => new RegExp(source, "u");
+const word = (source) => any(`(?<![\\p{L}\\p{N}])(?:${source})(?![\\p{L}\\p{N}])`);
 const ISO = "(?<iso>\\d{4}-\\d{2}-\\d{2})(?!\\d)";
 
 /**
- * A language with spaces. `limit` = "before", "by" · `skip` = what may stand between it and the date · `days` = from Sunday
- * `numeric` = 28/12 or 28.12., with the day first · `bare` = the words that make a lone number a day of the month
+ * A language with spaces. `limit` = "before", "by" · `soft` = "for", a limit only when something is asked · `skip` = what may stand between it and the date
+ * `close` = "by the end of the day" · `from` = before "today" they make it something else: "of today", "from today" · `can` = "can you", which asks too
+ * `days` = from Sunday · `numeric` = 28/12 or 28.12., with the day first · `bare` = the words that make a lone number a day of the month, and `then` what may follow it
  */
-function spaced({ today, tomorrow, after, limit, skip, days, months, of = "", numeric, bare }) {
-  const lead = `(?<![\\p{L}\\p{N}])(?:${limit}) (?:(?:${skip}) ){0,3}`, end = "(?![\\p{L}\\p{N}])";
+function spaced({ close, today, tomorrow, after, from, can = "(?!)", limit, soft = "(?!)", skip, days, months, of = "", numeric, bare, then = "(?!)" }) {
+  const start = "(?<![\\p{L}\\p{N}])", end = "(?![\\p{L}\\p{N}])", lead = (words) => `${start}(?:${words}) (?:(?:${skip}) ){0,3}`;
   const weekday = `(?:${days.map((d, i) => `(?<w${i}>${d})`).join("|")})${end}`;
   const named = `(?<day>\\d{1,2})(?:er|º|°)?[.,]? ${of}(?:${months.map((m, i) => `(?<m${i + 1}>${m})`).join("|")})${end}(?:,? (?:de )?(?<year>\\d{4}))?`;
+  // A date after the weekday says more than the weekday: "bis Freitag, den 8. Januar".
+  const dated = (words) => `${lead(words)}(?:(?:${days.join("|")})${end},? (?:(?:${skip}) ){0,2})?`;
+  const alone = (words) => word(`(?<!(?<!\\p{L})(?:${from}) |d')(?:${words})`);
   return {
-    today: word(today), tomorrow: word(tomorrow), after: word(after),
-    // A date after the weekday says more than the weekday: "bis Freitag, den 8. Januar".
-    dates: [
-      new RegExp(`${lead}(?:(?:${days.join("|")})${end},? (?:(?:${skip}) ){0,2})?(?:${ISO}|${named}|${numeric})`, "u"),
-      new RegExp(lead + weekday, "u"),
-      new RegExp(`(?<![\\p{L}\\p{N}])(?:${bare}) (?<day>\\d{1,2})(?:er|º|°)?(?= ?[.,;:!?)]?(?:$| (?!%|€)\\p{L}))`, "u"),
-    ],
+    can: word(can), close: word(close), today: alone(today), tomorrow: alone(tomorrow), after: alone(after),
+    byAfter: any(`${lead(limit)}(?:${after})${end}`), byTomorrow: any(`${lead(limit)}(?:${tomorrow})${end}`),
+    dates: [any(`${dated(limit)}(?:${ISO}|${named}|${numeric})`), any(lead(limit) + weekday), any(`${start}(?:${bare}) (?<day>\\d{1,2})(?:er|º|°)?(?:[.,]?$|\\.?,? ?[;:!?)]|\\.?,? (?:${then})${end})`)],
+    soft: [any(`${dated(soft)}(?:${ISO}|${named})`), any(lead(soft) + weekday)],
   };
 }
 
-const SLASH = "(?<nday>\\d{1,2})\\/(?<nmonth>\\d{1,2})(?:\\/(?<nyear>\\d{4}|\\d{2}))?(?![\\d/])";
-const DOTS = "(?<nday>\\d{1,2})\\.(?<nmonth>\\d{1,2})\\.(?<nyear>\\d{4})(?!\\d)";
+const YEAR = "(?<nday>\\d{1,2})[./](?<nmonth>\\d{1,2})[./](?<nyear>\\d{4})(?!\\d)";
+const SLASH = `${YEAR}|(?<sday>\\d{1,2})\\/(?<smonth>\\d{1,2})(?:\\/(?<syear>\\d{2}))?(?![\\d/])`;
 
-/** A language without spaces, or that says "until" after the date. `week` = [this week, next week]. */
-function joined({ today, tomorrow, after, week, days, dates }) {
-  return { today: any(today), tomorrow: any(tomorrow), after: any(after), week: week.map(any), letters: days, dates: dates.map(any) };
+/** A language without spaces, or that says "until" after the date. `weeks` = how many weeks from this one. */
+function joined({ weeks, letters, dates, ...words }) {
+  return { ...Object.fromEntries(Object.entries({ can: "(?!)", ...words }).map(([k, v]) => [k, any(v)])), weeks, letters, dates: dates.map(any), soft: [] };
 }
+const JA_TIME = "(?:の?(?:朝|昼|夕方|夜|正午|午前|午後)?(?:\\d{1,2}時)?)?", JA_BY = "(?:まで(?!の)|以前|より前|前に|が(?:締め?切り|期限))", JA_NOT = "(?!の|は|も|から|以降|[^、。]{0,10}(?:した|された|している))";
+const KO_TIME = "(?: (?:오전|오후|저녁|아침|밤|정오|\\d{1,2}시)){0,2} ?", KO_BY = "(?:까지(?!의)|전에|전까지|이전)", KO_NOT = "(?![의은도]|부터| ?[가-힣]{1,6}[된한든] )";
+const ZH_TIME = "(?:早上|上午|中午|下午|晚上|下班)?", ZH_BY = "(?:[之以]?前|截止|为止)", ZH_LIMIT = "(?:截止到?|最晚|最迟|不晚于) ?", ZH_NOT = "(?!起|开始|以后|之后|[^，。？]{0,10}的)";
 
 const DUE = {
   de: spaced({
-    today: "heute(?! morgen| früh)", tomorrow: "(?<!guten |am |jeden |heute |diesen |gestern )morgen", after: "übermorgen",
+    close: "(?:bis|vor) (?:zum )?(?:ende des tages|tagesende|feierabend)", can: "kannst du|könntest du|können sie|könnten sie",
+    today: "heute(?! morgen| früh)", tomorrow: "morgen", after: "übermorgen", from: "von|vom|seit|ab|für|wie|guten|am|der|dem|den|jeden|ganzen|heute|diese[mnr]|gestern|gestrigen",
     limit: "bis|vor|spätestens|frist(?: ist)?|fällig", skip: "spätestens|zum|zu|am|dem|den|der|nächsten|nächstem|kommenden|kommendem|diesen|diesem|einschließlich",
     days: ["sonntag", "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag|sonnabend"].map((d) => `(?:${d})(?:abend|mittag|morgen|nachmittag|früh)?`),
-    months: ["januar|jan", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"],
-    numeric: `${DOTS}|(?<=(?:zum|dem|den|am|tag,) )(?<sday>\\d{1,2})\\.(?<smonth>\\d{1,2})[.,](?!\\d)`, bare: "bis (?:spätestens )?zum|vor dem|spätestens am",
+    months: ["januar|jan", "februar|feb", "märz", "april|apr", "mai", "juni|jun", "juli|jul", "august|aug", "september|sept?", "oktober|okt", "november|nov", "dezember|dez"],
+    numeric: `${YEAR}|(?<=(?:zum|dem|den|am|(?:tag|woch|abend),) )(?<sday>\\d{1,2})\\.(?<smonth>\\d{1,2})[.,](?!\\d)`, bare: "bis (?:spätestens )?zum|vor dem|spätestens am", then: "die|das|deine|mir|an|per|danach|dann|sonst",
   }),
   fr: spaced({
-    today: "aujourd'hui|ce soir|cet après-midi", tomorrow: "demain", after: "après[- ]demain",
-    limit: "avant|d'ici|pour|au plus tard|jusqu'à|jusqu'au|échéance", skip: "le|la|au|à|ce",
+    close: "(?:avant|d'ici) (?:la |à la )?fin de (?:la )?journée|(?:avant|d'ici) ce soir",
+    today: "aujourd'hui|ce soir|cet après-midi", tomorrow: "(?<!après[- ])demain", after: "après[- ]demain", from: "de|depuis|dès|qu'à",
+    limit: "avant|d'ici|au plus tard|jusqu'à|jusqu'au|échéance", soft: "pour", skip: "le|la|au|à|ce",
     days: ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"],
     months: ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
-    numeric: SLASH, bare: "avant le|pour le|d'ici le|d'ici au|au plus tard le|jusqu'au",
+    numeric: SLASH, bare: "avant le|d'ici le|d'ici au|au plus tard le|jusqu'au", then: "à|pour|s'il|afin|au plus tard",
   }),
   pl: spaced({
-    today: "dzisiaj|dziś|do końca dnia", tomorrow: "jutr[oa]", after: "pojutrze",
-    limit: "do|przed|najpóźniej|na", skip: "najpóźniej|w|we|dnia|najbliższ\\p{L}{1,3}|przyszł\\p{L}{1,3}|tego|ten|tę",
+    close: "do końca dnia", can: "możesz|możecie",
+    today: "dzisiaj|dziś", tomorrow: "jutr[oa]", after: "pojutrze", from: "z|od|na",
+    limit: "do|przed|najpóźniej", skip: "najpóźniej|w|we|dnia|najbliższ\\p{L}{1,3}|przyszł\\p{L}{1,3}|tego|ten|tę",
     days: ["niedziel[ięaą]", "poniedział(?:ek|ku|kiem)", "wtor(?:ek|ku|kiem)", "środ[ayęą]", "czwart(?:ek|ku|kiem)", "piąt(?:ek|ku|kiem)", "sobot[ayęą]"],
     months: ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"],
-    numeric: DOTS, bare: "do dnia|przed dniem",
+    numeric: YEAR, bare: "do dnia|przed dniem",
   }),
   "pt-BR": spaced({
-    today: "(?<!de |por )hoje|até o (?:fim|final) do dia", tomorrow: "amanhã", after: "depois de amanhã",
-    limit: "até|antes d[eoa]|para|no máximo|prazo", skip: "o|a|no|na|dia|esta|essa|este|próxim[oa]|máximo",
-    // "até a segunda versão" is not a Monday.
-    days: ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"].map((d) => (/a$/.test(d) ? `${d}(?:[- ]feira|(?=[.,;:!?)]|$| (?:à|às|de manhã|que vem|para|por favor|e|ou|se|senão|no|na)(?!\\p{L})))` : d)),
+    close: "até o (?:fim|final) do dia", can: "você pode(?:ria)?",
+    today: "hoje", tomorrow: "(?<!depois de )amanhã", after: "depois de amanhã", from: "de|desde|por",
+    limit: "até|antes d[eoa]|no máximo|prazo", soft: "para", skip: "o|a|no|na|dia|esta|essa|este|próxim[oa]|máximo",
+    // "até a segunda versão" is not a Monday, nor "até a quinta ou sexta compra" a Thursday.
+    days: ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"].map((d) => (/a$/.test(d) ? `${d}(?:[- ]feira|(?=[.,;:!?)]|$| (?:à|às|de manhã|que vem|para|por favor|se|senão|no|na)(?!\\p{L})))` : d)),
     months: ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
-    of: "de ", numeric: SLASH, bare: "(?:até|antes d|para) ?o dia|até dia",
+    of: "de ", numeric: SLASH, bare: "(?:até|antes d) ?o dia|até dia", then: "às|para|por favor|no máximo",
   }),
   ru: spaced({
-    today: "(?<!на )сегодня|до конца дня", tomorrow: "завтра", after: "послезавтра",
-    // "среда" is also an environment: "на среду выполнения".
-    limit: "до|к|ко|перед|не позднее|не позже|на|срок", skip: "конца|этой|этого|следующ\\p{L}{2,3}|ближайш\\p{L}{2,3}",
-    days: ["воскресень(?:я|ю|е|ем)", "понедельник(?:а|у|ом)?", "вторник(?:а|у|ом)?", "сред(?:ы|е|у|ой)(?=[.,;:!?)]|$| (?:и|или|чтобы|пожалуйста|утр\\p{L}{1,2}|вечер\\p{L}{1,2}|включительно)(?!\\p{L}))", "четверг(?:а|у|ом)?", "пятниц(?:ы|е|у|ей)", "суббот(?:ы|е|у|ой)"],
+    close: "до конца дня", can: "можете|можешь",
+    today: "сегодня", tomorrow: "завтра", after: "послезавтра", from: "за|на|с|от",
+    // "среда" is also an environment, and "на" says when a thing happens, not by when.
+    limit: "до|к|ко|перед|не позднее|не позже|срок", skip: "конца|этой|этого|следующ\\p{L}{2,3}|ближайш\\p{L}{2,3}",
+    days: ["воскресень(?:я|ю|ем)", "понедельник(?:а|у|ом)", "вторник(?:а|у|ом)", "среды(?=[.,;:!?)]|$| (?:чтобы|пожалуйста|включительно)(?!\\p{L}))", "четверг(?:а|у|ом)", "пятниц(?:ы|е|ей)", "суббот(?:ы|е|ой)"],
     months: ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
-    numeric: DOTS, bare: "(?!)",
+    numeric: YEAR, bare: "(?:до|не позднее|не позже)(?= \\d{1,2} числа)", then: "числа",
   }),
   sv: spaced({
-    today: "i ?dag|i ?kväll", tomorrow: "i ?morgon", after: "i ?övermorgon",
-    limit: "före|innan|senast|till|fram till|tills", skip: "senast|på|den|nästa|nu på",
+    close: "(?:före|innan|till) (?:slutet av dagen|dagens slut)", can: "kan du|kunde du",
+    today: "i ?dag|i ?kväll", tomorrow: "i ?morgon", after: "i ?övermorgon", from: "från|för|sedan|med|av",
+    limit: "före|innan|senast|fram till", soft: "till|tills", skip: "senast|på|den|nästa|nu på",
     days: ["söndag", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag"].map((d) => `${d}(?:en)?`),
     months: ["januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november", "december"],
-    numeric: SLASH, bare: "(?:före|senast|till|innan) den",
+    numeric: SLASH, bare: "(?:före|senast|innan) den", then: "tack|så|för att",
   }),
   ja: joined({
-    today: "(?:今日|本日)(?![のはも])|(?:今日|本日)の?(?:中|うち)|今夜", tomorrow: "(?:明日|あした)(?![のはも])", after: "明後日|あさって",
-    week: ["今週", "来週"], days: "日月火水木金土",
+    close: "(?:今日|本日)の?(?:中に|うちに)", today: `(?:今日|本日|今夜)${JA_NOT}`, tomorrow: `(?:明日|あした)${JA_NOT}`, after: `(?:明後日|あさって)${JA_NOT}`,
+    byTomorrow: `(?:明日|あした)${JA_TIME}${JA_BY}`, byAfter: `(?:明後日|あさって)${JA_TIME}${JA_BY}`,
+    weeks: { 今週: 0, 来週: 1, 再来週: 2 }, letters: "日月火水木金土",
     dates: [
-      `(?:${ISO}|(?:(?<year>\\d{4})年)?(?<month>\\d{1,2})[月/](?<day>\\d{1,2})日?)(?:[(（].曜?日?[)）])?(?:の?(?:朝|昼|夕方|夜|正午|午前|午後)?(?:\\d{1,2}時)?)?(?:まで(?!の)|以前|より前|前に|が(?:締め?切り|期限))`,
-      "(?<letter>[日月火水木金土])曜日?(?:の?(?:朝|昼|夕方|夜|正午|午前|午後)?(?:\\d{1,2}時)?)?(?:まで(?!の)|以前|より前|前に|中に|が(?:締め?切り|期限))",
+      `(?:${ISO}|(?:(?<year>\\d{4})年)?(?<month>\\d{1,2})月(?<day>\\d{1,2})日)(?:[(（].曜?日?[)）])?${JA_TIME}${JA_BY}`,
+      `(?<![\\d./])(?<month2>\\d{1,2})\\/(?<day2>1[3-9]|2\\d|3[01])(?:[(（].曜?日?[)）])?${JA_TIME}(?:までに|以前|より前|前に|が(?:締め?切り|期限))`,
+      `(?:(?<week>再来週|来週|今週)の?)?(?<letter>[日月火水木金土])曜日?${JA_TIME}(?:${JA_BY}|中に)`,
     ],
   }),
   ko: joined({
-    today: "오늘(?![의은도])", tomorrow: "내일(?![의은도모])", after: "모레",
-    week: ["이번 ?주", "다음 ?주"], days: "일월화수목금토",
+    close: "오늘 ?(?:중|안)(?:으로|에)", today: `오늘${KO_NOT}`, tomorrow: `내일(?!모레)${KO_NOT}`, after: `모레${KO_NOT}`,
+    byTomorrow: `내일${KO_TIME}${KO_BY}`, byAfter: `모레${KO_TIME}${KO_BY}`,
+    weeks: { 이번주: 0, 다음주: 1, 다다음주: 2 }, letters: "일월화수목금토",
     dates: [
-      `(?:${ISO}|(?:(?<year>\\d{4})년 ?)?(?<month>\\d{1,2})월 ?(?<day>\\d{1,2})일)(?: ?\\([월화수목금토일]\\))?(?: (?:오전|오후|저녁|아침|밤|정오|\\d{1,2}시)){0,2} ?(?:까지(?!의)|전에|전까지|이전)`,
-      "(?<letter>[일월화수목금토])요일(?: (?:오전|오후|저녁|아침|밤|정오|\\d{1,2}시)){0,2} ?(?:까지(?!의)|전에|전까지|이전|안에|중으로)",
+      `(?:${ISO}|(?:(?<year>\\d{4})년 ?)?(?<month>\\d{1,2})월 ?(?<day>\\d{1,2})일)(?: ?\\([월화수목금토일]\\))?${KO_TIME}${KO_BY}`,
+      `(?:(?<week>다다음 ?주|다음 ?주|이번 ?주) ?)?(?<letter>[일월화수목금토])요일${KO_TIME}(?:${KO_BY}|안에|중으로)`,
     ],
   }),
   zh: joined({
-    today: "今天(?![的是])|今晚|今日内", tomorrow: "明天(?![的是])", after: "(?<!大)后天(?![的是])",
-    week: ["[这本](?:个)?(?:周|星期|礼拜)", "下(?:个)?(?:周|星期|礼拜)"], days: "日一二三四五六",
+    close: "(?:今天|今晚)(?:下班)?(?:[之以]?[前内])|今日内", today: `(?:今天|今晚)${ZH_NOT}`, tomorrow: `明天${ZH_NOT}`, after: `(?<![大滞])后天(?!数)${ZH_NOT}`,
+    byTomorrow: `明天${ZH_TIME}${ZH_BY}|${ZH_LIMIT}明天`, byAfter: `(?<![大滞])后天${ZH_TIME}${ZH_BY}|${ZH_LIMIT}后天`,
+    weeks: { 这: 0, 本: 0, 下: 1, 下下: 2 }, letters: "日一二三四五六",
     dates: [
-      `(?:${ISO}|(?:(?<year>\\d{4})年)?(?<month>\\d{1,2})月(?<day>\\d{1,2})[日号])(?:早上|上午|中午|下午|晚上|下班)?(?:[之以]?前|截止|为止)`,
-      `(?:截止到?|截至|最晚|最迟|不晚于|在) ?(?:${ISO}|(?:(?<year2>\\d{4})年)?(?<month2>\\d{1,2})月(?<day2>\\d{1,2})[日号])(?!的)`,
-      "(?:周|星期|礼拜)(?<letter>[一二三四五六日天])(?:早上|上午|中午|下午|晚上|下班)?(?:[之以]?前|截止|为止)",
-      "(?:截止到?|截至|最晚|最迟|不晚于) ?[这本下]?(?:个)?(?:周|星期|礼拜)(?<letter>[一二三四五六日天])",
+      `(?:${ISO}|(?:(?<year>\\d{4})年)?(?<month>\\d{1,2})月(?<day>\\d{1,2})[日号]|(?<![\\d./])(?<month2>\\d{1,2})\\/(?<day2>1[3-9]|2\\d|3[01])) ?${ZH_TIME}${ZH_BY}`,
+      `${ZH_LIMIT}(?:${ISO}|(?:(?<year>\\d{4})年)?(?<month>\\d{1,2})月(?<day>\\d{1,2})[日号])(?!的)`,
+      `(?<week>下下|[这本下])?(?:个)?(?:周|星期|礼拜)(?<letter>[一二三四五六日天])${ZH_TIME}${ZH_BY}`,
+      `${ZH_LIMIT}(?<week>下下|[这本下])?(?:个)?(?:周|星期|礼拜)(?<letter>[一二三四五六日天])`,
     ],
   }),
 };
 
-function dayOf(g, rule, text, written) {
+function dayOf(m, rule, text, written) {
+  const g = m.groups;
   if (g.iso) return calendar(+g.iso.slice(8), +g.iso.slice(5, 7), g.iso.slice(0, 4), written);
-  const today = new Date(written * DAY), weekday = today.getUTCDay();
+  const today = new Date(written * DAY), weekday = today.getUTCDay(), next = (day) => written + ((day - weekday + 7) % 7 || 7);
   if (g.letter) {
     const wanted = Math.max(rule.letters.indexOf(g.letter), 0); // 周天 is Sunday too
-    // There the week starts on Monday, and "next Friday" is the one of next week.
-    const monday = written - (weekday + 6) % 7, here = rule.week.findIndex((w) => w.test(text));
-    return here < 0 ? written + ((wanted - weekday + 7) % 7 || 7) : monday + here * 7 + (wanted + 6) % 7;
+    if (!g.week) return next(wanted);
+    // There the week starts on Monday, and "next Friday" is the one of next week. The Friday of this week is not one that has gone by.
+    const found = written - (weekday + 6) % 7 + rule.weeks[g.week.replace(" ", "")] * 7 + (wanted + 6) % 7;
+    return found < written ? next(wanted) : found;
   }
   const found = Object.keys(g).find((k) => /^w\d/.test(k) && g[k] !== undefined);
-  if (found) return written + ((+found.slice(1) - weekday + 7) % 7 || 7);
+  if (found) return next(+found.slice(1));
   const day = +(g.day ?? g.day2 ?? g.nday ?? g.sday);
   const month = +(g.month ?? g.month2 ?? g.nmonth ?? g.smonth ?? Object.keys(g).find((k) => /^m\d/.test(k) && g[k] !== undefined)?.slice(1) ?? 0);
-  if (month) return calendar(day, month, g.year ?? g.year2 ?? g.nyear, written);
+  // "avant 8/10 essais" is a fraction and "24/7" is always; "avant le 8/10" is a date.
+  if (g.sday && !g.syear && (day <= month || (day === 24 && month === 7)) && /\//.test(m[0]) && !/ (?:le|au|dia|den) \d{1,2}\/\d{1,2}$/.test(m[0])) return null;
+  if (month) return calendar(day, month, g.year ?? g.nyear ?? g.syear, written);
   const at = today.getUTCMonth() + (day < today.getUTCDate() ? 1 : 0); // "bis zum 28."
   return calendar(day, at % 12 + 1, today.getUTCFullYear() + (at > 11 ? 1 : 0), written);
 }
 
-/** Day number of the limit that a sentence in `lang` gives, or null. */
-export function dueIn(lang, text, written) {
+/** Day number of the limit that a sentence in `lang` gives, or null. `asked` = it asks the person to do something · `sure` = the whole message is in that language. */
+export function dueIn(lang, text, written, asked, sure) {
   const rule = DUE[lang];
   if (!rule) return null;
-  if (rule.after.test(text)) return written + 2;
-  if (rule.today.test(text)) return written;
-  if (rule.tomorrow.test(text)) return written + 1;
-  for (const pattern of rule.dates) {
-    const m = pattern.exec(text);
-    const found = m && dayOf(m.groups, rule, text, written);
+  asked ||= rule.can.test(text);
+  if (!asked && !sure) return null;
+  if (rule.close.test(text)) return written;
+  if (rule.byAfter.test(text)) return written + 2;
+  if (rule.byTomorrow.test(text)) return written + 1;
+  for (const pattern of asked ? [...rule.dates, ...rule.soft] : rule.dates) {
+    const m = pattern.exec(text), found = m && dayOf(m, rule, text, written);
     if (found) return found;
   }
-  return null;
+  if (!asked) return null;
+  return rule.after.test(text) ? written + 2 : rule.today.test(text) ? written : rule.tomorrow.test(text) ? written + 1 : null;
 }
 
-const GERMAN_DAY = /(\d)\.(?=\s(?:\p{Ll}|(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)(?!\p{L})))/gu;
-/** "28. Dezember" does not end a sentence. Same length, only for finding where they end. */
-export const keepDays = (lang, text) => (lang === "de" ? text.replace(GERMAN_DAY, "$1,") : text);
+const SHORT = "Jan|Feb|Apr|Jun|Jul|Aug|Sept?|Okt|Nov|Dez";
+// A capital after "dem 28." may start a sentence ("Danach geht es live") or be what is counted ("dem 1. Neustart").
+const STARTS = "Danach|Dann|Sonst|Ich|Wir|Du|Sie|Er|Es|Das|Die|Der|Den|Dem|Ein|Eine|Bitte|Kannst|Können|Soll|Sollen|Darf|Möchtest|Willst|Wenn|Falls|Ohne|Vorher|Und|Oder|Aber|Sobald|Nach|Bis|Im|In|Am|Mit|Sag|Gib|Alles|Alle|Damit|Dazu|Dafür|Außerdem|Welche[nrs]?|Was|Wie|Wer|Ist|Hast|Passt";
+const GERMAN_DAY = new RegExp(`(\\d)\\.(?=\\s(?:\\p{Ll}|(?:Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|${SHORT})(?!\\p{L})))|(?<=(?<!\\p{L})(?:dem|den|der|die|das|zum|zur|am|im|vom|beim|jede[mnrs]?) (\\d{1,2}))\\.(?=\\s(?!(?:${STARTS})(?!\\p{L}))\\p{Lu})|(?<=\\d\\.\\s(?:${SHORT}))\\.(?=\\s\\p{Ll})`, "gu");
+/** "28. Dezember" and "1. Neustart" do not end a sentence. Same length, only for finding where they end. */
+export const keepDays = (lang, text) => (lang === "de" ? text.replace(GERMAN_DAY, (_, digit) => `${digit ?? ""},`) : text);

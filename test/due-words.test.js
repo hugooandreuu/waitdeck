@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readAsks } from "../src/core/asks.js";
 import { readUrgency } from "../src/core/urgency.js";
 
-const NOW = new Date(2026, 11, 23, 12).getTime(); // a Wednesday
-const due = (text) => {
-  const session = { lastText: text, state: "done", lastActivityAt: new Date(NOW).toISOString() };
-  const [ask] = readAsks(session, NOW);
-  const { due } = readUrgency(session, NOW);
+const on = (day) => new Date(2026, 11, day, 12).getTime();
+const due = (text, now = on(23)) => { // the 23rd is a Wednesday
+  const session = { lastText: text, state: "done", lastActivityAt: new Date(now).toISOString() };
+  const [ask] = readAsks(session, now);
+  const { due } = readUrgency(session, now);
   assert.equal(ask?.due ?? null, due, `the question and the urgency agree: ${text}`);
   return due;
 };
@@ -63,8 +63,41 @@ for (const [lang, cases] of Object.entries(DATES)) {
   });
 }
 
+// What only looks like a limit: ordinals, fractions, versions, days that do not exist, and "today" as part of a name.
+const NOTHING = [
+  "Bitte schick mir die Datei bis zum 29. Februar.", "Envoie-moi le fichier avant le 29 février.", "Me envie o arquivo até o dia 29 de fevereiro.", "Skicka mig filen före den 29 februari.",
+  "Faut-il lancer la migration avant le 1er déploiement ?", "Dois-je paginer les résultats jusqu'au 20 par page ?", "Bitte leere den Cache vor dem 1. Neustart.", "Soll ich den Retry vor dem 2. fehlgeschlagenen Versuch abbrechen?", "Ska jag behålla fallbacken till den 15 sekunder långa timeouten?",
+  "Dois-je afficher une alerte avant 8/10 essais ?", "Dois-je garder le fallback pour 1/2 seconde ?", "Qual mensagem devo mostrar para 8/10 tentativas?", "Ska jag sätta gränsen till 8/10 försök?", "Python 3.11/12まで対応しますか？", "リトライ比率を1/3まで下げますか？",
+  "这个 bug 是在 12月20日 引入的，要回滚吗？", "证书是在 2026-11-15 过期的，要重新生成吗？", "保留日志的滞后天数要改成 7 天吗？",
+  "Soll ich das Backup vom gestrigen Morgen wiederherstellen?", "Soll ich die Änderungen von heute veröffentlichen?", "Dois-je publier les changements d'aujourd'hui ?", "On garde la sauvegarde de demain dans un dossier séparé ?",
+  "Czy mam usunąć logi z dzisiaj?", "Czy nowy cennik ma obowiązywać od jutra?", "Czy mam ustawić harmonogram backupu na piątek?", "Posso revisar o rascunho de amanhã?", "Devo aplicar o desconto até a quinta ou sexta compra?",
+  "Удалить логи за сегодня?", "Отменить рассылку на завтра?", "Переключить деплой на среду?", "Настроить запуск бэкапа на воскресенье?", "Ska jag rensa loggarna från idag?", "Ska jag pausa utskicket för imorgon?",
+  "明後日の変更を公開しますか？", "明日から新しい料金プランを適用しますか？", "今日作成した一時ブランチを削除しますか？", "오늘 로그를 삭제할까요?", "내일 배포에 이 패치를 포함할까요?", "모레의 배포 일정을 취소할까요?", "내일부터 캐시를 활성화할까요?", "今天创建的临时分支要删除吗？", "明天开始启用新费率吗？",
+  "Hold release till 03/04?", "Retry till 8/10?", "Bitte prüfe die Änderungen von heute.", "Peux-tu relire les notes d'aujourd'hui ?", "今日作成したブランチを確認してください。", "请检查今天创建的分支。",
+];
+test("what only looks like a limit gives no date", () => {
+  for (const text of NOTHING) assert.equal(due(text), null, text);
+});
+
+test("an ordinal in German does not cut the question", () => {
+  const [ask] = readAsks({ lastText: "Bitte leere den Cache vor dem 1. Neustart.", state: "done", lastActivityAt: new Date(on(23)).toISOString() }, on(23));
+  assert.equal(ask.text, "Bitte leere den Cache vor dem 1. Neustart.");
+});
+
+test("a week or a short month next to the day changes it, and one further away does not", () => {
+  for (const [text, day, expected] of [
+    ["今週の変更を月曜日までに確認してください。", 25, "2026-12-28"], ["이번 주 변경 사항을 월요일까지 확인해 주세요.", 25, "2026-12-28"], ["请在周一之前确认本周的更改。", 25, "2026-12-28"],
+    ["来週のリリースに向けて、金曜日までに名前を確認してください。", 23, "2026-12-25"], ["다음 주 배포를 위해 금요일까지 승인해 주세요.", 23, "2026-12-25"], ["为了下周的发布，请在周五前确认。", 23, "2026-12-25"],
+    ["请在下下周五前确认名称。", 23, "2027-01-08"], ["来週の金曜日までに確認してください。", 28, "2027-01-08"], ["今週の金曜日までに確認してください。", 27, "2027-01-01"],
+    ["Bitte schick mir die Texte bis zum 28. Jan.", 23, "2027-01-28"], ["Bitte bestätige den Termin bis Mittwoch, 6.1.", 23, "2027-01-06"], ["Bitte bestätige den Termin bis Sonnabend, 9.1.", 23, "2027-01-09"],
+    ["Kannst du die Preise morgen früh prüfen?", 23, "2026-12-24"], ["Bitte bestätige das bis 28. Dez.", 23, "2026-12-28"], ["Bitte schick mir die Texte bis zum 28. Danach geht es live.", 23, "2026-12-28"], ["Peux-tu valider ça d'ici la fin de la journée ?", 23, "2026-12-23"], ["Peux-tu signer avant le 28.12.2026 ?", 23, "2026-12-28"],
+    ["Peux-tu signer avant le 5/1 ?", 23, "2027-01-05"], ["Proszę wyślij mi fakturę do 28/12/2026.", 23, "2026-12-28"], ["Пришлите счёт до 28/12/2026.", 23, "2026-12-28"], ["Пришлите тексты до 28 числа.", 23, "2026-12-28"], ["Jag behöver svar före slutet av dagen.", 23, "2026-12-23"],
+    ["明日の夕方までに承認をお願いします。", 23, "2026-12-24"], ["12/28までに文章を送ってください。", 23, "2026-12-28"], ["请周五前确认名称。", 23, "2026-12-25"], ["请12月28日前批准。", 23, "2026-12-28"], ["请最晚周一确认。", 23, "2026-12-28"], ["请在12/28前把文案发给我。", 23, "2026-12-28"],
+  ]) assert.equal(due(text, on(day)), expected, text);
+});
+
 test("a long hostile text has its dates read quickly", () => {
-  for (const piece of ["bis zum am dem den ", "avant le la ", "до конца этой ", "bitte bis 28. ", "금요일 오전 오후 ", "até a o dia "]) {
+  for (const piece of ["bis zum am dem den ", "avant le la ", "до конца этой ", "bitte bis 28. ", "금요일 오전 오후 ", "até a o dia ", "dem 1. Neustart ", "今日作成", "오늘 만들 ", "今天创建", "avant le 28/12 "]) {
     const start = performance.now();
     due(`${piece.repeat(20000 / piece.length)}?`);
     assert.ok(performance.now() - start < 1500, piece);
