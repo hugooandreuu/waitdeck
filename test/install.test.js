@@ -243,7 +243,7 @@ test("with a damaged map.json nothing is removed while the service may be on, an
   assert.deepEqual([readdirSync(p.dir).sort(), existsSync(p.startup)], [before, true]);
   writeFileSync(p.config, good);
   assert.equal(await up(p), true);
-  run("uninstall"); // a new process: this one may reuse its connection to the service that is gone
+  await stopService(p);
   writeFileSync(p.config, "{damaged");
   assert.deepEqual(await uninstall(p), ["start at sign-in", "installed copy"]);
   // what is damaged may not be ours: it is left, and said
