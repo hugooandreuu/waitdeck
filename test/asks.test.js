@@ -275,3 +275,40 @@ test("a question answered by its list leaves the session waiting for nobody", ()
 test("a recommendation in bold goes with its marks", () => {
   assert.deepEqual(read("¿Cuál prefieres?\n\n1. Postgres **(mi recomendación)**\n2. SQLite").map(shape), ["choice[*Postgres|SQLite]"]);
 });
+
+test("a block in a list item: its own end counts, a later block is not it", () => {
+  const F = "```", ask = "\n\nShould I deploy it?";
+  for (const code of [`- ~~~md\n${F}js\nconst x = 1;\n${F}\n~~~`, `- ${F}\`md\nExample:\n${F}js\nx\n${F}\n${F}\``, `- ${F}yaml\nsteps:\n    prompt: |\n      ${F}json\n      {}\n      ${F}\n${F}`])
+    assert.deepEqual(read(code + ask).map(shape), ["yesno"], code);
+  assert.deepEqual(read(`- ${F}js\n  const a = 1;\n\nShould I deploy alpha?\n\n${F}\n// Should I delete prod?\n${F}\n\nShould I deploy beta?`).map((a) => a.text), ["Should I deploy alpha?", "Should I deploy beta?"]);
+});
+
+test("a line of code asks nothing, whatever marks it", () => {
+  for (const code of ["````Should I deploy?````", "```echo `Please confirm` ``` is the test output.", "~~~Should I deploy?~~~"]) assert.deepEqual(read(code), [], code);
+});
+
+test("only a question takes back the requests of the list above, also when there are many before", () => {
+  assert.deepEqual(read("- Send me the logo\n- Confirm the price\n\nPlease choose a domain name too.").slice(0, 2).map(shape), ["todo", "todo"]);
+  const ten = Array.from({ length: 10 }, (_, i) => `${i + 1}. Should I fix bug ${i + 1}?`).join("\n");
+  assert.equal(shape(read(`${ten}\n\nTwo ways:\n\n- Send me the logo\n- Confirm the deadline\n\nWhich one do you prefer?`).at(-1)), "choice[Send me the logo|Confirm the deadline]");
+  assert.equal(read(Array.from({ length: 30 }, (_, i) => `${i + 1}. Should I fix bug ${i + 1}?`).join("\n")).length, 12);
+});
+
+test("a question and its list read the same with or without a blank line, and with any mark", () => {
+  const level = (lastText) => readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText }, NOW).level;
+  for (const gap of ["\n", "\n\n"]) {
+    for (const text of [`What changed?${gap}- The login\n- The tests`, `What changed?${gap}• The login\n• The tests`, `What changed?${gap}a) The login\nb) The tests`, `Why do I need a token?${gap}- The API rejects anonymous calls.`]) {
+      assert.deepEqual(read(text), [], text);
+      assert.equal(level(text), 0, text);
+    }
+    for (const text of [`¿Por qué necesitas acceso?${gap}- Soporte\n- Auditoría`, `How did you sign in?${gap}- Google\n- Email`]) assert.deepEqual(read(text).map(shape), ["open"], text);
+  }
+});
+
+test("a recommendation in bold leaves no mark or space behind", () => {
+  const first = (line) => read(`Which database do you prefer?\n\n1. ${line}\n2. SQLite: simpler`)[0].options[0].text;
+  assert.equal(first("Postgres **(recommended)**."), "Postgres");
+  assert.equal(first("Postgres **(recommended)**: faster"), "Postgres: faster");
+  assert.equal(first("**Postgres (recommended)**"), first("**Postgres**"));
+  assert.equal(first("Postgres**(recommended)**"), "Postgres");
+});

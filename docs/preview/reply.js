@@ -44,32 +44,56 @@
   }
 
   const FENCE = /^([ \t]*(?:(?:[-*+]|\d{1,3}[.)])[ \t]+)?)(`{3,}|~{3,})/;
+  /** The fence a line carries, or null. "```npm test```" carries none: it is a line of text. */
+  function fenceOf(line) {
+    const m = FENCE.exec(line);
+    if (!m) return null;
+    const rest = line.slice(m[0].length);
+    return rest.includes(m[2][0] === "`" ? "`" : "~~~") ? null : { lead: m[1].length, item: !!m[1].trim(), mark: m[2], bare: !m[1].trim() && !rest.trim() };
+  }
+  // As in Markdown: a fence of the same kind, at least as long, with nothing around it and less than four spaces further in.
+  const closes = (f, open) => f.bare && f.lead <= open.lead + 3 && f.mark[0] === open.mark[0] && f.mark.length >= open.mark.length;
+  /** Whether a block that opened in a list item has its own end further on. If the fences left pair up among themselves, none of them is its end. */
+  function endsLater(open, fences, from) {
+    let inner = null, own = 0;
+    for (let i = from; i < fences.length && i < from + 60; i++) { // bounded: a text can hold thousands
+      const f = fences[i].fence;
+      if (inner) { if (closes(f, inner)) inner = null; } else if (closes(f, open)) own++; else inner = f;
+    }
+    return own % 2 === 1;
+  }
+  /** A line that starts with "```code```": nothing else in it, a bare fence line; with words after it, one plain span of code. */
+  function codeLine(line) {
+    const m = FENCE.exec(line);
+    if (!m) return line;
+    const end = line.indexOf(m[2], m[0].length);
+    if (end < 0) return line;
+    if (!m[1].trim() && !line.slice(end + m[2].length).trim()) return "```";
+    return m[2][0] === "~" ? line : `${m[1]}\`${line.slice(m[0].length, end).replaceAll("`", "")}\`${line.slice(end + m[2].length)}`;
+  }
   /**
    * The text with each fenced block of code reduced to one bare fence line. It has to see the text from its start: cut first, the end of a block looks like its beginning.
-   * As in Markdown, only a fence of the same kind, at least as long, with nothing around it and less than four spaces further in closes a block, so one block can show another.
-   * A block that opens in a list item also ends with the item, unless the next fence closes it: agents often forget to indent the code.
+   * A block that opens in a list item also ends with the item, unless it has its own end further on: agents often forget to indent the code.
    */
   function withoutCode(text) {
-    const out = [], lines = text.split(/\r?\n/);
-    let open = "", indent = 0, deepest = 0;
-    const closes = (line) => { const m = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/.exec(line); return !!m && m[1].length <= deepest && m[2][0] === open[0] && m[2].length >= open.length; };
+    const out = [], lines = text.split(/\r?\n/), fences = [];
+    lines.forEach((line, at) => { const fence = fenceOf(line); if (fence) fences.push({ at, fence }); });
+    let open = null, loose = false, next = 0;
     lines.forEach((line, i) => {
+      while (next < fences.length && fences[next].at < i) next++;
+      const fence = fences[next]?.at === i ? fences[next].fence : null;
       if (open) {
-        if (closes(line)) { open = ""; return; }
-        if (!indent || !line.trim() || /^[ \t]*/.exec(line)[0].length >= indent) return;
-        let next = i;
-        while (next < lines.length && !FENCE.test(lines[next])) next++;
-        indent = 0;
-        if (next < lines.length && closes(lines[next])) return;
-        open = "";
+        if (fence && closes(fence, open)) { open = null; return; }
+        if (!loose || !line.trim() || /^[ \t]*/.exec(line)[0].length >= open.lead) return;
+        loose = false;
+        if (endsLater(open, fences, next)) return;
+        open = null;
       }
-      const mark = FENCE.exec(line);
-      if (mark && !line.slice(mark[0].length).includes(mark[2][0] === "`" ? "`" : "~~~")) { // "```npm test```" is a line of text
-        open = mark[2];
-        indent = mark[1].trim() ? mark[1].length : 0;
-        deepest = mark[1].length + 3;
+      if (fence) {
+        open = fence;
+        loose = fence.item;
         out.push("```");
-      } else out.push(line);
+      } else out.push(codeLine(line));
     });
     return out.join("\n");
   }

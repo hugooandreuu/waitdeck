@@ -3,18 +3,17 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, CODE_LINE, listAnswers, CLOSER, TO_READER, proseLines, withoutCode,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, proseLines, withoutCode,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 import { elsewhere, SINGLE } from "./ask-words.js";
 
 const MAX_TEXT = 20000;
-const MAX_ASKS = 12;
+const MAX_ASKS = 12, ROOM = 2 * MAX_ASKS; // the requests of a list can still be taken back
 const MAX_OPTION = 400; // a cut option would lose its condition, and it is what gets sent
 // Urgency codes that mean "the text asks for something".
 const ASKED = new Set(["confirm", "approval", "decide", "your_step", "needs_something", "tell", "question", "overdue", "due_today", "due_tomorrow", "due_on"]);
 
-const ITEM = /^([ \t]{0,20})(?:([-*+•])|(\d{1,2})[.)]|\(?([a-hA-H])\))[ \t]+(?=\S)/;
 const OPTION_LINE = /^([ \t]{0,20})(?=(?:\*\*)?(?:option|opción|opcion) [a-h1-9](?![\p{L}\d]))/iu;
 const SPANS = /`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g;
 const URL_TEXT = /\b(?:https?:\/\/|www\.)[^\s)\]]{1,2000}/g;
@@ -54,7 +53,7 @@ function blocks(text, other) {
   let open = null, list = null, under = "";
   for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) {
     const trimmed = line.trim();
-    if (CODE_LINE.test(trimmed)) { open = list = null; continue; }
+    if (trimmed === "```") { open = list = null; continue; }
     if (!trimmed) { open = null; continue; } // a list goes on across blank lines
     if (trimmed.startsWith(">") || trimmed.startsWith("|") || /^#{1,6} /.test(trimmed)) {
       if (trimmed.startsWith("#")) under = label(trimmed.replace(/^#{1,6} /, ""));
@@ -125,7 +124,9 @@ const untag = (text) => {
   const tag = tagOf(text);
   if (!tag) return text;
   const before = text.slice(0, tag.index), after = text.slice(tag.index + tag[0].length), bold = /[*_]{1,3}$/.exec(before)?.[0];
-  return bold && after.startsWith(bold) && /(?:^|\s)[*_]{1,3}$/.test(before) ? before.slice(0, -bold.length) + after.slice(bold.length) : before + after; // "**(recommended)**" goes with its marks
+  if (!bold || !after.startsWith(bold)) return before + after;
+  const rest = after.slice(bold.length), kept = before.slice(0, -bold.length);
+  return (/^(?:[.,;:]|$)/.test(rest) ? kept.trimEnd() : kept) + rest; // "**(recommended)**" goes with its marks
 };
 // The mark that closes the line goes, but not one inside code or that means something: "git add .".
 const optionText = (item) => clean(untag(item.text).trimEnd().replace(/(?<=[^\s.\/\\])[;,.](?=[*_]{0,3}$)/, ""));
@@ -218,7 +219,7 @@ function extract(text, written) {
   const add = (kind, s, options = [], { number = null, context = "" } = {}) => {
     // Told apart by the whole text and its options, not by the part that is shown.
     const whole = [clean(s.raw), ...options.map((o) => o.full)].join("\n");
-    if (found.length >= MAX_ASKS) return;
+    if (found.length >= ROOM) return;
     const places = seenText.get(whole) ?? new Map();
     // The same words again are the same question, unless each one is about something else: then both say about what.
     if (places.size && (!context || places.has(context))) return;
@@ -239,7 +240,7 @@ function extract(text, written) {
       return true;
     };
     list.forEach((s, position) => {
-      if (found.length >= MAX_ASKS) return;
+      if (found.length >= ROOM) return;
       const kind = kindOfSentence(s);
       if (!kind) return;
       // "Let me know which." right after a choice is the same question again.
@@ -268,7 +269,7 @@ function extract(text, written) {
       }
       if (!options && position === 0 && ((POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) || s.other.back(s.seen))) {
         options = asOptions(around.before, other);
-        if (options) around.takeBack(); // its items are what this question offers, not requests of their own
+        if (options && kind === "question") around.takeBack(); // its items are what this question offers, not requests of their own
       }
       const inline = !options && kind === "question" ? eitherOr(s) : null;
       options ??= inline;
@@ -319,7 +320,7 @@ function extract(text, written) {
     });
     if (used) taken.add(next);
   });
-  return { found, dismissed };
+  return { found: found.slice(0, MAX_ASKS), dismissed };
 }
 
 export function readAsks(session, now = Date.now()) {

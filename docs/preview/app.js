@@ -611,7 +611,9 @@
   }
   const OVER = new Set(["sent", "queued", "demo", "gone"]); // nothing left to go back to
   // The agent has moved on: its reply can be taken by hand, but no longer sent. Unless a try is in doubt, which can still be asked about.
-  const onlyCopy = (e) => !S.round.busy && !!changed(e) && !(doubtIn(e) && (liveOf(e) || doubtIn(e) === "check"));
+  const onlyCopy = (e) => !S.round.busy && !!changed(e) && !doubtIn(e);
+  // A try in doubt that can no longer be asked about: only the person can tell whether it arrived.
+  const onlyTold = (e) => { const doubt = doubtIn(e), s = liveOf(e)?.s; return !!doubt && (doubt === "check" || !s || !canReply(s)); };
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
   function startRound(first) {
@@ -725,7 +727,7 @@
     // A try in doubt can be asked again even if the agent has moved on: the server answers what became of it, or turns it away.
     const s = liveOf(e)?.s, doubt = doubtOf(e.id), other = apart(e), t = doubt && S.attempts[e.id];
     if (!s || (changed(e) && !doubt) || doubt === "check") return;
-    if (!canReply(s)) return copyReply(true);
+    if (!canReply(s)) return doubt ? undefined : copyReply(true);
     const text = finalText(e), app = appName(e.harness);
     if (!text.trim()) return say(T.round.emptyReply);
     if (text.length > MAX_REPLY) return say(T.tooLong);
@@ -845,7 +847,7 @@
     const remade = !doubt && !R.busy && rec.text != null && rec.base !== baseOf(e) && rec.text !== text; // an answer changed after editing by hand
     const hint = R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${T.sendUnknown(app)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
       : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
-    const main = doubt === "check" ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
+    const main = onlyTold(e) ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
     return h("article.q.reply2", { k: `r:${e.id}:${e.sig}`, "data-dir": R.dir, class: R.full ? "with" : "" },
       h("div.stub", null, h("b", null, n), h("em", null, T.round.answers(n))),
@@ -877,7 +879,7 @@
       after.length > 0 && h("ol.pile", { k: "pile", "aria-label": T.then }, some.map((x, i) => h("li", { k: x.id, style: { "--i": i } }, h("span.stub", null, ticksOf(x.asks.length)), h("b", null, x.title),
         h("span", null, [T.round.asks(x.asks.length), dueText(x)].filter(Boolean).join(", ")))), after.length > some.length && h("li.rest2", null, T.round.moreAgents(after.length - some.length))),
       h("p.shortcuts", { k: "keys" }, (ask ? [ask.kind === "choice" && [`1-${ask.options.length}`, T.round.keyPick], ask.kind === "yesno" && [`${T.round.yesKey} ${T.round.noKey}`, T.round.keyPick], ask.kind === "todo" && ["1", T.round.done], ["Enter", T.round.keyConfirm], ["← →", T.round.keyMove], ["r", T.round.keyWrite], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]
-        : [doubtIn(e) !== "check" && ["Ctrl Enter", canReply(e) && !onlyCopy(e) ? T.send : T.round.copyOnly], ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
+        : [!onlyTold(e) && ["Ctrl Enter", canReply(e) && !onlyCopy(e) ? T.send : T.round.copyOnly], ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
   }
 
   // Enter that only accepts a word of an input method. Safari says it with the old code.
