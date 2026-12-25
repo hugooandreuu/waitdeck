@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { install, places, stopService } from "../../src/map/install.js";
+import { places, stopService } from "../../src/map/install.js";
 import { isRunning } from "../../src/map/service.js";
 import { FORMATS } from "../../src/map/startup.js";
 
