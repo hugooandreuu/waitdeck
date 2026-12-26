@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { UUID } from "../adapters/util.js";
 import { readAsks } from "../core/asks.js";
+import { withoutCode } from "../core/urgency.js";
 import { revisionOf } from "../state.js";
 
 export const SCHEMA = 1;
@@ -21,8 +22,8 @@ const APPS = {
 
 /** Prose of a Markdown text on one line, without what cannot be read in one: code, tables, headings, addresses, folders. */
 function prose(markdown) {
-  return markdown
-    .replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]*\1[^\n]*(?=\n|$)|$)/gm, "\n")
+  return withoutCode(markdown)
+    .replace(/^```$/gm, "")
     .split("\n").filter((line) => !/^\s*(?:\||#{1,6}\s|[-*_]{3,}\s*$|<)/.test(line)).join("\n")
     .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, "")
     .replace(/\[([^\]\n]+)\]\((?:<[^>\n]*>|[^)\n]*)\)/g, "$1")
@@ -90,7 +91,7 @@ const reviewCut = (helpers) => helpers.some((r) => r.state === "error" && REVIEW
 
 const RANK = ["permission", "input", "asks", "quota", "cut", "unseen", "working", "unknown", "new", "done"];
 
-/** T3's own address for a thread. It answers this one without leaving the app; it refuses its own `t3-thread:` from a frame. */
+/** T3's own address for a thread. The app answers it itself; outside the app, in a browser, it opens T3's website. It refuses its own `t3-thread:` from a frame. */
 function link(environmentId, threadId) {
   const part = (id) => encodeURIComponent(id).replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return environmentId ? `https://app.t3.codes/threads/${part(environmentId)}/${part(threadId)}` : null;
@@ -179,7 +180,7 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     const groups = [...p.groups.values()];
     for (const g of groups) g.threads.sort((a, b) => rank(a) - rank(b) || ms(b.since) - ms(a.since));
     // Threads without a group go last: they are the odds and ends of the project.
-    groups.sort((a, b) => !a.name - !b.name || best(a) - best(b) || a.name.localeCompare(b.name));
+    groups.sort((a, b) => !a.name - !b.name || best(a) - best(b) || (a.name ?? "").localeCompare(b.name ?? ""));
     return { ...p, groups };
   }).sort((a, b) => Math.min(...a.groups.map(best)) - Math.min(...b.groups.map(best)) || a.name.localeCompare(b.name));
   return { schema: SCHEMA, generatedAt: new Date(now).toISOString(), error, canResume, totals, quota: limits.map(({ account, until }) => ({ account, until })), projects: list };

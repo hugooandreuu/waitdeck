@@ -43,9 +43,77 @@
     return lead ? (lead > 0 ? "es" : "en") : null;
   }
 
+  const FENCE = /^([ \t]*(?:(?:[-*+]|\d{1,3}[.)])[ \t]+)?)(`{3,}|~{3,})/;
+  /** The fence a line carries, or null. "```npm test```" carries none: it is a line of text. */
+  function fenceOf(line) {
+    const m = FENCE.exec(line);
+    if (!m) return null;
+    const rest = line.slice(m[0].length);
+    return rest.includes(m[2][0] === "`" ? "`" : "~~~") ? null : { lead: m[1].length, item: !!m[1].trim(), mark: m[2], bare: !m[1].trim() && !rest.trim() };
+  }
+  // As in Markdown: a fence of the same kind, at least as long, with nothing around it and less than four spaces further in.
+  const closes = (f, open) => f.bare && f.lead <= open.lead + 3 && f.mark[0] === open.mark[0] && f.mark.length >= open.mark.length;
+  /** Whether every block that these fences open is also closed by one of them. */
+  function pairUp(fences) {
+    let inner = null;
+    for (const f of fences) if (!inner) inner = f; else if (closes(f, inner)) inner = null;
+    return !inner;
+  }
+  /** Whether a block that opened in a list item has its own end further on. If the fences left pair up among themselves, none of them is its end. */
+  function endsLater(open, fences, from) {
+    const left = fences.slice(from, from + 60).map((f) => f.fence); // bounded: a text can hold thousands
+    const end = left.findIndex((f) => closes(f, open));
+    if (end < 0) return false;
+    // Only one of the two readings leaves no block open: that one. A fence shown inside the code is not a block.
+    const closed = pairUp(left.slice(end + 1));
+    if (closed !== pairUp(left)) return closed;
+    let inner = null, own = 0;
+    for (const f of left) {
+      if (inner) { if (closes(f, inner)) inner = null; } else if (closes(f, open)) own++; else inner = f;
+    }
+    return own % 2 === 1;
+  }
+  /** More "```code```" after the first one of a line, as plain spans of code. */
+  const inlineCode = (line) => line.replace(/(?<!`)```(?!`)([^\n]{0,500}?)(?<!`)```(?!`)/g, (_, code) => `\`${code.replaceAll("`", "")}\``);
+  /** A line that starts with "```code```": nothing else in it, a bare fence line; with words after it, one plain span of code. */
+  function codeLine(line) {
+    const m = FENCE.exec(line);
+    if (!m) return line;
+    const end = line.indexOf(m[2], m[0].length);
+    if (end < 0) return line;
+    if (!m[1].trim() && !line.slice(end + m[2].length).trim()) return `${m[1]}\`\`\``;
+    return m[2][0] === "~" ? line : `${m[1]}\`${line.slice(m[0].length, end).replaceAll("`", "")}\`${inlineCode(line.slice(end + m[2].length))}`;
+  }
+  /**
+   * The text with each fenced block of code reduced to one bare fence line. It has to see the text from its start: cut first, the end of a block looks like its beginning.
+   * A block that opens in a list item also ends with the item, unless it has its own end further on: agents often forget to indent the code.
+   */
+  function withoutCode(text) {
+    const out = [], lines = text.split(/\r?\n/), fences = [];
+    lines.forEach((line, at) => { const fence = fenceOf(line); if (fence) fences.push({ at, fence }); });
+    let open = null, loose = false, next = 0;
+    lines.forEach((line, i) => {
+      while (next < fences.length && fences[next].at < i) next++;
+      const fence = fences[next]?.at === i ? fences[next].fence : null;
+      if (open) {
+        if (fence && closes(fence, open)) { open = null; return; }
+        if (!loose || !line.trim() || /^[ \t]*/.exec(line)[0].length >= open.lead) return;
+        loose = false;
+        if (endsLater(open, fences, next)) return;
+        open = null;
+      }
+      if (fence) {
+        open = fence;
+        loose = fence.item;
+        out.push(`${line.slice(0, fence.lead).replace(/\S/g, " ")}\`\`\``); // as far in as it was: it tells the item it belongs to
+      } else out.push(codeLine(line));
+    });
+    return out.join("\n");
+  }
+
   /** The language of a text, or null when it does not say. Code does not count, it is always in English; nor does what is quoted, unless there is nothing else to go by. */
   function langOf(text) {
-    const whole = String(text ?? "").slice(-20000).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")).replace(EST, " "), bare = whole.replace(QUOTED, " ");
+    const whole = withoutCode(String(text ?? "")).slice(-20000).replace(/`[^`\n]*`|https?:\/\/\S+/g, " ").replace(/^.*\p{Ll}.*$/gmu, (line) => line.replace(NAMES, " ")).replace(EST, " "), bare = whole.replace(QUOTED, " ");
     const written = /\p{L}/u.test(bare) ? bare : whole, plain = written.toLowerCase(), words = wordsOf(plain), home = homeOf(plain);
     const common = wordsOf(written).filter((w) => /^\p{Ll}/u.test(w)); // no names
     // French leaves a space before these marks: "On déploie ?". "Ready on staging ?" and "Arreglé la tabla ?" are not French.
@@ -122,5 +190,5 @@
     }).join("\n");
   }
 
-  globalThis.WaitdeckReply = { composeReply, answerText, langOf, splitOptions, splitLead, shortQuestion, QUOTE, HOME_WORDS: [...HOME.es, ...HOME.en].flatMap((s) => [...s]) };
+  globalThis.WaitdeckReply = { composeReply, answerText, langOf, withoutCode, splitOptions, splitLead, shortQuestion, QUOTE, HOME_WORDS: [...HOME.es, ...HOME.en].flatMap((s) => [...s]) };
 })();

@@ -263,6 +263,7 @@
     filter: "all", project: "", agent: "", q: "",
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
+    absent: new Map(), // session -> the try that the person says did not arrive
     draftRevs: {}, // the moment of the session each draft was started on
     round: null, said: temp.read("round"), // the round in progress, and what has been answered in it
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
@@ -313,20 +314,26 @@
     const n = (b) => v.near.filter((x) => x.b === b).length;
     const tabs = [["waiting", n("waiting"), T.fWaiting], ["working", n("working"), T.fWorking], ["done", n("done"), T.fDone], ["all", v.near.filter((x) => x.b !== "closed").length, T.fAll]];
     const select = (act, label, any, list, value) => h("select", { "data-act": act, "aria-label": label, value, k: act }, h("option", { value: "" }, any), list.map(([id, name]) => h("option", { value: id }, name)));
-    const projects = [...new Set(v.all.map((x) => x.s.project))].filter(Boolean).sort(), agents = [...new Set(v.all.map((x) => x.s.harness))];
+    // What is chosen stays in its list even when its last session is gone, or there would be no way back to the rest.
+    const projects = [...new Set([...v.all.map((x) => x.s.project), S.project])].filter(Boolean).sort(), agents = [...new Set([...v.all.map((x) => x.s.harness), S.agent])].filter(Boolean);
     return h("header.top", { k: "top" },
       h("h1", null, T.appTitle),
       h("div.tabs", { role: "group", "aria-label": T.filterBy }, tabs.map(([id, c, label]) =>
         button("filter", { "data-v": id, "aria-pressed": String(S.filter === id), k: id }, h("b", null, c), typeof label === "function" ? label(c) : label))),
       h("div.find", null,
         h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search, "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }),
-        projects.length > 1 && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
-        agents.length > 1 && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
+        (projects.length > 1 || S.project) && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
+        (agents.length > 1 || S.agent) && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
         languages()));
   }
   const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
 
   // The answer to "what do I do now?": one sign with the first in line, and the queue behind it.
+  /** What waits behind the first one, three at most, and the way to the rest. */
+  const thenList = (title, rest) => h("div.then", null, h("h3", null, title), h("ol", null, rest.slice(0, 3).map((x) =>
+    h("li", { k: x.s.id }, button("reveal", { "data-id": x.s.id }, x.s.title), h("span", null, reason(x.r, x.s))))),
+    rest.length > 3 && button("filter", { "data-v": "waiting", "data-go": "1" }, T.moreWaiting(rest.length - 3)));
+
   function sign(v) {
     const Q = pending(v);
     if (Q.length) return invitation(v, Q);
@@ -342,9 +349,7 @@
           quote && h("p.quote", null, quote),
           h("p.go", null, h("span.open", { "aria-hidden": "true" }, canReply(s) && !r.blocked ? T.replyHere : T.openCard), toApp(s), !canReply(s) && h("span", null, r.blocked ? T.answerIn(appName(s.harness)) : ""))),
         h("span.sr", null, T.waitingSince(dur(now() - waitStart(s, r), T)))),
-      rest.length > 0 && h("div.then", null, h("h3", null, T.then), h("ol", null, rest.slice(0, 3).map((x) =>
-        h("li", { k: x.s.id }, button("reveal", { "data-id": x.s.id }, x.s.title), h("span", null, reason(x.r, x.s))))),
-        rest.length > 3 && button("filter", { "data-v": "waiting", "data-go": "1" }, T.moreWaiting(rest.length - 3))));
+      rest.length > 0 && thenList(T.then, rest));
   }
 
   function adviceText(a) {
@@ -505,9 +510,9 @@
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
   function leftover(s) {
     const rec = S.said[s.id], lost = [...arr(rec?.lost)];
-    if (rec && !s.asks.length && !DONE.has(rec.how)) {
-      for (const q of arr(rec.asks)) { const a = answerText(q, rec.a[q.id], rec.lang); if (a) lost.push({ q: q.text, a }); }
-      if (rec.text) lost.push({ q: T.round.yourReply, a: rec.text });
+    if (rec && !s.asks.length) {
+      for (const q of arr(rec.asks)) { const a = !usedUp(rec, q) && answerText(q, rec.a[q.id], rec.lang); if (a) lost.push({ q: q.text, a }); }
+      if (rec.text && !DONE.has(rec.how)) lost.push({ q: T.round.yourReply, a: rec.text });
     }
     return lost.length > 0 && lostList(lost, s.id);
   }
@@ -577,16 +582,18 @@
     return s.state === "working" ? "working" : s.asks.length ? "new" : "moved";
   }
   const DONE = new Set(["sent", "queued", "demo", "copied"]); // what was written has served its purpose
+  // A question skipped, or left without confirming, was not in the reply: what was written in it is still the person's.
+  const usedUp = (rec, q) => { const a = rec.a[q.id]; return DONE.has(rec.how) && (!a || (a.ok && !a.skip)); };
   // If the agent has written again, the same question may mean something else now: what was written is kept, but it has to be confirmed again.
   function record(e) {
     const old = S.said[e.id], rec = { sig: e.sig, a: {}, asks: e.asks, lang: e.lang };
     if (old?.sig === e.sig) return old;
     const lost = [...arr(old?.lost)];
-    if (old && !DONE.has(old.how)) {
-      for (const ask of e.asks) if (old.a[ask.id]) { rec.a[ask.id] = { ...old.a[ask.id], ok: false }; delete rec.a[ask.id].skip; }
-      if (old.text != null) Object.assign(rec, { text: old.text, base: "" });
+    if (old) {
+      for (const ask of e.asks) if (old.a[ask.id] && !usedUp(old, ask)) { rec.a[ask.id] = { ...old.a[ask.id], ok: false }; delete rec.a[ask.id].skip; }
+      if (old.text != null && !DONE.has(old.how)) Object.assign(rec, { text: old.text, base: "" });
       // Its question is gone, but what was written about it is still the person's.
-      lost.push(...arr(old.asks).filter((q) => !e.asks.some((ask) => ask.id === q.id)).map((q) => ({ q: q.text, a: answerText(q, old.a[q.id], old.lang) })).filter((x) => x.a));
+      lost.push(...arr(old.asks).filter((q) => !usedUp(old, q) && !e.asks.some((ask) => ask.id === q.id)).map((q) => ({ q: q.text, a: answerText(q, old.a[q.id], old.lang) })).filter((x) => x.a));
     }
     if (lost.length) rec.lost = lost; // until the person discards it
     return (S.said[e.id] = rec);
@@ -609,6 +616,10 @@
     return rec.text != null && rec.base === baseOf(e) ? rec.text : madeText(e); // what you edited by hand lasts until you change an answer
   }
   const OVER = new Set(["sent", "queued", "demo", "gone"]); // nothing left to go back to
+  // The agent has moved on: its reply can be taken by hand, but no longer sent. Unless a try is in doubt, which can still be asked about.
+  const onlyCopy = (e) => !S.round.busy && !!changed(e) && !doubtIn(e);
+  // A try in doubt that can no longer be asked about: only the person can tell whether it arrived.
+  const onlyTold = (e) => { const doubt = doubtIn(e), s = liveOf(e)?.s; return !!doubt && (doubt === "check" || !s || !canReply(s)); };
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
   function startRound(first) {
@@ -722,7 +733,7 @@
     // A try in doubt can be asked again even if the agent has moved on: the server answers what became of it, or turns it away.
     const s = liveOf(e)?.s, doubt = doubtOf(e.id), other = apart(e), t = doubt && S.attempts[e.id];
     if (!s || (changed(e) && !doubt) || doubt === "check") return;
-    if (!canReply(s)) return copyReply(true);
+    if (!canReply(s)) return doubt ? undefined : copyReply(true);
     const text = finalText(e), app = appName(e.harness);
     if (!text.trim()) return say(T.round.emptyReply);
     if (text.length > MAX_REPLY) return say(T.tooLong);
@@ -775,9 +786,7 @@
             h("q", null, splitLead(ask, s.asks).point), h("span.due", null, due && cap(due)));
         })),
         Q.length > some.length && h("p", null, T.round.moreAgents(Q.length - some.length))),
-      rest.length > 0 && h("div.then", null, h("h3", null, T.round.besides), h("ol", null, rest.slice(0, 3).map((x) =>
-        h("li", { k: x.s.id }, button("reveal", { "data-id": x.s.id }, x.s.title), h("span", null, reason(x.r, x.s))))),
-        rest.length > 3 && button("filter", { "data-v": "waiting", "data-go": "1" }, T.moreWaiting(rest.length - 3))));
+      rest.length > 0 && thenList(T.round.besides, rest));
   }
 
   // The questions of a card, loose, with the way into the round from that session.
@@ -842,7 +851,7 @@
     const remade = !doubt && !R.busy && rec.text != null && rec.base !== baseOf(e) && rec.text !== text; // an answer changed after editing by hand
     const hint = R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${T.sendUnknown(app)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
       : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
-    const main = doubt === "check" ? null : c && !(doubt && s) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
+    const main = onlyTold(e) ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
     return h("article.q.reply2", { k: `r:${e.id}:${e.sig}`, "data-dir": R.dir, class: R.full ? "with" : "" },
       h("div.stub", null, h("b", null, n), h("em", null, T.round.answers(n))),
@@ -874,7 +883,7 @@
       after.length > 0 && h("ol.pile", { k: "pile", "aria-label": T.then }, some.map((x, i) => h("li", { k: x.id, style: { "--i": i } }, h("span.stub", null, ticksOf(x.asks.length)), h("b", null, x.title),
         h("span", null, [T.round.asks(x.asks.length), dueText(x)].filter(Boolean).join(", ")))), after.length > some.length && h("li.rest2", null, T.round.moreAgents(after.length - some.length))),
       h("p.shortcuts", { k: "keys" }, (ask ? [ask.kind === "choice" && [`1-${ask.options.length}`, T.round.keyPick], ask.kind === "yesno" && [`${T.round.yesKey} ${T.round.noKey}`, T.round.keyPick], ask.kind === "todo" && ["1", T.round.done], ["Enter", T.round.keyConfirm], ["← →", T.round.keyMove], ["r", T.round.keyWrite], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]
-        : [["Ctrl Enter", canReply(e) ? T.send : T.round.copyOnly], ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
+        : [!onlyTold(e) && ["Ctrl Enter", canReply(e) && !onlyCopy(e) ? T.send : T.round.copyOnly], ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
   }
 
   // Enter that only accepts a word of an input method. Safari says it with the old code.
@@ -883,7 +892,7 @@
     const t = ev.target, area = t.nodeName === "TEXTAREA", { R, ask } = here(), k = ev.key.toLowerCase(), act = t.closest?.("[data-act]")?.dataset.act;
     if (composing(ev)) return;
     if (k === "enter" && ev.repeat && !(area && !ev.ctrlKey && !ev.metaKey && (!ask || ev.shiftKey))) return ev.preventDefault(); // held down, it only writes new lines
-    if (k === "enter" && (ev.ctrlKey || ev.metaKey) && !ask && R.queue[R.at]) { ev.preventDefault(); return deliver(); }
+    if (k === "enter" && (ev.ctrlKey || ev.metaKey) && !ask && R.queue[R.at]) { ev.preventDefault(); return onlyCopy(R.queue[R.at]) ? copyReply() : deliver(); }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const move = { arrowleft: back, arrowright: () => { const { e } = here(); if (ask) answerText(ask, answerOf(e, ask), e.lang) ? confirm() : skip(); } }[k];
     if (area) {
@@ -973,12 +982,15 @@
     return (t.run ?? null) === (S.data?.run ?? null) ? t.doubt : "check";
   }
   function forgetAttempt(id) { delete S.attempts[id]; temp.keep("attempts", S.attempts); }
+  function didNotArrive(id) { S.absent.set(id, S.attempts[id]?.n); forgetAttempt(id); }
   // The draft that has gone out is done with; one that says something else stays.
   function clearDraft(id, t) { if (t && !t.round && str(S.drafts.get(id)) === t.text) writeBox(id, ""); }
   // From the card: what a round had sent is not left there as if it were still to be sent.
   function arrivedFromCard(id, t) {
     clearDraft(id, t);
-    if (t.round && S.said[id]?.sig === t.rev) { S.said[id].how = "sent"; keepSaid(); }
+    const rec = S.said[id];
+    // What was changed after it went out did not go with it.
+    if (t.round && rec?.sig === t.rev && ownText({ id, sig: rec.sig, asks: arr(rec.asks), lang: rec.lang }) === t.text) { rec.how = "sent"; keepSaid(); }
   }
   function setDraft(id, text) {
     if (!text) delete S.draftRevs[id];
@@ -997,7 +1009,7 @@
   // same however many times it is asked. A try that cannot be noted down does not go out: a reload would forget it.
   // -> "sent" | "queued" | "token" | "forbidden" | "changed" | "unknown" | "unsupported" | "unkept" | "failed"
   async function post(id, text, rev, round) {
-    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round }, before = t.doubt;
+    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round, over: S.absent.get(id) }, before = t.doubt;
     const settle = (doubt) => { if (!doubt) return forgetAttempt(id), true; t.doubt = doubt; return temp.keep("attempts", S.attempts); };
     if (!settle(before ?? "retry")) {
       if (before) t.doubt = before; else delete S.attempts[id];
@@ -1005,14 +1017,16 @@
     }
     let res = null, code = 0;
     try {
-      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined }), signal: AbortSignal.timeout(60_000) });
+      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over }), signal: AbortSignal.timeout(60_000) });
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     if (!code || (code === 200 && !res?.result)) return "unknown";
+    if (typeof res?.text === "string") t.text = res.text; // what is in doubt is what another tab sent: this one never went out
     if (res?.detail === "check_thread_before_retry" || res?.error === "attempt_reused") { settle("check"); return "unknown"; }
     if (code === 200) { settle(null); return { delivered: "sent", queued: "queued", unsupported: "unsupported" }[res.result] ?? "failed"; }
-    // The server did not take this one, which says nothing of an earlier one that was already in doubt.
-    settle(before);
+    // The server did not take this one, which says nothing of an earlier one that was already in doubt. Unless it is the same
+    // server, which remembers every try that may have gone out: then this one never did.
+    settle(res?.detail === "not_sent" && t.run ? null : before);
     if (code === 401) { S.problem = "token"; return "token"; }
     return code === 403 ? "forbidden" : res?.error === "changed" ? "changed" : "failed";
   }
@@ -1043,7 +1057,8 @@
   }
   function cardDoubt(id, arrived) {
     const t = S.attempts[id];
-    forgetAttempt(id); S.notes.delete(id);
+    arrived ? forgetAttempt(id) : didNotArrive(id);
+    S.notes.delete(id);
     if (arrived && t) arrivedFromCard(id, t);
     render(); box(id)?.focus();
   }
@@ -1092,7 +1107,7 @@
     copy: () => copyReply(false),
     later: () => { const { R, e } = here(); if (R.busy) return; if (e.how !== "copied") e.how = "left"; nextAgent(); },
     arrived: () => { const { R, e } = here(); if (R.busy || unread() || S.sending.has(e.id)) return; const other = apart(e), t = S.attempts[e.id]; forgetAttempt(e.id); settled(e, "sent", other, t); },
-    absent: () => { const { R, e } = here(); if (R.busy || S.sending.has(e.id)) return; forgetAttempt(e.id); goTo(R.at, resumeAt(e)); },
+    absent: () => { const { R, e } = here(); if (R.busy || S.sending.has(e.id)) return; didNotArrive(e.id); goTo(R.at, resumeAt(e)); },
     mine: () => { const { e } = here(), rec = record(e); rec.base = baseOf(e); keepSaid(); render(); document.getElementById("rq")?.focus({ preventScroll: true }); },
     cardArrived: (d) => cardDoubt(d.id, true), cardAbsent: (d) => cardDoubt(d.id, false),
     full: () => {

@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -66,15 +65,11 @@ if (options.open) await openBrowser(link);
 /** The link goes inside a private file: on a shared computer, other users can read the arguments of a process. */
 async function openBrowser(url) {
   try {
+    const { openPage } = await import("../src/map/open.js");
     const dir = await mkdtemp(join(tmpdir(), "waitdeck-"));
     const file = join(dir, "open.html");
     await writeFile(file, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${url}"><title>Waitdeck</title><a href="${url}">Open Waitdeck</a>`, { mode: 0o600 });
-    const target = pathToFileURL(file).href;
-    const [cmd, args] = process.platform === "win32" ? ["rundll32.exe", ["url.dll,FileProtocolHandler", target]]
-      : process.platform === "darwin" ? ["open", [target]] : ["xdg-open", [target]];
-    const child = spawn(cmd, args, { stdio: "ignore", detached: true, windowsHide: true });
-    child.on("error", () => {}); // no browser here: the link is already printed
-    child.unref();
+    await openPage(pathToFileURL(file).href); // false if there is no browser here: the link is already printed
     const clean = () => rm(dir, { recursive: true, force: true }).catch(() => {});
     setTimeout(clean, 15_000).unref();
     for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, async () => { await clean(); process.exit(0); });

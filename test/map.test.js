@@ -349,7 +349,6 @@ test("a signed request is good once, for its address, its body and half a minute
 test("the page signs like the service, never sends the key and believes only a signed answer", async (t) => {
   const token = "Ab-_".repeat(10) + "xyz", seen = [];
   const tab = browser(true, { token });
-  tab.world.bytes = null;
   const { createHash, createHmac, randomBytes } = await import("node:crypto");
   for (const size of [0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 70_001]) {
     tab.world.bytes = randomBytes(size);
@@ -764,12 +763,15 @@ test("a folder that is not a text does not leave the map without an answer", () 
   for (const cwd of [5, {}, ["x"], true]) assert.equal(all(buildMap({ sessions: [session("codex", ID, { title: "t", state: "done", cwd, branch: cwd, lastActivityAt: back(5), turns: [{ asked: "x" }] })], now: NOW })).length, 1);
 });
 
-test("a failed resume says so in words, also in a browser tab", () => {
-  for (const loose of [true, false]) for (const language of ["es", "en"]) {
-    const page = browser(loose, { language });
-    assert.equal(page.run("typeof w().failed"), "string");
-    if (!loose) continue; // only the tab reads more than one program
+test("a program that cannot be read says so in words, in both languages", () => {
+  for (const [language, sentence] of [["es", "No se ha podido leer Codex (unreadable)."], ["en", "Codex could not be read (unreadable)."]]) {
+    const page = browser(true, { language });
     page.show([thread("a")], { failed: [{ app: "Codex", code: "unreadable" }] });
-    assert.ok(page.texts().some((x) => String(x).includes("Codex")));
+    assert.ok(page.texts().includes(sentence), language);
   }
+});
+
+test("groups without a name do not take the map down, and code never becomes a line", () => {
+  assert.equal(buildMap({ sessions: [thread("a", {}, { groupId: "1" }), thread("b", {}, { groupId: "2" })], now: NOW }).projects[0].groups.length, 2);
+  for (const code of ["```js\nconst x = '```';\nsecret()\n```", "````md\n```\nsecret()\n```\n````", "~~~\n```\nsecret()\n~~~", "- ```js\n  secret()\n  ```"]) assert.equal(lineOf(`${code}\n\nAll of it is done and published.`), "All of it is done and published.");
 });

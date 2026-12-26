@@ -113,8 +113,22 @@ test("works with what readAsks really returns", () => {
 
 test("the language of a long hostile text is found quickly", () => {
   for (const piece of ["\u2018", "\u201c", "\u201e", "\u00ab", "has ", "a'"]) {
-    const start = performance.now();
-    langOf(" " + piece.repeat(300000));
-    assert.ok(performance.now() - start < 1000, JSON.stringify(piece));
+    // The best of three: a busy computer can be slow once, a slow expression is slow every time.
+    let best = Infinity;
+    for (let turn = 0; turn < 3 && best >= 1000; turn++) {
+      const start = performance.now();
+      langOf(" " + piece.repeat(300000));
+      best = Math.min(best, performance.now() - start);
+    }
+    assert.ok(best < 1000, JSON.stringify(piece));
   }
+});
+
+test("a «¿» inside code does not change the language of the reply", () => {
+  for (const [a, b] of [["```", "```"], ["~~~", "~~~"], ["````\n```\n```", "````"]]) assert.equal(langOf(`The page is ready.\n\n${a}\n¿Qué es esto?\n${b}\n\nShould I publish it?`), "en", a);
+});
+
+test("a fence written inside the code does not end it for the language either", () => {
+  assert.equal(langOf("~~~js\nconst demo = '~~~';\n~~~\n\nПодтвердите до завтра."), "ru");
+  assert.equal(langOf("Listo.\n\n~~~js\nconst demo = '~~~';\n~~~\n\n¿Lo publico?"), "es");
 });

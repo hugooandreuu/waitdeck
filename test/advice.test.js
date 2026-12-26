@@ -88,3 +88,10 @@ test("demo sessions", () => {
   assert.deepEqual(by("compacted").map((a) => a.sessionIds[0]), ["t3:sessions"]);
   assert.deepEqual(readAdvice(demoSessions(now), now + 3 * 60_000).map((a) => a.id), advice.map((a) => a.id));
 });
+
+test("no review: without a folder, only a session of the same thread counts as the review", () => {
+  const big = (o) => session("a", { state: "done", cwd: null, edits: [edit("x.js", 10, 99)], ...o }), review = (o) => session("b", { title: "Review", cwd: null, createdAt: ago(50), ...o });
+  assert.equal(one([big(), review()], "no_review").length, 1);
+  assert.equal(one([big(), review({ parentId: "a" })], "no_review").length, 0);
+  assert.equal(one([big({ parentId: "p" }), review({ parentId: "p" })], "no_review").length, 0);
+});

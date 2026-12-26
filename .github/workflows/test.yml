@@ -1,5 +1,14 @@
 name: test
-on: [push, pull_request]
+# A branch with a pull request used to run twice for each push. Without one, run it by hand from the Actions tab.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+# A new push to a pull request stops the run of the previous one. On main every run ends.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -10,6 +19,7 @@ jobs:
         os: [windows-latest, ubuntu-latest]
         node: ["22.15", "latest"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

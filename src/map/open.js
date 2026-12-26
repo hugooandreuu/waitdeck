@@ -2,7 +2,7 @@
 // T3 Code's frame, so the service needs no new way in.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { toolsLang } from "../lang.js";
@@ -20,7 +20,6 @@ export const isMapPage = (text) => {
 export function writeMapPage(env) {
   const config = readConfig(env); // makes ~/.waitdeck and the key the first time
   const folder = join(env.home, ".waitdeck"), file = join(folder, "map.html");
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
   let there = null;
   try { there = readFileSync(file, "utf8"); } catch (error) { if (error.code !== "ENOENT") throw error; }
   if (there !== null && !isMapPage(there)) throw new Error(`${file} was not written by waitdeck-map: move it away and run this again.`);

@@ -9,7 +9,7 @@
 
 You start five coding agents and look away. An hour later three have finished, and each one left two questions at the bottom of a long answer. You open every chat, scroll, answer, and miss one.
 
-**Waitdeck takes the questions out and puts them in one round**, the most urgent first. You press a button or type a line, and each agent gets a single reply with all its answers.
+**All the questions from your agents, in one place.** Waitdeck takes them out of T3 Code, Claude Code and Codex and puts them in one round, the most urgent first. You press a button or type a line, and Waitdeck writes a single reply for each agent, with all its answers.
 
 [![A round: a question from T3 Code answered by typing, then three from Claude Code, which gets a single reply with the three answers](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
 
@@ -60,11 +60,25 @@ node bin/waitdeck.js
 - Nothing is sent until you have read the reply and pressed send.
 - In the language you chose in T3 Code or Claude Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. You can change it on the page. It finds the questions of agents that write in any of them, best in English and Spanish; in the others some may be missed. Light and dark.
 
+## What works with each agent
+
+| | See sessions | Knows when it waits for a permission | Answer from Waitdeck |
+|---|---|---|---|
+| T3 Code | yes | yes | yes, with `--allow-replies` |
+| Claude Code | yes | yes, while the session is open | no, there is no official way yet |
+| Codex | yes | no | not yet |
+
+When Waitdeck cannot know the state of a session it says "unknown". It does not guess.
+
+Where there is no way to answer from Waitdeck, it copies the finished reply for you to paste into the agent.
+
+Questions and urgency come from rules, not from a model. That makes it free, private and instant, and sometimes wrong: it can miss a question or take a sentence for one. The whole answer is always one click away. If it misreads a sentence, open an issue with the sentence (change the names first).
+
 ## The map
 
 ![The map: projects, groups and threads as a tree on black, each branch in the colour of its state](docs/map.png)
 
-All your open threads as a live tree: project, group, thread, and one line with how each one ended. Each branch has the colour of its state, in the tones T3 Code uses: amber if it needs your permission, indigo if it asks you, blue if it is working, green if it finished and you have not seen it, red if it was cut off. It updates by itself, with no agent running and no model reading anything.
+An extra, apart from the round. All your open threads as a live tree: project, group, thread, and one line with how each one ended. Each branch has the colour of its state, in the tones T3 Code uses: amber if it needs your permission, indigo if it asks you, blue if it is working, green if it finished and you have not seen it, red if it was cut off. It updates by itself, with no agent running and no model reading anything.
 
 It needs a copy on your computer, from the zip or from Git:
 
@@ -88,20 +102,6 @@ Do not share the file `~/.waitdeck/map.html` nor the "Map" thread of T3 Code: th
 **The Resume button.** A thread that was cut off or ran out of quota can be told to go on from the map. It is off until you run `node bin/waitdeck-map.js allow-resume`, it only exists for T3 Code threads, and it only sends "continue" (or "sigue") when you press it.
 
 </details>
-
-## What works with each agent
-
-| | See sessions | Knows when it waits for a permission | Answer from Waitdeck |
-|---|---|---|---|
-| T3 Code | yes | yes | yes, with `--allow-replies` |
-| Claude Code | yes | yes, while the session is open | no, there is no official way yet |
-| Codex | yes | no | not yet |
-
-When Waitdeck cannot know the state of a session it says "unknown". It does not guess.
-
-Where there is no way to answer from Waitdeck, it copies the finished reply for you to paste into the agent.
-
-Questions and urgency come from rules, not from a model. That makes it free, private and instant, and sometimes wrong: it can miss a question or take a sentence for one. The whole answer is always one click away. If it misreads a sentence, open an issue with the sentence (change the names first).
 
 ## Is there anything like it?
 

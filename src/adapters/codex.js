@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { cleanToolName, cut, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
+import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
   openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, unsupported, WEEK } from "./util.js";
 
 const logs = new Map();
@@ -36,15 +36,11 @@ function fileEdits(changes, cwd, at) {
   for (const [file, change] of records) {
     const path = editPath(change?.move_path || file, cwd);
     if (!path) continue;
-    const lines = typeof change?.content === "string" && change.content.length ?
-      change.content.replace(/\r?\n$/, "").split("\n").length : 0;
+    const text = change?.content; // without it the size is not known, which is not the same as zero
+    const lines = typeof text === "string" ? (text ? text.replace(/\r?\n$/, "").split("\n").length : 0) : null;
     const kind = typeof change?.type === "string" ? change.type.toLowerCase() : "";
     const counts = kind === "add" ? { added: lines, removed: 0 } : kind === "delete" ?
       { added: 0, removed: lines } : lineChanges(change?.unified_diff ?? change?.diff);
-    if (typeof change?.content !== "string" && ["add", "delete"].includes(kind)) {
-      if (kind === "add") counts.added = null;
-      else counts.removed = null;
-    }
     edits.push({ path, at, ...counts });
   }
   return edits;
@@ -118,7 +114,7 @@ function parseLog(head, tail, partial) {
       if (DONE.has(event)) {
         const finished = (!p.turn_id || p.turn_id === turn?.id || !turn?.id) ? turn :
           data.turns.find((entry) => entry.id === p.turn_id);
-        const answer = cut(p.last_agent_message, 20000);
+        const answer = cut(p.last_agent_message, MAX_ANSWER);
         if (answer && (!finished || finished === turn)) data.lastText = answer;
         if (finished) {
           finished.endedAt = iso(p.completed_at) ?? at;
@@ -141,7 +137,7 @@ function parseLog(head, tail, partial) {
       if ((message && p.role === "assistant") || event === "agent_message") {
         const answer = message ? messageText(p.content) : p.message;
         if (typeof answer === "string" && answer.trim()) {
-          data.lastText = cut(answer, 20000);
+          data.lastText = cut(answer, MAX_ANSWER);
           if (turn?.state === "working") turn.answer = cut(answer, 1500);
           data.activity = { code: "writing", detail: null };
         }

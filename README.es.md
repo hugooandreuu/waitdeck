@@ -5,11 +5,11 @@
 </picture>
 </h1>
 
-**[Pruébalo en tu navegador](https://hugooandreuu.github.io/waitdeck/)** · [Cómo se abre](#cómo-se-abre) · [El mapa](#el-mapa) · [English](README.md)
+**[Pruébalo en tu navegador](https://hugooandreuu.github.io/waitdeck/)** · [Cómo se abre](#cómo-se-abre) · [El mapa](#el-mapa) · [English](README.md) · [![pruebas](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/hugooandreuu/waitdeck/actions/workflows/test.yml)
 
 Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de una hora han terminado tres, y cada uno ha dejado dos preguntas al final de una respuesta larga. Abres cada chat, bajas, contestas y te dejas una.
 
-**Waitdeck saca las preguntas y te las pone en una sola ronda**, primero lo más urgente. Pulsas un botón o escribes una línea, y a cada agente le llega una única respuesta con todo contestado.
+**Todas las preguntas de tus agentes, en un sitio.** Waitdeck las saca de T3 Code, Claude Code y Codex y te las pone en una sola ronda, primero lo más urgente. Pulsas un botón o escribes una línea, y Waitdeck prepara una única respuesta para cada agente, con todo contestado.
 
 [![Una ronda: una pregunta de T3 Code contestada por escrito y luego tres de Claude Code, que recibe una sola respuesta con las tres](docs/round.gif)](https://hugooandreuu.github.io/waitdeck/preview/index.html)
 
@@ -60,11 +60,25 @@ node bin/waitdeck.js
 - No se envía nada hasta que has leído la respuesta y pulsas enviar.
 - En el idioma que tengas puesto en T3 Code o en Claude Code: español, inglés, alemán, francés, japonés, coreano, polaco, portugués, ruso, sueco o chino. En la página puedes cambiarlo. Encuentra las preguntas de los agentes que escriben en cualquiera de ellos, mejor en español y en inglés; en los demás se puede escapar alguna. Claro y oscuro.
 
+## Qué funciona con cada agente
+
+| | Ver las sesiones | Sabe si espera un permiso | Contestar desde Waitdeck |
+|---|---|---|---|
+| T3 Code | sí | sí | sí, con `--allow-replies` |
+| Claude Code | sí | sí, con la sesión abierta | no, aún no hay vía oficial |
+| Codex | sí | no | todavía no |
+
+Si Waitdeck no puede saber el estado de una sesión, pone «no se sabe». No adivina.
+
+Donde no se puede contestar desde Waitdeck, te copia la respuesta ya montada para que la pegues en el agente.
+
+Las preguntas y la urgencia salen de reglas, no de un modelo. Por eso es gratis, privado e inmediato, y a veces se equivoca: puede dejarse una pregunta o tomar por pregunta una frase que no lo es. La respuesta completa está siempre a un clic. Si lee mal una frase, abre una incidencia con la frase (cambia antes los nombres).
+
 ## El mapa
 
 ![El mapa: proyectos, grupos e hilos en un árbol sobre negro, con cada rama del color de su estado](docs/map.png)
 
-Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. Cada rama lleva el color de su estado, con los tonos de T3 Code: ámbar si espera tu permiso, índigo si te pregunta, azul si trabaja, verde si ha terminado y no lo has visto, rojo si se quedó a medias. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
+Un extra, aparte de la ronda. Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. Cada rama lleva el color de su estado, con los tonos de T3 Code: ámbar si espera tu permiso, índigo si te pregunta, azul si trabaja, verde si ha terminado y no lo has visto, rojo si se quedó a medias. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
 
 Necesita una copia en tu ordenador, del zip o de Git:
 
@@ -88,20 +102,6 @@ No compartas el archivo `~/.waitdeck/map.html` ni el hilo «Mapa» de T3 Code: g
 **El botón de retomar.** A un hilo cortado o sin cuota se le puede decir que siga desde el mapa. Está apagado hasta que ejecutes `node bin/waitdeck-map.js allow-resume`, solo existe para hilos de T3 Code y solo envía «sigue» (o «continue») cuando lo pulsas.
 
 </details>
-
-## Qué funciona con cada agente
-
-| | Ver las sesiones | Sabe si espera un permiso | Contestar desde Waitdeck |
-|---|---|---|---|
-| T3 Code | sí | sí | sí, con `--allow-replies` |
-| Claude Code | sí | sí, con la sesión abierta | no, aún no hay vía oficial |
-| Codex | sí | no | todavía no |
-
-Si Waitdeck no puede saber el estado de una sesión, pone «no se sabe». No adivina.
-
-Donde no se puede contestar desde Waitdeck, te copia la respuesta ya montada para que la pegues en el agente.
-
-Las preguntas y la urgencia salen de reglas, no de un modelo. Por eso es gratis, privado e inmediato, y a veces se equivoca: puede dejarse una pregunta o tomar por pregunta una frase que no lo es. La respuesta completa está siempre a un clic. Si lee mal una frase, abre una incidencia con la frase (cambia antes los nombres).
 
 ## ¿Hay algo parecido?
 

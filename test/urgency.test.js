@@ -195,3 +195,10 @@ test("clean takes the Markdown away and leaves what it says", () => {
     ["> quoted", "quoted"], ["See [the page](https://x.test)", "See the page"], ["**Which one?**", "Which one?"],
   ]) assert.equal(clean(text), expected);
 });
+
+test("a year is the one written, and «setiembre» is a month", () => {
+  assert.equal(read("Please confirm before 2025-12-24.").due, "2025-12-24");
+  assert.equal(read("Please confirm before December 24, 1999.").due, "1999-12-24");
+  assert.equal(read("Please confirm before 24/12/26.").due, "2026-12-24");
+  assert.equal(read("Confirma antes del 15 de setiembre de 2027.").due, "2027-09-15");
+});

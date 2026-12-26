@@ -10,7 +10,7 @@ export function calendar(day, month, year, written) {
     const d = new Date(Date.UTC(y, month - 1, day));
     return d.getUTCMonth() === month - 1 && d.getUTCDate() === day ? d.getTime() / DAY : null;
   };
-  if (year) return make(Number(year) % 100 + 2000);
+  if (year) return make(Number(year) + (Number(year) < 100 ? 2000 : 0));
   const thisYear = new Date(written * DAY).getUTCFullYear();
   const found = make(thisYear);
   return found !== null && written - found < 180 ? found : make(thisYear + 1);

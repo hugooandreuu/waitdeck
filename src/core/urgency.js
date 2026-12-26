@@ -31,9 +31,10 @@ export const CLOSER = /^¿?(?:any (?:other )?questions|questions|anything else|m
 // A question put to the reader, or about what the agent should do next: never a title, wherever it is.
 export const TO_READER = /\b(?:you|your|tu|tus|te|has|tienes|puedes|quieres|sabes|prefieres|should|shall|deberia\w{0,3}|\w{2,20}(?:aste|iste))\b|^¿(?:(?:lo|la|los|las|le|te) )?(?:puedo|podemos|hago|pongo|subo|borro|abro|sigo|cambio|dejo|creo|anado|quito|mando|envio|publico|aplico|despliego|lanzo|activo|actualizo|arreglo|elimino|instalo)\b/;
 export const RHETORICAL = /^(?:why|how did|por que)\b|^¿por que\b/;
+export const SELF_TOLD = /^¿?(?:que (?:ha|he) (?:cambiado|pasado|hecho)|what (?:changed|happened|did i)|so what(?! (?:should|shall|do|would|can)\b)|the result|el resultado)\b/;
 
 const WEEKDAYS = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
-const MONTHS = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
+const MONTHS = { jan: 1, ene: 1, feb: 2, mar: 3, apr: 4, abr: 4, may: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dec: 12, dic: 12 };
 const EN_MONTH = "(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\\b\\.?";
 const ES_MONTH = "(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|abr|ago|dic)\\b";
 const LIMIT = /\b(?:before|by|until|no later than|due(?: on)?|deadline(?: is)?|antes del?|para el|hasta el|como tarde|a mas tardar)\b/g;
@@ -63,6 +64,19 @@ export const cut = (t, n = 280) => (t.length <= n ? t : `${t.slice(0, n - 1).tri
 export const dayNumber = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
 export const isoDay = (n) => new Date(n * DAY).toISOString().slice(0, 10);
 
+/** The mark that opens a point of a list. */
+export const ITEM = /^([ \t]{0,20})(?:([-*+•])|(\d{1,2})[.)]|\(?([a-hA-H])\))[ \t]+(?=\S)/;
+export const PICKS = /\b(?:which|cual|cuales|choose|pick|elige|options?|opcion|opciones|alternativ\w{0,3}|prefer\w{0,5}|prefier\w{0,3})\b|\b(?:how (?:should|do|would)|what should|como (?:lo )?(?:hacemos|hago|quieres)|que (?:hago|hacemos))\b/;
+const ASKS_WHY = /^¿?por que (?:(?:no|lo|la|los|las|te|me|nos) ){0,2}(?:necesitas|usas|haces|pides|dices|crees|piensas|eliges|descartas|buscas|vas|estas|eres)\b|^¿?por que (?:(?:no|lo|te|me|nos|se) ){0,2}(?!(?:antes|entonces|tres|seis|mas|ademas|otras|esas|dos|ambas|varias|algunas|ciertas|muchas|tantas|todas|nuestras|vuestras|tus|sus|mis)\b)[a-z]{2,20}(?:as|es)\b/;
+// "What happened when you clicked Save?": the options under it are for the person to pick from.
+const SAW = /\b(?:when|after|while|once|as soon as|al|cuando|despues de|tras|mientras) (?=[a-z])/;
+/** "What changed?" or "Why did it fail?" with a list under it: the list is the answer. "Why do you need access?" asks the person. */
+export const listAnswers = (low, seen, other) => !PICKS.test(low) && !other.pick(seen)
+  && ((SELF_TOLD.test(low) && !SAW.test(low)) || ((RHETORICAL.test(low) || other.told(seen)) && !TO_READER.test(low) && !other.you(seen) && !ASKS_WHY.test(low)));
+
+/** Shared with the page, which tells the language of a text without its code. */
+export const { withoutCode } = globalThis.WaitdeckReply; // ask-words.js has loaded it
+
 /** The lines of a text without its Markdown tables, with or without pipes at the edges. */
 export function proseLines(text) {
   const out = [];
@@ -79,21 +93,14 @@ export function proseLines(text) {
 /** Paragraphs the agent wrote itself: no fenced code, no quoted lines, no tables. */
 function paragraphs(text) {
   const kept = [];
-  let fenced = false;
-  for (const line of proseLines(text.slice(-MAX_TEXT))) {
-    const trimmed = line.trimStart();
-    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-      if (trimmed.indexOf(trimmed.slice(0, 3), 3) === -1) fenced = !fenced;
-      continue;
-    }
-    if (!fenced && !trimmed.startsWith(">")) kept.push(line);
-  }
+  for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) if (!/^\s*(?:```\s*$|>)/.test(line)) kept.push(line);
   return kept.join("\n").split(/\n[ \t\r]*\n/).filter((p) => p.trim());
 }
 
 function sentences(paragraph, other) {
   const own = other.marks(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, "…");
-  return clean(own.replace(/\n[ \t]{0,20}(?:[-*+]|\d{1,3}[.)])[ \t]+/g, ". ")).replace(/^(?:[-+*] |\d{1,3}[.)] )/, "").split(/(?<=[.?!])\s+|(?<=[。？！])(?!$)/);
+  // A list item starts a sentence. After a question mark a full stop would hide the question: "?." is not an end. The "•" says that its list comes next.
+  return clean(own.replace(/([?？]["'”’»)\]）」』*_]{0,3}[ \t\r]{0,3})?\n[ \t]{0,20}(?:[-*+•]|\d{1,3}[.)]|\(?[a-hA-H]\))[ \t]+/g, (_, asked) => (asked ? `${asked} • ` : ". "))).replace(/^(?:[-+*•] |\d{1,3}[.)] |\(?[a-hA-H]\) )/, "").split(/(?<=[.?!])\s+|(?<=[?？]["'”’»)\]）」』]{1,3})\s+(?=• )|(?<=[。？！])(?!$|["'”’»)\]）」』]{1,3} • )/);
 }
 
 /** The date written right after "before", "antes del" and friends. */
@@ -148,7 +155,7 @@ function ask(text, written, today) {
   const spanish = isSpanish(folded), other = elsewhere(text);
   let best = null;
   all.forEach((paragraph, index) => {
-    const list = sentences(paragraph, other);
+    const parts = sentences(paragraph, other), list = parts.map((part) => part.replace(/^• /, ""));
     let quote; // cleaned once per paragraph: it can be long and hold thousands of questions
     list.forEach((raw, position) => {
       const sentence = fold(raw);
@@ -162,8 +169,10 @@ function ask(text, written, today) {
       if (!code && other.request(raw)) code = "tell";
       if (code === "question" && other.offer(raw)) code = "offer";
       if (!code) return;
+      const told = RHETORICAL.test(sentence) || SELF_TOLD.test(sentence) || other.told(raw), below = parts[position + 1] ?? all[index + 1] ?? "";
+      if (/[?？]/.test(raw) && ITEM.test(below) && listAnswers(sentence, raw, other)) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.
-      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !other.you(raw)) || ((RHETORICAL.test(sentence) || other.told(raw)) && position < list.length - 1))) return;
+      if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !other.you(raw)) || (told && position < list.length - 1 && !ITEM.test(below)))) return;
       if (code === "question" && position < list.length - 1 && other.answered(list[position + 1], raw)) return;
       const due = other.due(raw, written) ?? (other.sure ? null : deadline(sentence, written, spanish));
       let level = 2;

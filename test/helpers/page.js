@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 
 const load = (f) => [f, readFileSync(new URL(`../../ui/${f}`, import.meta.url), "utf8")];
 const scripts = ["i18n.js", "reply.js", "app.js"].map(load);
-const camel = (s) => s.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 
 class Node {
   parentNode = null; childNodes = [];

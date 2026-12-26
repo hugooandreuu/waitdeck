@@ -214,12 +214,13 @@ test("everything that moves a T3 thread changes the moment a reply is checked ag
     assert.equal(revisionOf((await t3.list(env))[0]), last, "the list and the last look agree");
     add(2, "Prod?", "Should I deploy?");
     await moved("a request too short to be a turn, with the same answer");
+    const before = last;
     for (const status of ["completed", "failed"]) {
       add(2.5, "No", "", status);
       await moved(`a short request that ended without a word (${status})`);
       assert.equal((await read()).lastText, "", "what it asked before has already been answered");
       db.exec(`DELETE FROM ${P}runs WHERE run_id = 'run-2.5'; DELETE FROM ${P}messages WHERE run_id = 'run-2.5'`);
-      last = null;
+      last = before;
     }
     add(2.6, "Staging?", "Should I deploy staging?");
     add(2.7, "No", "");

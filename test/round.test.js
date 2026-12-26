@@ -107,6 +107,7 @@ test("the box of a card keeps the same promise", async () => {
   p.submit(".reply"); await settle();
   assert.equal(p.type(".reply textarea", "yes!"), false);
   p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 2);
   assert.deepEqual(p.sent()[1], p.sent()[0]);
   assert.ok(p.sent()[0].rev);
   p.press("cardAbsent");
@@ -238,6 +239,7 @@ test("asking again about a try keeps the moment it was written for", async () =>
   p.submit(".reply"); await settle();
   w.sessions = [make("alpha", "Should I delete production?")]; await p.poll();
   p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 2);
   assert.deepEqual(p.sent()[1], p.sent()[0]);
 });
 
@@ -331,6 +333,7 @@ test("the card and the round share one try: what is in doubt in one is in doubt 
     assert.equal(p.find(".reply2 textarea").value, "maybe");
     w.onSend = answers({ result: "delivered" });
     p.press("deliver"); await settle();
+    assert.equal(p.sent().length, 2);
     assert.deepEqual(p.sent()[1], p.sent()[0]);
     assert.equal(p.find(".reply2 textarea").value, "No", "what the round had is still there");
     assert.equal(JSON.parse(session.getItem("waitdeck.drafts"))["t3:alpha"], undefined);
@@ -409,4 +412,120 @@ test("with no sessions yet the language can still be chosen", async () => {
   const p = await w.open();
   p.type("[data-act=lang]", "es");
   assert.match(p.text(), /Aún no hay sesiones|sesiones/);
+});
+
+test("when the agent has moved on, Ctrl+Enter copies, as the button and the hint say", async () => {
+  const copied = [], w = world(A()), p = await w.open({ clipboard: async (t) => { copied.push(t); } });
+  await toReply(p, "t3:alpha");
+  assert.match(p.find(".shortcuts").textContent, /Ctrl Enter Send/);
+  w.sessions = [make("alpha", "Should I delete production?")]; await p.poll(); p.wait(1000);
+  assert.doesNotMatch(p.find(".shortcuts").textContent, /Send/);
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.deepEqual(copied, ["Yes"]);
+  assert.equal(p.sent().length, 0);
+});
+
+test("the chosen project keeps its place in the list when its last session goes", async () => {
+  const w = world({ ...A(), project: "one" }, { ...B(), project: "two" }), p = await w.open();
+  p.type("[data-act=project]", "one");
+  w.sessions = [{ ...B(), project: "two" }]; await p.poll();
+  assert.ok(p.find("[data-act=project]"), "there is a way back");
+});
+
+test("a send in doubt that can no longer be asked about is not copied and passed over by Ctrl+Enter", async () => {
+  for (const answer of [async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } }), async () => { throw new Error("dropped"); }]) for (const after of [[], [{ ...A(), closed: true, reply: "none" }, B()]]) {
+    const copied = [], w = world(A()), p = await w.open({ clipboard: async (t) => { copied.push(t); } });
+    await toReply(p, "t3:alpha");
+    w.onSend = answer;
+    p.press("deliver"); await settle();
+    w.sessions = after;
+    await p.poll(); p.wait(1000);
+    p.key("Enter", { ctrlKey: true }); await settle();
+    assert.deepEqual(copied, []);
+    assert.equal(p.sent().length, 1);
+    assert.match(p.text(), /may or may not have arrived/);
+  }
+});
+
+test("a try that never got to the server stops being in doubt when that server says so", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.press("deliver"); await settle();
+  assert.match(p.text(), /may or may not have arrived/);
+  w.sessions = [make("alpha", "Wait. Should I delete production?")]; await p.poll();
+  w.onSend = async () => ({ status: 409, json: { error: "changed" } }); // another server, which knows nothing of that try
+  p.press("deliver"); await settle();
+  assert.match(p.text(), /may or may not have arrived/);
+  assert.ok(!p.act("resync"));
+});
+
+test("the same server turning a try away settles that it was not sent", async () => {
+  const w = world(A()), open = w.server;
+  w.server = (path, body) => (path === "api/state" ? { json: { ...stateOf(w.sessions), run: "one" } } : open(path, body));
+  const p = openPage({ server: (path, body) => w.server(path, body) }); await settle();
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => { throw new Error("dropped"); };
+  p.press("deliver"); await settle();
+  w.sessions = [make("alpha", "Wait. Should I delete production?")]; await p.poll();
+  w.onSend = async () => ({ status: 409, json: { error: "changed", detail: "not_sent" } });
+  p.press("deliver"); await settle();
+  assert.match(p.text(), /Not sent: the session has just changed/);
+  assert.equal(p.act("deliver"), undefined, "the old answer does not go to the new question");
+  assert.ok(p.press("resync"));
+  assert.match(p.find(".q").textContent, /delete production/);
+});
+
+test("what was written in a skipped question outlives the reply to the others", async () => {
+  for (const next of ["Which country?", "All done."]) {
+    const w = world(make("alpha", "Which city?\n\nShould I deploy?")), p = await w.open();
+    p.press("round", "t3:alpha");
+    p.type(".q textarea", "Valencia"); p.press("skip");
+    p.press("pick", "yes"); p.press("confirm"); p.wait(1000);
+    p.press("deliver"); await settle();
+    assert.doesNotMatch(p.sent()[0].text, /Valencia/);
+    p.press("leave");
+    w.sessions = [make("alpha", next)]; await p.poll();
+    if (next === "All done.") { if (!p.find(".reply")) p.press("toggle", "t3:alpha"); } else p.press("round", "t3:alpha");
+    assert.match(p.find(".lost").textContent, /Valencia/);
+    assert.doesNotMatch(p.find(".lost").textContent, /deploy/, "what was sent is not brought back");
+  }
+});
+
+test("the person who says it did not arrive tells the server which try it was", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
+  p.press("deliver"); await settle();
+  p.press("absent"); p.wait(1000);
+  p.press("deliver"); await settle();
+  assert.equal(p.sent()[1].over, p.sent()[0].attempt);
+});
+
+test("saying that the reply of another tab arrived does not spend what was written in this one", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  const mine = p.find(".q textarea").value;
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry", text: "Something else" } });
+  p.press("deliver"); await settle();
+  assert.equal(p.find(".q textarea").value, "Something else");
+  p.press("arrived"); await settle(); p.wait(1000);
+  assert.match(p.text(), /alpha/);
+  w.onSend = async () => ({ json: { result: "delivered", detail: null } });
+  p.press("deliver"); await settle();
+  assert.equal(p.sent().at(-1).text, mine);
+});
+
+test("what is added after a try in doubt is kept when the card says that one arrived", async () => {
+  const w = world(make("alpha", "Which city?")), p = await w.open();
+  p.press("round", "t3:alpha");
+  p.type(".q textarea", "Valencia"); p.press("confirm"); p.wait(1000);
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
+  p.press("deliver"); await settle();
+  p.press("back"); p.type(".q textarea", "Valencia, only for tests"); p.press("leave");
+  if (!p.find(".reply")) p.press("toggle", "t3:alpha");
+  p.press("cardArrived", "t3:alpha"); await settle();
+  w.sessions = [make("alpha", "All done.")]; await p.poll();
+  if (!p.find(".reply")) p.press("toggle", "t3:alpha");
+  assert.match(p.find(".lost").textContent, /only for tests/);
 });

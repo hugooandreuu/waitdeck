@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 · 2026-12-25
 
+- A list right under its question no longer hides the question, also when the answer opens with it.
+- Text inside a code block no longer turns into questions or urgency, also with one block inside another, and tables written on Windows are read as tables.
+- "My recommendation" in Spanish, "o qué" and "setiembre" are understood, and a date keeps the year it was written with.
+- Ctrl+Enter does what the button says: if the agent has moved on, it copies the reply instead of sending it.
+- The project or agent you chose stays chosen when its last session goes away.
+- Two sessions without a folder no longer count as one reviewing the other, unless they share a thread.
+- README: the round comes first and the map after it.
 - Eleven languages, the same ones as T3 Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish and Chinese. It starts in the one you chose in T3 Code or Claude Code, and the page can change it. The nine new ones have not been read by a native speaker yet.
 - Questions, requests and dates such as "before Friday" are found in those eleven languages too, not only in English and Spanish, where it still works best.
 - A public page with the round and the map working on invented data, and the ways to download Waitdeck.
@@ -10,6 +17,7 @@
 - `waitdeck-map status` says in its first line whether it is ready, and if not, what to do next.
 - The two previews link to each other, and the dates inside the map's sentences move with the calendar.
 - The map has a new look, on black and in the tones T3 Code gives to its own threads: each branch in the colour of its state, a solid plate for the ones that wait for you, and a bar on top with one piece per open thread. It is the same in T3 Code and in a browser.
+- When another program holds the map's port and never answers, `waitdeck-map install` says so in about half the time.
 - README: a banner, less text, the round in motion, light and dark pictures, and a command that works without Git.
 
 ## 0.1.0 · 2026-12-24

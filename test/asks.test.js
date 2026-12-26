@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readAsks } from "../src/core/asks.js";
+import { readUrgency } from "../src/core/urgency.js";
 import { buildState } from "../src/state.js";
 import { demoSessions } from "../src/demo.js";
 
@@ -86,9 +87,9 @@ test("text is clean, short, with stable and unique ids, at most 12", () => {
 });
 
 test("a request that no sentence carries becomes one todo with the quote", () => {
-  // The agent's own quote marks hide the question from the sentence reader, not from the paragraph.
+  // The question mark is never closed: no sentence is a question, and the paragraph still asks.
   const got = read("¿Seguimos así\n\ncon el plan");
-  assert.deepEqual(got.map((a) => a.kind), ["todo"]);
+  assert.deepEqual(got.map((a) => [a.kind, a.text]), [["todo", "¿Seguimos así"]]);
 });
 
 test("a request that ends in a colon takes its list with it", () => {
@@ -211,4 +212,195 @@ test("the recommended option is the one the agent names", () => {
   assert.equal(between("I recommend waiting.", "Deploy now", "Wait for the review"), undefined);
   assert.equal(between("I recommend to wait for the review.", "Deploy now", "Wait for the review"), "Wait for the review");
   assert.equal(between("Recomiendo esperar antes de borrar.", "Borrar la tabla", "Nada"), undefined);
+});
+
+test("code asks nothing, however its block is fenced", () => {
+  const F = "```", Q = "Which do you prefer, A or B?";
+  for (const code of [`${F}js\n// ${Q}\n${F}`, `${F}md\n~~~\n${Q}\n${F}`, `~~~\n${F}\n${Q}\n~~~`, `${F}md\n${F}js\n${Q}\n${F}`, `${F}\`md\n${F}\n${Q}\n${F}\n${F}\``, `- ${F}sh\n  ${Q}\n  ${F}`, `${F}\r\n${Q}\r\n${F}\r`, `${F}\n${Q}`])
+    assert.deepEqual(read(`Done.\n\n${code}`), [], code);
+  // What comes after the block still counts, also when the text is so long that the block began before the part that is read.
+  assert.deepEqual(read(`${F}\n${`${Q}\n`.repeat(900)}${F}\n\nShould I deploy it?`).map((a) => a.text), ["Should I deploy it?"]);
+  assert.deepEqual(read(`${F}npm test${F}\nShould I deploy it?`).map(shape), ["yesno"]);
+  assert.deepEqual(read(`${F}npm test${F} passes. Should I deploy it?`).map(shape), ["yesno"]);
+});
+
+test("a table with Windows line endings asks nothing", () => {
+  assert.deepEqual(read("Done.\r\n\r\n| Q | A |\r\n|---|---|\r\n| Which do you prefer? | x |\r\n\r\nAll good."), []);
+  assert.deepEqual(readAsks({ state: "done", lastActivityAt: WRITTEN, lastText: "Which one?\r\n\r\n1. Red\r\n2. Blue" }, NOW).map(shape), ["choice[Red|Blue]"]);
+});
+
+test("a list that opens the answer is the options of the question below, not requests", () => {
+  for (const before of ["", "## Options\n\n", "Two ways:\n\n"])
+    assert.deepEqual(read(`${before}- Send me the logo\n- Use a placeholder\n\nWhich one do you prefer?`).map(shape), ["choice[Send me the logo|Use a placeholder]"]);
+});
+
+test("«mi recomendación» with its accent marks the option, and «o qué» is not one", () => {
+  assert.deepEqual(read("¿Cuál prefieres?\n\n1. Postgres (mi recomendación)\n2. SQLite").map(shape), ["choice[*Postgres|SQLite]"]);
+  assert.deepEqual(read("¿Prefieres React o qué?").map(shape), ["open"]);
+});
+
+test("a bullet does not close a block, and a block left open in a list item ends with the item", () => {
+  for (const code of ["~~~text\n- ~~~\nShould I archive?\n~~~", "- ~~~js\n  const a = 1;", "- ```sh\nnpm test\n```", "1. ```sh\n   npm test\n   ```"])
+    assert.deepEqual(read(`${code}\n\nShould I deploy?`).map((a) => a.text), ["Should I deploy?"], code);
+});
+
+test("a list above a question that brings its own options keeps its requests", () => {
+  assert.deepEqual(read("- Send me the logo\n- Confirm the deadline\n\nWhich one do you prefer?\n- Grid\n- List").map(shape), ["todo", "todo", "choice[Grid|List]"]);
+});
+
+test("a question to the reader with possible answers under it is not answered by them", () => {
+  for (const q of ["How did you sign in?\n\n- Google\n- Email", "¿Por qué necesitas acceso?\n\n- Soporte\n- Auditoría"]) assert.deepEqual(read(q).map(shape), ["open"], q);
+  assert.deepEqual(read("So what should we do?\n- Roll back\n- Keep going").map(shape), ["choice[Roll back|Keep going]"]);
+  assert.deepEqual(read("What changed?\n\n- The login\n- The tests"), []);
+});
+
+test("a fence deep inside the code does not close its block", () => {
+  assert.deepEqual(read("```yaml\nsteps:\n    prompt: |\n      Reply:\n      ```json\n      {}\n      ```\n```\n\nShould I deploy it?").map(shape), ["yesno"]);
+});
+
+test("a list keeps its requests when the question below does not offer it", () => {
+  assert.deepEqual(read("1. Send me the new logo.\n2. Confirm the billing email.\n\nWhich one blocks the invoice? Because the header needs both, neither can wait.").map(shape), ["todo", "todo"]);
+  assert.deepEqual(read("- Pásame el logo en SVG\n- Confirma el nombre fiscal\n\n¿Cuál tienes más a mano o me pasas los dos mañana?").map((a) => a.kind), ["todo", "todo", "open"]);
+});
+
+test("a question answered by its list leaves the session waiting for nobody", () => {
+  const level = (lastText) => readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText }, NOW).level;
+  for (const text of ["Hecho.\n\n¿Qué ha cambiado?\n\n- Se vacía la caché.\n- Pasan los tests.", "All done.\n\nWhy did it fail?\n\n- The cache was stale."]) {
+    assert.deepEqual(read(text), [], text);
+    assert.equal(level(text), 0, text);
+  }
+  assert.equal(level("¿Por qué necesitas acceso?\n\n- Soporte\n- Auditoría"), 2);
+});
+
+test("a recommendation in bold goes with its marks", () => {
+  assert.deepEqual(read("¿Cuál prefieres?\n\n1. Postgres **(mi recomendación)**\n2. SQLite").map(shape), ["choice[*Postgres|SQLite]"]);
+});
+
+test("a block in a list item: its own end counts, a later block is not it", () => {
+  const F = "```", ask = "\n\nShould I deploy it?";
+  for (const code of [`- ~~~md\n${F}js\nconst x = 1;\n${F}\n~~~`, `- ${F}\`md\nExample:\n${F}js\nx\n${F}\n${F}\``, `- ${F}yaml\nsteps:\n    prompt: |\n      ${F}json\n      {}\n      ${F}\n${F}`])
+    assert.deepEqual(read(code + ask).map(shape), ["yesno"], code);
+  assert.deepEqual(read(`- ${F}js\n  const a = 1;\n\nShould I deploy alpha?\n\n${F}\n// Should I delete prod?\n${F}\n\nShould I deploy beta?`).map((a) => a.text), ["Should I deploy alpha?", "Should I deploy beta?"]);
+});
+
+test("a line of code asks nothing, whatever marks it", () => {
+  for (const code of ["````Should I deploy?````", "```echo `Please confirm` ``` is the test output.", "~~~Should I deploy?~~~"]) assert.deepEqual(read(code), [], code);
+});
+
+test("only a question takes back the requests of the list above, also when there are many before", () => {
+  assert.deepEqual(read("- Send me the logo\n- Confirm the price\n\nPlease choose a domain name too.").slice(0, 2).map(shape), ["todo", "todo"]);
+  const ten = Array.from({ length: 10 }, (_, i) => `${i + 1}. Should I fix bug ${i + 1}?`).join("\n");
+  assert.equal(shape(read(`${ten}\n\nTwo ways:\n\n- Send me the logo\n- Confirm the deadline\n\nWhich one do you prefer?`).at(-1)), "choice[Send me the logo|Confirm the deadline]");
+  assert.equal(read(Array.from({ length: 30 }, (_, i) => `${i + 1}. Should I fix bug ${i + 1}?`).join("\n")).length, 12);
+});
+
+test("a question and its list read the same with or without a blank line, and with any mark", () => {
+  const level = (lastText) => readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText }, NOW).level;
+  for (const gap of ["\n", "\n\n"]) {
+    for (const text of [`What changed?${gap}- The login\n- The tests`, `What changed?${gap}• The login\n• The tests`, `What changed?${gap}a) The login\nb) The tests`, `Why do I need a token?${gap}- The API rejects anonymous calls.`]) {
+      assert.deepEqual(read(text), [], text);
+      assert.equal(level(text), 0, text);
+    }
+    for (const text of [`¿Por qué necesitas acceso?${gap}- Soporte\n- Auditoría`, `How did you sign in?${gap}- Google\n- Email`]) assert.deepEqual(read(text).map(shape), ["open"], text);
+  }
+});
+
+test("a recommendation in bold leaves no mark or space behind", () => {
+  const first = (line) => read(`Which database do you prefer?\n\n1. ${line}\n2. SQLite: simpler`)[0].options[0].text;
+  assert.equal(first("Postgres **(recommended)**."), "Postgres");
+  assert.equal(first("Postgres **(recommended)**: faster"), "Postgres: faster");
+  assert.equal(first("**Postgres (recommended)**"), first("**Postgres**"));
+  assert.equal(first("Postgres**(recommended)**"), "Postgres");
+});
+
+test("what a question takes back does not make an earlier one be forgotten", () => {
+  const got = read("## Staging\n\nSend me the logo.\n\n## Options\n\n- Send me the logo.\n- Use a placeholder.\n\nWhich one do you prefer?\n\n## Production\n\nSend me the logo.");
+  assert.deepEqual(got.map((a) => a.text), ["Staging: Send me the logo.", "Which one do you prefer?", "Production: Send me the logo."]);
+  assert.equal(new Set(got.map((a) => a.id)).size, 3, "each one keeps its own answer");
+});
+
+test("a fence shown inside the code of a list item is not a block", () => {
+  assert.deepEqual(read("Here is what failed:\n- ```text\n~~~ summary\nError: timeout\n```\n\nShould I retry the deployment?").map((a) => a.text), ["Should I retry the deployment?"]);
+  assert.deepEqual(read("- ~~~md\n```js\nconst x = 1;\n~~~\n\nShould I deploy staging?").map((a) => a.text), ["Should I deploy staging?"]);
+  assert.deepEqual(read("Done! All tests pass:\n- ~~~md\n```js\n~~~\n\n```\n// Should I delete production?\n```"), []);
+  // Ends that were already told apart.
+  assert.deepEqual(read("- ```sh\nnpm test\n```\n\n```js\n// Should I delete it?\n```\n\nShould I deploy?").map((a) => a.text), ["Should I deploy?"]);
+  assert.deepEqual(read("- ```sh\n  npm test\n\nShould I deploy?\n\n```\n// Should I delete it?\n```").map((a) => a.text), ["Should I deploy?"]);
+  for (const code of ["```foo``` and ```echo `Should I deploy?` ``` are the two strings."]) assert.deepEqual(read(code), [], code);
+});
+
+test("a list right under the text counts with any mark, and after any question mark", () => {
+  for (const text of ["a) Send me the logo\nb) Confirm the price", "(a) Send me the logo\n(b) Confirm the price", "a) Revisa el borrador\nb) Confirma el precio", "Before we launch:\n• Send me the logo\n• Confirm the price"]) {
+    assert.deepEqual(read(text).map(shape), ["todo", "todo"], text);
+  }
+  for (const text of ["なぜアクセスが必要ですか？\n- サポート\n- 監査", "为什么你需要访问权限？\n- 支持\n- 审计", "(How did you sign in?)\n- Google\n- Email"]) {
+    assert.deepEqual(read(text).map(shape), read(text.replace("\n", "\n\n")).map(shape), text);
+    assert.equal(read(text).length, 1, text);
+  }
+});
+
+const readNow = (lastText, more = {}) => readAsks({ state: "done", lastText, lastActivityAt: new Date().toISOString(), ...more });
+const seenNow = (lastText) => readNow(lastText).map((a) => [a.kind, a.text, a.options.map((o) => o.text)]);
+
+test("nothing is asked while a message of yours waits its turn", () => {
+  assert.equal(readNow("Should I deploy to production?").length, 1);
+  assert.deepEqual(readNow("Should I deploy to production?", { queued: true }), []);
+});
+
+test("a condition in its own paragraph is part of the option", () => {
+  const list = "- Deploy now\n\n  Only after the database backup is verified.\n\n- Wait until Monday\n\n  Nobody is on call.";
+  const whole = ["Deploy now: Only after the database backup is verified.", "Wait until Monday: Nobody is on call."];
+  assert.deepEqual(seenNow(`${list}\n\nWhich one do you prefer?`), [["choice", "Which one do you prefer?", whole]]);
+  assert.deepEqual(seenNow(`Which one do you prefer?\n\n${list}`), [["choice", "Which one do you prefer?", whole]]);
+  // The rest of it cannot be shown in one line: it is not offered as if it were all.
+  for (const inside of ["  ```\n  rm -rf data\n  ```", "  > It deletes the data."]) {
+    const [ask] = readNow(`Which one do you prefer?\n\n- Deploy now\n\n${inside}\n\n- Wait until Monday`);
+    assert.deepEqual([ask.kind, ask.options], ["open", []]);
+  }
+});
+
+test("the answer about one place is never that of another, whatever their order", () => {
+  const ids = (...places) => Object.fromEntries(readNow(places.map((p) => `## ${p}\n\nShould I deploy?`).join("\n\n")).map((a) => [a.id, a.text]));
+  assert.deepEqual(ids("Staging", "Production"), ids("Production", "Staging"));
+  const [alone] = readNow("## Production\n\nShould I deploy?");
+  assert.equal(ids("Staging", "Production")[alone.id], "Production: Should I deploy?");
+  assert.equal(alone.text, "Should I deploy?");
+  // The same heading under two others.
+  const deep = readNow("# Web\n\n## Release\n\nShould I deploy?\n\n# App\n\n## Release\n\nShould I deploy?");
+  assert.deepEqual(deep.map((a) => a.text), ["Web / Release: Should I deploy?", "App / Release: Should I deploy?"]);
+});
+
+test("asking for a value does not take the list above", () => {
+  assert.deepEqual(seenNow("- Pásame el logo\n- Confirma el precio\n\n¿Cuál es el CIF de la empresa?").map((a) => a[0]), ["todo", "todo", "open"]);
+  assert.deepEqual(seenNow("- Rojo\n- Azul\n\n¿Cuál es la mejor opción?"), [["choice", "¿Cuál es la mejor opción?", ["Rojo", "Azul"]]]);
+});
+
+test("a question about what the person saw or did is for the person", () => {
+  for (const q of ["What happened when you clicked Save?\n- Nothing\n- An error", "¿Qué ha pasado al intentar iniciar sesión?\n- Nada\n- Un error", "¿Por qué solicitas acceso a producción?\n- Soporte\n- Pruebas"]) assert.equal(readNow(q).length, 1, q);
+  for (const q of ["What changed?\n- The login\n- The footer", "¿Qué ha pasado?\n- Falló el login\n- Se arregló", "¿Por qué falla el login?\n- La clave caducó\n- El servidor no contesta"]) assert.deepEqual(readNow(q), [], q);
+});
+
+test("what is left out inside a nested option is not hidden", () => {
+  for (const inside of ["     > Only with a backup.", "     ### Only with a backup", "     ```\n     rm -rf data\n     ```", "     ```rm -rf data```", "   - ```sh\n     rm -rf data\n     ```"]) {
+    const [ask] = readNow(`1. Which one do you prefer?\n   - Wait\n   - Publish\n${inside}`);
+    assert.deepEqual([ask.kind, ask.options], ["open", []], inside);
+  }
+  assert.deepEqual(readNow("Which one do you prefer?\n- ~~~sh\n  echo one\n  ~~~\n- Wait\n- Publish").map((a) => [a.kind, a.options]), [["open", []]]);
+  assert.equal(readNow("1. Which one do you prefer?\n   - Wait\n   - Publish")[0].options.length, 2);
+});
+
+test("a list under another heading is not what the question offers", () => {
+  assert.deepEqual(seenNow("## Tests\n- Chrome\n- Firefox\n\n## Database\nWhich one do you prefer?"), [["open", "Which one do you prefer?", []]]);
+  assert.deepEqual(seenNow("## Database\nWhich one do you prefer?\n\n## Tests\n- Chrome\n- Firefox"), [["open", "Which one do you prefer?", []]]);
+  assert.deepEqual(seenNow("## Database\nWhich one do you prefer?\n\n## Database\n- Chrome\n- Firefox"), [["open", "Which one do you prefer?", []]]);
+  assert.equal(seenNow("## Tests\n- Chrome\n- Firefox\n\nWhich one do you prefer?")[0][0], "choice");
+});
+
+test("questions in one paragraph are the same ones in any order", () => {
+  const ids = (text) => readNow(text).map((a) => a.id);
+  assert.deepEqual(ids("Which city? Which country?"), ids("Which country? Which city?").reverse());
+  assert.deepEqual(ids("Which city? Which country?\n\n```\nWhich country?\n```"), ids("Which city? Which country?"));
+  assert.deepEqual(ids("I am ready. Which city? Which country?"), ids("I am ready. Which country? Which city?").reverse());
+  assert.equal(new Set(ids("Should I deploy staging? Which [city](https://a.test/a)? Should I deploy production? Which [city](https://a.test/b)?")).size, 4);
+  assert.equal(new Set(ids("Should I deploy staging? Is it urgent? Should I deploy production? Is it urgent?")).size, 4);
 });

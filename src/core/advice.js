@@ -60,7 +60,8 @@ function quota(live, now) {
 const reviewed = (s, all) => all.some((r) =>
   r.id !== s.id
   && (r.parentId === s.id || (r.parentId ?? null) === (s.parentId ?? null))
-  && pathKey(r.cwd ?? "") === pathKey(s.cwd ?? "")
+  // Two sessions without a folder may be from anywhere: only a common thread ties them.
+  && (r.cwd || s.cwd ? pathKey(r.cwd ?? "") === pathKey(s.cwd ?? "") : r.parentId != null)
   && Date.parse(r.createdAt) > Date.parse(s.createdAt)
   && REVIEW.test(`${r.title ?? ""} ${r.turns?.[0]?.asked ?? ""}`));
 

@@ -164,7 +164,7 @@ export function logReader(since, cache, parse, tailBytes) {
       return log.data ? log : null;
     },
     finish() {
-      pruneLogs(cache, seen);
+      for (const file of cache.keys()) if (!seen.has(file)) cache.delete(file);
       if (known) return;
       if (failure) throw failure;
       if (strange) throw adapterError("format_changed");
@@ -183,16 +183,15 @@ export function eachLog(logs, make) {
   return sessions;
 }
 
-function pruneLogs(cache, seen) {
-  for (const file of cache.keys()) if (!seen.has(file)) cache.delete(file);
-}
-
 export function iso(value) {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const millis = typeof value === "number" && Math.abs(value) < 1e11 ? value * 1000 : value;
   const date = new Date(millis);
   return Number.isNaN(date.valueOf()) ? null : date.toISOString();
 }
+
+/** As much of an answer as is read to find what it asks. The page gets less. */
+export const MAX_ANSWER = 200_000;
 
 export function cut(text, max) {
   if (typeof text !== "string") return "";
