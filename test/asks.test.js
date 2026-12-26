@@ -482,7 +482,7 @@ const done = (text) => {
 };
 
 test("a placeholder or a doubt is not an answer, however it is introduced", () => {
-  for (const value of ["...", "…", "TBD.", "unknown.", "unclear!", "maybe.", "outstanding.", "blocked.", "debatable."]) {
+  for (const value of ["...", "…", "TBD.", "unknown.", "unclear!", "maybe.", "outstanding.", "blocked.", "debatable.", "-", "---", "___"]) {
     for (const start of ["The answer is ", "I found the answer: "]) pending(`${BRANCH} ${start}${value}`);
   }
 });
@@ -494,8 +494,7 @@ test("a clear answer settles it, with punctuation, a few words or a place", () =
 
 test("an affirmation settles \"whether…\" only if it speaks of what was asked", () => {
   for (const after of ["Yes, the build passed.", "No, the build failed.", "It turns out the build passed.", "No, the build did not pass."]) {
-    if (after.includes("did not")) pending(`${BUILD} ${after}`);
-    else done(`${BUILD} ${after}`);
+    done(`${BUILD} ${after}`);
   }
   done("I need to know if the key was rotated. No, the key was not rotated.");
   for (const after of ["It turns out both branches exist.", "Yes, the tests passed.", "It turns out both builds passed muster locally but CI is down."]) pending(`${BUILD} ${after}`);
@@ -509,4 +508,22 @@ test("insisting on the same request does not ask twice; another matter does", ()
   for (const after of ["Yes, I still need your input on the billing page.", "I still need your approval to launch."]) {
     assert.equal(read(`${BRANCH} ${after}`).length, 2, after);
   }
+});
+
+test("quoting a placeholder does not turn it into an answer", () => {
+  for (const value of ['"still unclear"', '"TBD"', "`unknown`", "`...`", "“pending”"]) {
+    pending(`${BRANCH} The answer is ${value}.`);
+    pending(`${BRANCH}\n\nI found the answer: ${value}.`);
+  }
+  for (const value of ['"main"', "`feature/fix-1`", "“staging”"]) done(`${BRANCH} The answer is ${value}.`);
+});
+
+test("finding a name does not grant approval or duplicate a request for clarification", () => {
+  for (const ask of [" and I need your approval.", ", can you approve?"]) {
+    const text = `I need to know which branch to use${ask} The answer is main.`;
+    pending(text);
+    assert.equal(card(text), "approval");
+  }
+  assert.deepEqual(read(`${BRANCH} The answer is unclear?`).map((a) => a.text), [BRANCH]);
+  assert.equal(read(`${BRANCH} The answer is unclear. Could you send me the docs?`).length, 2);
 });

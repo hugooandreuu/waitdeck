@@ -3,7 +3,7 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, KNOW, settled, proseLines, withoutCode,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, KNOW, settled, SPANS, answerSpan, proseLines, withoutCode,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 import { elsewhere, SINGLE } from "./ask-words.js";
@@ -15,14 +15,13 @@ const MAX_OPTION = 400; // a cut option would lose its condition, and it is what
 const ASKED = new Set(["confirm", "approval", "decide", "your_step", "needs_something", "tell", "question", "overdue", "due_today", "due_tomorrow", "due_on"]);
 
 const OPTION_LINE = /^([ \t]{0,20})(?=(?:\*\*)?(?:option|opción|opcion) [a-h1-9](?![\p{L}\d]))/iu;
-const SPANS = /`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g;
 const URL_TEXT = /\b(?:https?:\/\/|www\.)[^\s)\]]{1,2000}/g;
 const INLINE_NUMBER = /([.?!:;] )\d{1,2}[.)] (?=[¿*\p{Lu}])/gu;
 
 const ANSWER = /^(?:(?:yes|no|sí)[,.:;]|(?:because|porque|pues|turns out|it turns out|resulta que|the answer|la respuesta)(?![\p{L}]))/u;
 
 // Nothing but the same request again: "…on the billing page" or "your approval" is another matter.
-const ECHO = /^(?:the answer is up to you|(?:(?:yes|no), )?i(?: still need| am (?:still )?(?:waiting for|waiting on|awaiting)|'m (?:still )?(?:waiting for|waiting on|awaiting)) your (?:input|answer|decision|reply))[.!]{0,6}$/;
+const ECHO = /^(?:the answer is (?:up to you|(?:still )?(?:unclear|unknown|uncertain)\?)|(?:(?:yes|no), )?i(?: still need| am (?:still )?(?:waiting for|waiting on|awaiting)|'m (?:still )?(?:waiting for|waiting on|awaiting)) your (?:input|answer|decision|reply))[.!]{0,6}$/;
 
 const WH = /^¿?(?:(?:y|and|so|entonces|pero|but) )?(?:(?:a|de|en|con|para|por) )?(?:what|which|how|when|where|who|why|que|cual|cuales|como|cuando|donde|quien|cuanto|cuanta|cuantos|cuantas)\b/;
 const YESNO = new RegExp("^¿?(?:(?:y|and|so|entonces|pero|but|also) )?(?:" +
@@ -293,7 +292,7 @@ function extract(text, written) {
       const kind = kindOfSentence(s);
       if (!kind) return;
       const following = list[position + 1] ?? around.next?.[0];
-      if (following && settled(s.low, following.low)) return void (dismissed = true);
+      if (following && KNOW.test(s.low) && settled(s.low, fold(clean(following.raw.replace(SPANS, answerSpan))))) return void (dismissed = true);
       // Insisting right after "I need to know…", even in a new paragraph, is that same question.
       if (ECHO.test(s.low) && KNOW.test(previous)) return;
       // "Let me know which." right after a choice is the same question again.

@@ -14,23 +14,27 @@ const DAY = 86_400_000;
 export const KNOW = /(?:^|[,:;] |\b(?:but|so|and) )(?:(?:first|now|also) )?(?:i|we)(?:'ll| will| would|'d| do)?(?: still| also| just| only)? need to know (?:which|whether|if|what|how|when|who|where)\b/;
 
 const CONFIRM = /(?:^|¿|[,:] |\by |\band |\bplease |\bcan you |\bcould you )confirm\b|\bconfirma(?:me|melo|mela|lo|la|los|las)\b|(?:^|[,:] |\by )confirma\b|¿(?:me )?confirmas\b|\bnecesito que (?:me )?confirmes\b|\bneed(?: you to|s you to)? confirm(?:ation)?\b|\bneed your confirmation\b/;
+const APPROVAL = /\bno (?:puedo|sigo|continuo|avanzo)\b.{0,120}\b(?:sin tu|hasta que)\b|\bsin tu\b.{0,120}\bno (?:puedo|sigo|continuo|avanzo)\b|\bdame (?:el|tu) (?:ok|visto bueno|permiso)\b|\bnecesito (?:tu|el) (?:ok|visto bueno|permiso|aprobacion)\b|\b(?:can't|cannot|won't|will not) (?:\w+ ){0,4}(?:without your|until you)\b|\b(?:need|needs|waiting for|waiting on|await(?:ing)?) your (?:approval|ok|okay|permission|sign-?off|go-?ahead)\b|\bgive me (?:the|your) (?:ok|okay|go-?ahead|approval)\b|(?:^|\bplease |\bcan you |\bcould you )(?:approve|sign off on)\b/;
 // What comes right after "I need to know…" may show that the writer has found out already. In doubt it has not.
 // One thing named in a few characters: "main", "the main branch", "feature/bug-123". A mark alone ("…", "...") names nothing.
 const VALUE = /^(?:the )?([^\s,;:?!]{0,79}?[\p{L}\p{N}#+)\]_/*-])(?: branch)?$/u;
 const STILL_OPEN = /^(?:unclear|unknown|unsure|uncertain|unresolved|unconfirmed|undecided|undetermined|unanswered|unavailable|pending|missing|ambiguous|open|outstanding|blocked|debatable|maybe|tbd|tba|n\/a|required|needed|important|critical|urgent|complicated|complex|either|yours|mine|not)$/;
-const concrete = (value) => { const named = VALUE.exec(value)?.[1]; return named !== undefined && !STILL_OPEN.test(named); };
+const concrete = (value) => { const named = VALUE.exec(value)?.[1]; return named !== undefined && /[\p{L}\p{N}]/u.test(named) && !STILL_OPEN.test(named); };
+export const SPANS = /`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g;
+// Preserve only whether a quoted value is concrete. Its words cannot become requests of their own.
+export const answerSpan = (span) => concrete(fold(span.slice(1, -1).trim())) ? "x" : "…";
 // "Yes." and "No, it did not." speak of what was asked by themselves.
 const YES_NO = /^(?:yes|no)(?:[,:;] (?:it|they) (?:did|does|do|is|are|was|were|has|have|passed|failed)(?: not|n't)?)?$/;
 /** Anything longer must say again what "whether…" asked about: "the build failed" answers "whether the build passed". */
 function affirms(sentence, following) {
   const asked = /\bneed to know (?:whether|if) ([^,;:?!]{1,120}?)[.!]{0,6}$/.exec(sentence)?.[1];
   const said = /^(?:(?:yes|no), |(?:it )?turns out (?:that )?)(.{1,130})$/.exec(following)?.[1];
-  const outcome = (clause) => clause.replace(/ (?:passed|failed)$/, " passed/failed");
+  const outcome = (clause) => clause.replace(/ (?:passed|failed|did(?: not|n't)? (?:pass|fail))$/, " passed/failed");
   return asked !== undefined && said !== undefined && outcome(said.replace(/ not\b/, "")) === outcome(asked);
 }
-/** "I need to know…" answered by what follows it. Whoever also asks to confirm it is still waiting. */
+/** "I need to know…" answered by what follows it. Confirmation and approval still need a person. */
 export function settled(sentence, following) {
-  if (!KNOW.test(sentence) || CONFIRM.test(sentence)) return false;
+  if (CONFIRM.test(sentence) || APPROVAL.test(sentence)) return false;
   const after = following.replace(/[.!]{1,6}$/, "");
   if (YES_NO.test(after) || affirms(sentence, after)) return true;
   if (/^(?:i|we)(?:'ve| have)? found the answer(?: in (?:the )?[\w./-]{1,80})?$/.test(after)) return true;
@@ -41,7 +45,7 @@ export function settled(sentence, following) {
 
 export const REQUESTS = [
   ["confirm", CONFIRM],
-  ["approval", /\bno (?:puedo|sigo|continuo|avanzo)\b.{0,120}\b(?:sin tu|hasta que)\b|\bsin tu\b.{0,120}\bno (?:puedo|sigo|continuo|avanzo)\b|\bdame (?:el|tu) (?:ok|visto bueno|permiso)\b|\bnecesito (?:tu|el) (?:ok|visto bueno|permiso|aprobacion)\b|\b(?:can't|cannot|won't|will not) (?:\w+ ){0,4}(?:without your|until you)\b|\b(?:need|needs|waiting for|waiting on|await(?:ing)?) your (?:approval|ok|okay|permission|sign-?off|go-?ahead)\b|\bgive me (?:the|your) (?:ok|okay|go-?ahead|approval)\b|(?:^|\bplease |\bcan you |\bcould you )(?:approve|sign off on)\b/],
+  ["approval", APPROVAL],
   ["decide", /\bnecesito que (?:me digas|decidas|elijas)\b|\bnecesito saber\b|\btu decides\b|\bdecides tu\b|\bdepende de ti\b|(?:^|[,:] |\by )(?:please )?(?:elige|decide|choose|pick)\b|¿[^?]{0,80}\bprefieres\b|\bwhich (?:\w+ ){0,3}(?:do|would) you\b|\byou (?:decide|choose|pick)\b|\byour call\b|\bup to you\b|\blet me know which\b/],
   ["decide", KNOW],
   // "I need a moment to check the logs" asks for nothing, unless the moment is the reader's: "a moment of your time".
@@ -130,7 +134,7 @@ function paragraphs(text) {
 }
 
 function sentences(paragraph, other, hidden = "…") {
-  const own = other.marks(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, hidden);
+  const own = other.marks(paragraph).replace(SPANS, hidden);
   // A list item starts a sentence. After a question mark a full stop would hide the question: "?." is not an end. The "•" says that its list comes next.
   return clean(own.replace(/([?？]["'”’»)\]）」』*_]{0,3}[ \t\r]{0,3})?\n[ \t]{0,20}(?:[-*+•]|\d{1,3}[.)]|\(?[a-hA-H]\))[ \t]+/g, (_, asked) => (asked ? `${asked} • ` : ". "))).replace(/^(?:[-+*•] |\d{1,3}[.)] |\(?[a-hA-H]\) )/, "").split(/(?<=[.?!])\s+|(?<=[?？]["'”’»)\]）」』]{1,3})\s+(?=• )|(?<=[。？！])(?!$|["'”’»)\]）」』]{1,3} • )/);
 }
@@ -213,8 +217,8 @@ function ask(text, written, today) {
       if (code === "question" && other.offer(raw)) code = "offer";
       if (!code) return;
       if (KNOW.test(wanted)) {
-        // Here code and quotes read as a word, so that a real "…" is not taken for an answer.
-        const next = (plain ??= sentences(paragraph, other, "x"))[position + 1] ?? sentences(all[index + 1] ?? "", other, "x")[0] ?? "";
+        // Check quoted values only for a possible answer to this question.
+        const next = (plain ??= sentences(paragraph, other, answerSpan))[position + 1] ?? sentences(all[index + 1] ?? "", other, answerSpan)[0] ?? "";
         if (settled(wanted, fold(next).replace(/^• /, ""))) return;
       }
       const told = RHETORICAL.test(sentence) || SELF_TOLD.test(sentence) || other.told(raw), below = parts[position + 1] ?? all[index + 1] ?? "";
