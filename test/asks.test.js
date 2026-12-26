@@ -470,3 +470,43 @@ test("a concrete answer put as a question is asked instead of the first one", ()
   assert.deepEqual(read(`${BRANCH} The answer is main?`).map((a) => a.text), ["The answer is main?"]);
   assert.notEqual(card(`${BRANCH} The answer is main?`), "none");
 });
+
+const BUILD = "I need to know whether the build passed.";
+const pending = (text) => {
+  assert.equal(read(text).length, 1, text);
+  assert.notEqual(card(text), "none", text);
+};
+const done = (text) => {
+  assert.deepEqual(read(text), [], text);
+  assert.equal(card(text), "none", text);
+};
+
+test("a placeholder or a doubt is not an answer, however it is introduced", () => {
+  for (const value of ["...", "…", "TBD.", "unknown.", "unclear!", "maybe.", "outstanding.", "blocked.", "debatable."]) {
+    for (const start of ["The answer is ", "I found the answer: "]) pending(`${BRANCH} ${start}${value}`);
+  }
+});
+
+test("a clear answer settles it, with punctuation, a few words or a place", () => {
+  for (const after of ["The answer is main!", "The answer is the main branch.", "The answer is `feature/fix-1`.", "I found the answer: main!",
+    "I found the answer in the README.", "The answer is \"main\"."]) done(`${BRANCH} ${after}`);
+});
+
+test("an affirmation settles \"whether…\" only if it speaks of what was asked", () => {
+  for (const after of ["Yes, the build passed.", "No, the build failed.", "It turns out the build passed.", "No, the build did not pass."]) {
+    if (after.includes("did not")) pending(`${BUILD} ${after}`);
+    else done(`${BUILD} ${after}`);
+  }
+  done("I need to know if the key was rotated. No, the key was not rotated.");
+  for (const after of ["It turns out both branches exist.", "Yes, the tests passed.", "It turns out both builds passed muster locally but CI is down."]) pending(`${BUILD} ${after}`);
+  pending(`${BRANCH} Yes, the build passed.`);
+});
+
+test("insisting on the same request does not ask twice; another matter does", () => {
+  for (const after of ["Yes, I still need your input.", "No, I am awaiting your input.", "The answer is up to you."]) {
+    for (const gap of [" ", "\n\n"]) assert.deepEqual(read(BRANCH + gap + after).map((a) => a.text), [BRANCH], after);
+  }
+  for (const after of ["Yes, I still need your input on the billing page.", "I still need your approval to launch."]) {
+    assert.equal(read(`${BRANCH} ${after}`).length, 2, after);
+  }
+});

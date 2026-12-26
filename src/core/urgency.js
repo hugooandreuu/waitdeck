@@ -13,12 +13,31 @@ const DAY = 86_400_000;
 // to know", "I don't need to know" or "he said I need to know".
 export const KNOW = /(?:^|[,:;] |\b(?:but|so|and) )(?:(?:first|now|also) )?(?:i|we)(?:'ll| will| would|'d| do)?(?: still| also| just| only)? need to know (?:which|whether|if|what|how|when|who|where)\b/;
 
-// What comes right after may show that the writer has found out already. Only a concrete answer does: "yes", "it did", or one
-// word after "the answer is" that does not say it is still open ("main?" is a question of its own, asked instead). A start like "It turns out…" proves nothing by itself.
-export const FOUND_OUT = /^(?:(?:yes|no)(?:[,:;] (?:it|they) (?:did|does|do|is|are|was|were|has|have|passed|failed)(?: not|n't)?)?[.!]{0,6}$|(?:i|we)(?:'ve| have)? found the answer(?=[.!]{0,6}$|: [^\s,;:?!]{1,80}$)|(?:(?:it )?turns out (?:that )?)?the answer (?:is|was) (?!(?:unclear|unknown|unsure|uncertain|unresolved|unconfirmed|undecided|undetermined|unavailable|pending|missing|ambiguous|open|tbd|required|needed|important|critical|urgent|complicated|complex|either|yours|mine|not)[.!?]{0,6}$)[^\s,;:?!]{1,80}\??$)/;
 const CONFIRM = /(?:^|¿|[,:] |\by |\band |\bplease |\bcan you |\bcould you )confirm\b|\bconfirma(?:me|melo|mela|lo|la|los|las)\b|(?:^|[,:] |\by )confirma\b|¿(?:me )?confirmas\b|\bnecesito que (?:me )?confirmes\b|\bneed(?: you to|s you to)? confirm(?:ation)?\b|\bneed your confirmation\b/;
+// What comes right after "I need to know…" may show that the writer has found out already. In doubt it has not.
+// One thing named in a few characters: "main", "the main branch", "feature/bug-123". A mark alone ("…", "...") names nothing.
+const VALUE = /^(?:the )?([^\s,;:?!]{0,79}?[\p{L}\p{N}#+)\]_/*-])(?: branch)?$/u;
+const STILL_OPEN = /^(?:unclear|unknown|unsure|uncertain|unresolved|unconfirmed|undecided|undetermined|unanswered|unavailable|pending|missing|ambiguous|open|outstanding|blocked|debatable|maybe|tbd|tba|n\/a|required|needed|important|critical|urgent|complicated|complex|either|yours|mine|not)$/;
+const concrete = (value) => { const named = VALUE.exec(value)?.[1]; return named !== undefined && !STILL_OPEN.test(named); };
+// "Yes." and "No, it did not." speak of what was asked by themselves.
+const YES_NO = /^(?:yes|no)(?:[,:;] (?:it|they) (?:did|does|do|is|are|was|were|has|have|passed|failed)(?: not|n't)?)?$/;
+/** Anything longer must say again what "whether…" asked about: "the build failed" answers "whether the build passed". */
+function affirms(sentence, following) {
+  const asked = /\bneed to know (?:whether|if) ([^,;:?!]{1,120}?)[.!]{0,6}$/.exec(sentence)?.[1];
+  const said = /^(?:(?:yes|no), |(?:it )?turns out (?:that )?)(.{1,130})$/.exec(following)?.[1];
+  const outcome = (clause) => clause.replace(/ (?:passed|failed)$/, " passed/failed");
+  return asked !== undefined && said !== undefined && outcome(said.replace(/ not\b/, "")) === outcome(asked);
+}
 /** "I need to know…" answered by what follows it. Whoever also asks to confirm it is still waiting. */
-export const settled = (sentence, following) => KNOW.test(sentence) && !CONFIRM.test(sentence) && FOUND_OUT.test(following);
+export function settled(sentence, following) {
+  if (!KNOW.test(sentence) || CONFIRM.test(sentence)) return false;
+  const after = following.replace(/[.!]{1,6}$/, "");
+  if (YES_NO.test(after) || affirms(sentence, after)) return true;
+  if (/^(?:i|we)(?:'ve| have)? found the answer(?: in (?:the )?[\w./-]{1,80})?$/.test(after)) return true;
+  // "main?" is a question of its own, asked instead of the first one.
+  const value = /^(?:(?:i|we)(?:'ve| have)? found the answer: |(?:(?:it )?turns out (?:that )?)?the answer (?:is|was) )(.{1,100})$/.exec(after)?.[1];
+  return value !== undefined && concrete(value.replace(/\?$/, ""));
+}
 
 export const REQUESTS = [
   ["confirm", CONFIRM],
@@ -110,8 +129,8 @@ function paragraphs(text) {
   return kept.join("\n").split(/\n[ \t\r]*\n/).filter((p) => p.trim());
 }
 
-function sentences(paragraph, other) {
-  const own = other.marks(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, "…");
+function sentences(paragraph, other, hidden = "…") {
+  const own = other.marks(paragraph).replace(/`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g, hidden);
   // A list item starts a sentence. After a question mark a full stop would hide the question: "?." is not an end. The "•" says that its list comes next.
   return clean(own.replace(/([?？]["'”’»)\]）」』*_]{0,3}[ \t\r]{0,3})?\n[ \t]{0,20}(?:[-*+•]|\d{1,3}[.)]|\(?[a-hA-H]\))[ \t]+/g, (_, asked) => (asked ? `${asked} • ` : ". "))).replace(/^(?:[-+*•] |\d{1,3}[.)] |\(?[a-hA-H]\) )/, "").split(/(?<=[.?!])\s+|(?<=[?？]["'”’»)\]）」』]{1,3})\s+(?=• )|(?<=[。？！])(?!$|["'”’»)\]）」』]{1,3} • )/);
 }
@@ -180,7 +199,7 @@ function ask(text, written, today) {
   let best = null;
   all.forEach((paragraph, index) => {
     const parts = sentences(paragraph, other), list = parts.map((part) => part.replace(/^• /, ""));
-    let quote; // cleaned once per paragraph: it can be long and hold thousands of questions
+    let quote, plain; // cleaned once per paragraph: it can be long and hold thousands of questions
     list.forEach((raw, position) => {
       const sentence = fold(raw);
       // "if it fails, tell me" asks for nothing; "if you agree, confirm" does.
@@ -193,7 +212,11 @@ function ask(text, written, today) {
       if (!code && other.request(raw)) code = "tell";
       if (code === "question" && other.offer(raw)) code = "offer";
       if (!code) return;
-      if (settled(wanted, fold(list[position + 1] ?? sentences(all[index + 1] ?? "", other)[0] ?? "").replace(/^• /, ""))) return;
+      if (KNOW.test(wanted)) {
+        // Here code and quotes read as a word, so that a real "…" is not taken for an answer.
+        const next = (plain ??= sentences(paragraph, other, "x"))[position + 1] ?? sentences(all[index + 1] ?? "", other, "x")[0] ?? "";
+        if (settled(wanted, fold(next).replace(/^• /, ""))) return;
+      }
       const told = RHETORICAL.test(sentence) || SELF_TOLD.test(sentence) || other.told(raw), below = parts[position + 1] ?? all[index + 1] ?? "";
       if (/[?？]/.test(raw) && ITEM.test(below) && listAnswers(sentence, raw, other)) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.

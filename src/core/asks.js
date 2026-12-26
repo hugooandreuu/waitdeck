@@ -21,6 +21,9 @@ const INLINE_NUMBER = /([.?!:;] )\d{1,2}[.)] (?=[¿*\p{Lu}])/gu;
 
 const ANSWER = /^(?:(?:yes|no|sí)[,.:;]|(?:because|porque|pues|turns out|it turns out|resulta que|the answer|la respuesta)(?![\p{L}]))/u;
 
+// Nothing but the same request again: "…on the billing page" or "your approval" is another matter.
+const ECHO = /^(?:the answer is up to you|(?:(?:yes|no), )?i(?: still need| am (?:still )?(?:waiting for|waiting on|awaiting)|'m (?:still )?(?:waiting for|waiting on|awaiting)) your (?:input|answer|decision|reply))[.!]{0,6}$/;
+
 const WH = /^¿?(?:(?:y|and|so|entonces|pero|but) )?(?:(?:a|de|en|con|para|por) )?(?:what|which|how|when|where|who|why|que|cual|cuales|como|cuando|donde|quien|cuanto|cuanta|cuantos|cuantas)\b/;
 const YESNO = new RegExp("^¿?(?:(?:y|and|so|entonces|pero|but|also) )?(?:" +
   "(?:do|does|did|is|are|was|were|have|has|can|could|will|would|should|shall|may|want|ok|okay|ready|happy)\\b|" +
@@ -254,7 +257,7 @@ function extract(text, written) {
   const all = blocks(text, other), flat = plainLinks(withoutCode(text)).replace(/\s+/g, " ");
   const found = [];
   const seenText = new Map(); // what was asked -> where: { [context]: ask }
-  let dismissed = false;
+  let dismissed = false, last = ""; // the sentence read before this one, in whatever paragraph
 
   const add = (kind, s, options = [], { number = null, context = "" } = {}) => {
     // Told apart by the whole text and its options, not by the part that is shown.
@@ -284,14 +287,15 @@ function extract(text, written) {
     };
     list.forEach((s, position) => {
       if (found.length >= ROOM) return;
-      const said = told;
+      const said = told, previous = last;
+      last = s.low;
       if (!isQuestion(s)) told = s;
       const kind = kindOfSentence(s);
       if (!kind) return;
       const following = list[position + 1] ?? around.next?.[0];
       if (following && settled(s.low, following.low)) return void (dismissed = true);
-      // "The answer is up to you." right after "I need to know…" is that same question.
-      if (position && KNOW.test(list[position - 1].low) && /^the answer is up to you[.!]{0,6}$/.test(s.low)) return;
+      // Insisting right after "I need to know…", even in a new paragraph, is that same question.
+      if (ECHO.test(s.low) && KNOW.test(previous)) return;
       // "Let me know which." right after a choice is the same question again.
       if (kind === "todo" && found.at(-1)?.kind === "choice" && /^(?:let me know|tell me|dime|avisame)(?: \S+){0,3}[.!]?$/.test(s.low)) return;
       if (kind === "question") {
