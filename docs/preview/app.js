@@ -570,8 +570,10 @@
   const pending = (v, first) => roundOf(v.all, { first, skip: (s) => s.id !== first && !!recordOf(s)?.how });
   const countAsks = (list) => list.reduce((n, x) => n + (x.s ?? x).asks.length, 0);
 
+  // The language to answer in. A long answer reaches the page cut to its start, which may be all code: its questions were read whole.
+  const spokenIn = (s) => langOf(s.lastText) ?? langOf(arr(s.asks).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]).join("\n"));
   function strip({ s, r }) {
-    return { id: s.id, sig: sigOf(s), asks: s.asks, text: s.lastText, lang: langOf(s.lastText), title: s.title, project: s.project, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
+    return { id: s.id, sig: sigOf(s), asks: s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: s.project, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
   }
   const liveOf = (e) => view().all.find((x) => x.s.id === e.id);
   // null | "gone" | "working" | "new" | "moved"

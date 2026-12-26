@@ -529,3 +529,12 @@ test("what is added after a try in doubt is kept when the card says that one arr
   if (!p.find(".reply")) p.press("toggle", "t3:alpha");
   assert.match(p.find(".lost").textContent, /only for tests/);
 });
+
+// The state keeps the start of a long answer: here that is all code, which says no language.
+test("a question after a long block of code is answered in its own language, not in the page's", async () => {
+  const w = world(make("alpha", "```\n" + "Build succeeded.\n".repeat(1200) + "```\n\nEl cambio elimina todos los datos. ¿Lo aplico?")), p = await w.open();
+  await toReply(p, "t3:alpha");
+  assert.equal(p.find(".q textarea").value, "Sí");
+  p.press("deliver"); await settle();
+  assert.equal(p.sent()[0].text, "Sí");
+});
