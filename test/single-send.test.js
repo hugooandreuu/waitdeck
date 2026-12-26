@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -20,15 +21,15 @@ const thread = (run = "run-1", fields = {}) => session("t3", "cut", {
 });
 
 /** A home with a fake T3: what went out is in `sent`, and `outcome` says how the next sending ends. */
-function world(t) {
-  const w = { env: { home: mkdtempSync(join(tmpdir(), "waitdeck-single-")), now: () => NOW, platform: "linux", run: () => assert.fail("must not run anything") }, rows: [thread()], sent: [], outcome: async () => ({ result: "delivered", detail: null }) };
+function world(t, prefix = "waitdeck-single-") {
+  const w = { env: { home: mkdtempSync(join(tmpdir(), prefix)), now: () => NOW, platform: "linux", run: () => assert.fail("must not run anything") }, rows: [thread()], sent: [], outcome: async () => ({ result: "delivered", detail: null }) };
   w.folder = join(w.env.home, ".waitdeck", "map-sent");
   w.adapter = {
     id: "t3", name: "T3 Code", detect: async () => ({ found: true, detail: null }),
     list: async () => w.rows, listFresh: async () => w.rows,
     send: async (_, id, text) => { w.sent.push(text); return w.outcome(); },
   };
-  t.after(() => rmSync(w.env.home, { recursive: true, force: true }));
+  t.after(() => rm(w.env.home, { recursive: true, force: true }));
   return w;
 }
 
@@ -264,12 +265,8 @@ test("a reply to a thread that was not interrupted, and a round that cannot send
   assert.equal(w.sent.length, 1);
 });
 
-test("after a sending that surely failed, a home with a tilde in its name lets the retry go", async (t) => {
-  const w = world(t);
-  // Node 24.0.0 on Windows: rmSync leaves such a file where it is, without an error
-  w.env.home = join(w.env.home, "Año");
-  w.folder = join(w.env.home, ".waitdeck", "map-sent");
-  mkdirSync(w.env.home);
+test("a known failure allows a retry even with an accented home path", async (t) => {
+  const w = world(t, "waitdeck-Año-");
   const deck = await round(t, w);
   w.outcome = async () => ({ result: "failed", detail: "send_failed" });
   assert.equal((await deck.send("one")).detail, "send_failed");
