@@ -52,7 +52,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       for (const [key, g] of gone) {
         if (!g.settled || g.settled >= began || !revs.has(g.id) || revs.get(g.id) === g.rev) continue;
         gone.delete(key);
-        for (const attempt of g.told) tries.delete(attempt); // they never went out, and their answer holds the text of another
+        // Those it stopped never went out, and never will: asked again they say so, without the text of the other tab.
+        for (const attempt of g.told) if (tries.has(attempt)) tries.get(attempt).answer = Promise.resolve([409, { error: "changed", detail: "not_sent" }]);
       }
       cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
       return cache;

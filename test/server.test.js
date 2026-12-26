@@ -348,3 +348,20 @@ test("a session closed and opened again is still at the moment that was answered
     assert.deepEqual(got, ["Yes"]);
   }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return { result: "delivered", detail: null }; } }] });
 });
+
+test("a try stopped by the doubt of another never goes out later, even if the session comes back", async () => {
+  const [one] = demoSessions().filter((s) => s.id === "t3:checkout"), got = [];
+  let list = [one];
+  await until(async (deck, state) => {
+    const { id, rev } = (await state()).sessions[0], stale = () => post(deck, { id, text: "x", rev: "old", attempt: "stale" }); // makes the next reading a new one
+    const go = async (attempt) => (await post(deck, { id, text: "Yes", rev, attempt })).json();
+    await go("a");
+    assert.equal((await go("b")).text, "Yes");
+    list = [{ ...one, moment: "another" }]; await stale(); await state();
+    list = [one]; await stale(); await state();
+    assert.deepEqual(await go("b"), { error: "changed", detail: "not_sent" });
+    assert.deepEqual(got, ["Yes"]);
+    await go("c"); // a new one is somebody answering again
+    assert.deepEqual(got, ["Yes", "Yes"]);
+  }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return { result: "failed", detail: "check_thread_before_retry" }; } }] });
+});
