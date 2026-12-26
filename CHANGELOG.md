@@ -5,6 +5,7 @@
 - A reply in doubt is not sent twice: saying it had not arrived only counts once the earlier try had ended.
 - "Resume" on the map and "sigue" from the round no longer both reach the same interrupted T3 thread.
 - "Logs from today by Friday" is due on Friday, not today.
+- "I need to know which branch to use" is asked in the round, and "I need a moment to check the logs" no longer counts as a task.
 - An answer full of brackets or slashes no longer holds up the map for seconds.
 - A list right under its question no longer hides the question, also when the answer opens with it.
 - Text inside a code block no longer turns into questions or urgency, also with one block inside another, and tables written on Windows are read as tables.

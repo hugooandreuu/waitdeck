@@ -3,7 +3,7 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, proseLines, withoutCode,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, KNOW, proseLines, withoutCode,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 import { elsewhere, SINGLE } from "./ask-words.js";
@@ -153,6 +153,7 @@ function kindOfSentence(s) {
   if (CONDITIONAL.test(s.seen.toLowerCase()) && !AGREEMENT.test(s.low) && !s.other.agreed(s.seen)) return null;
   const wanted = (NEGATED.test(s.low) ? (s.low.split(/, (?:but|pero) /)[1] ?? "") : s.low).replace(DESCRIBES, "");
   const code = REQUESTS.find(([, pattern]) => pattern.test(wanted))?.[0];
+  if (KNOW.test(wanted)) return "question";
   if (!code || code === "offer" || code === "question") return s.other.request(s.seen) ? "todo" : null;
   return /^(?:let me know|tell me|dime|dimelo|avisame)[.!]?$/.test(s.low) ? null : "todo";
 }
@@ -303,7 +304,7 @@ function extract(text, written) {
           && !around.kids && !RECOMMENDS.test(following.low) && !/^(?:si me|if you)\b/.test(following.low) && kindOfSentence(following) === null;
         // Early questions in running text are usually resolved by the rest of the answer.
         const early = around.fromEnd > 3 && !offer && !reader && !picks && !around.listed;
-        if (answered || title || early) { dismissed = true; return; }
+        if (!KNOW.test(s.low) && (answered || title || early)) { dismissed = true; return; }
       }
       // Options: the list right below (or above) the question.
       let options = null;

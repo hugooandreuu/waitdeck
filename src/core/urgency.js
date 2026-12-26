@@ -9,11 +9,17 @@ const MAX_TEXT = 20000;
 const DAY = 86_400_000;
 
 // First match wins.
+// "I need to know which branch to use" puts a question without its mark. Only said now and by the writer: not "I needed
+// to know", "I don't need to know" or "he said I need to know".
+export const KNOW = /(?:^|[,:;] |\b(?:but|so|and) )(?:(?:first|now|also) )?(?:i|we)(?:'ll| will| would|'d| do)?(?: still| also| just| only)? need to know (?:which|whether|if|what|how|when|who|where)\b/;
+
 export const REQUESTS = [
   ["confirm", /(?:^|¿|[,:] |\by |\band |\bplease |\bcan you |\bcould you )confirm\b|\bconfirma(?:me|melo|mela|lo|la|los|las)\b|(?:^|[,:] |\by )confirma\b|¿(?:me )?confirmas\b|\bnecesito que (?:me )?confirmes\b|\bneed(?: you to|s you to)? confirm(?:ation)?\b|\bneed your confirmation\b/],
   ["approval", /\bno (?:puedo|sigo|continuo|avanzo)\b.{0,120}\b(?:sin tu|hasta que)\b|\bsin tu\b.{0,120}\bno (?:puedo|sigo|continuo|avanzo)\b|\bdame (?:el|tu) (?:ok|visto bueno|permiso)\b|\bnecesito (?:tu|el) (?:ok|visto bueno|permiso|aprobacion)\b|\b(?:can't|cannot|won't|will not) (?:\w+ ){0,4}(?:without your|until you)\b|\b(?:need|needs|waiting for|waiting on|await(?:ing)?) your (?:approval|ok|okay|permission|sign-?off|go-?ahead)\b|\bgive me (?:the|your) (?:ok|okay|go-?ahead|approval)\b|(?:^|\bplease |\bcan you |\bcould you )(?:approve|sign off on)\b/],
   ["decide", /\bnecesito que (?:me digas|decidas|elijas)\b|\bnecesito saber\b|\btu decides\b|\bdecides tu\b|\bdepende de ti\b|(?:^|[,:] |\by )(?:please )?(?:elige|decide|choose|pick)\b|¿[^?]{0,80}\bprefieres\b|\bwhich (?:\w+ ){0,3}(?:do|would) you\b|\byou (?:decide|choose|pick)\b|\byour call\b|\bup to you\b|\blet me know which\b/],
-  ["needs_something", /\b(?:pasa|manda|envia)me(?:lo|la|los|las)?\b|\bnecesito (?:tu|tus|el|la|los|las|un|una)\b|(?:^|[,:] |\bplease |\bcan you |\bcould you |\band )(?:send|paste|share|give|email|forward) me\b|\bi(?: still)? need (?:the|your|a|an|some)\b/],
+  ["decide", KNOW],
+  // "I need a moment to check the logs" asks for nothing, unless the moment is the reader's: "a moment of your time".
+  ["needs_something", /\b(?:pasa|manda|envia)me(?:lo|la|los|las)?\b|\bnecesito (?!(?:un|una) (?:momento|momentito|minuto|minutito|segundo|segundito|rato|ratito)(?: mas)?(?:[.!…]*$| para (?!que )\w+(?:ar|er|ir)(?:me|lo|la|los|las|se|melo|mela)?\b(?![^.!?]*\b(?:tu|tus|ti|contigo)\b)))(?:tu|tus|el|la|los|las|un|una)\b|(?:^|[,:] |\bplease |\bcan you |\bcould you |\band )(?:send|paste|share|give|email|forward) me\b|\bi(?: still)? need (?!a (?:moment|minute|second|sec|bit|while)(?: more)?(?:[.!…]*$| to \w+\b(?![^.!?]*\byou)))(?:the|your|a|an|some)\b/],
   ["your_step", /\byour turn\b|\byou(?:'ll| will)? (?:need|have) to\b|\bi need you to\b|\bte toca\b|\bfalta que (?:tu|me)\b|\bpendiente (?:de )?que \w+es\b|\b(?:waiting (?:on|for)|blocked on) you\b|\bpendiente:|\bnecesito que\b|\b(?:can|could) you\b|\bplease (?:add|sign|renew|check|review|upload|send|share|paste|run|log in|update|create)\b|^(?:revisa|firma|sube|renueva|anade|entra|comprueba)\b/],
   // Offers: nothing is blocked, so they are never urgent without a date.
   ["offer", /(?:\bwant me to\b|\bshould i\b|\bshall i\b|\bwould you like\b)[^?]{0,200}\?|¿(?:quieres que|borro|limpio|te parece|lo tienes claro|lo hago|sigo con)\b/],

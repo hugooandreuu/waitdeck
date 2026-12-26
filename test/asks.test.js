@@ -404,3 +404,21 @@ test("questions in one paragraph are the same ones in any order", () => {
   assert.equal(new Set(ids("Should I deploy staging? Which [city](https://a.test/a)? Should I deploy production? Which [city](https://a.test/b)?")).size, 4);
   assert.equal(new Set(ids("Should I deploy staging? Is it urgent? Should I deploy production? Is it urgent?")).size, 4);
 });
+
+test("\"I need to know which…\" is a question of the round; a moment is not a thing to hand over", () => {
+  for (const q of ["I need to know which branch to use.", "I need to know whether to keep the table.", "I need to know if the key was rotated.", "I need to know what to do with the logs.",
+    "Before I go on, I need to know how you deploy.", "I also need to know when to run it.", "We need to know who owns it.", "I still need to know where to put it.",
+    "I need to know which branch to use.\n\nThe build passes.\n\nThe tests pass.\n\nThe docs are done.\n\nI will wait."]) {
+    assert.deepEqual(read(q).map(shape), ["open"], q);
+  }
+  for (const text of ["I needed to know which branch to use.", "I don't need to know which branch to use.", "I no longer need to know which branch to use.", "If it fails, I need to know which step.",
+    "He said I need to know which branch.", "Necesito un momento para revisar los logs.", "Necesito un minuto.", "Necesito un segundo para mirarlo.", "Necesito un rato para revisarlo.",
+    "I need a moment to check the logs.", "I need a minute to run the tests.", "I need a moment."]) {
+    assert.deepEqual(read(text), [], text);
+    assert.equal(readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText: text }, NOW).code, "none", text);
+  }
+  for (const text of ["Necesito un momento de tu tiempo para que confirmes el precio.", "Necesito un momento para que me pases la clave.", "Necesito un momento para hablar contigo.",
+    "Necesito un segundo monitor.", "Necesito los logs.", "I need a minute of your time.", "I need a moment to talk to you.", "I need a second opinion."]) {
+    assert.deepEqual(read(text).map(shape), ["todo"], text);
+  }
+});
