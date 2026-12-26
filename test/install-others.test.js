@@ -142,6 +142,25 @@ test("what someone else left where the map keeps its things is never removed", a
   assert.deepEqual(readdirSync(p.dir).sort(), ["map-sent.json", "map.html", "waitdeck-map-work"]);
 });
 
+test("--all deletes the notes of what was sent, and leaves a folder with anything else in it", async (t) => {
+  const { p } = await world(t);
+  const note = join(p.marks, "n".repeat(43));
+  mkdirSync(p.marks, { recursive: true });
+  writeFileSync(note, "done 1");
+  writeFileSync(`${note}.1`, "sending 2");
+  assert.deepEqual(await uninstall(p, { all: true }), ["record of what was sent"]);
+  assert.equal(existsSync(p.marks), false);
+  for (const [name, text] of [["mine.txt", "mine"], ["m".repeat(43), "mine"]]) {
+    mkdirSync(p.marks, { recursive: true });
+    writeFileSync(join(p.marks, name), text);
+    const said = [];
+    assert.deepEqual(await uninstall(p, { all: true, log: (line) => said.push(line) }), []);
+    assert.equal(readFileSync(join(p.marks, name), "utf8"), text);
+    assert.ok(said.some((line) => line.includes(p.marks)));
+    rmSync(p.marks, { recursive: true });
+  }
+});
+
 test("a Startup file that starts another program with a script of the same name is not ours", windows, async (t) => {
   const { p } = await world(t);
   mkdirSync(join(p.startup, ".."), { recursive: true });

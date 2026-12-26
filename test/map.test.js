@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -167,7 +167,8 @@ test("a cut turn whose message is in doubt gets no second one after a restart, a
   await f.start();
   assert.equal((await press()).result, "delivered");
   assert.equal(f.sent.length, 2);
-  assert.doesNotMatch(readFileSync(join(f.home, ".waitdeck", "map-sent.json"), "utf8"), /cut|run-/);
+  const folder = join(f.home, ".waitdeck", "map-sent");
+  for (const name of readdirSync(folder)) assert.doesNotMatch(name + readFileSync(join(folder, name), "utf8"), /cut|run-/);
 });
 
 test("nothing is sent when it cannot be noted, and a sure failure leaves no note", async (t) => {
@@ -181,7 +182,7 @@ test("nothing is sent when it cannot be noted, and a sure failure leaves no note
   assert.equal(f.sent.length, 0);
   rmSync(file);
   assert.deepEqual(await (await f.call(await f.body())).json(), outcome);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).sent, []);
+  assert.deepEqual(readdirSync(join(f.home, ".waitdeck", "map-sent")), []);
   await f.start();
   outcome = { result: "queued" };
   assert.equal((await (await f.call(await f.body())).json()).result, "queued");
@@ -746,10 +747,7 @@ test("a turn that got its message is remembered however many came after it", asy
   f.enabled = true;
   const press = async () => (await (await f.call(await f.body())).json());
   assert.equal((await press()).result, "delivered");
-  const file = join(f.home, ".waitdeck", "map-sent.json");
-  const noted = JSON.parse(readFileSync(file, "utf8"));
-  noted.sent.push(...Array.from({ length: 600 }, (_, i) => String(i).padStart(43, "x")));
-  writeFileSync(file, JSON.stringify(noted));
+  for (let i = 0; i < 600; i++) writeFileSync(join(f.home, ".waitdeck", "map-sent", String(i).padStart(43, "x")), "done 0");
   f.sessions = [interrupted({ moment: "next" }, { lastRun: "run-2" })];
   await f.start();
   assert.equal((await press()).result, "delivered");

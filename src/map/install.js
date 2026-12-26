@@ -8,8 +8,9 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { sqlite } from "../adapters/util.js";
+import { areMarks, isNote, NOTE_NAME } from "../sent-marks.js";
 import { isMapPage } from "./open.js";
-import { areMarks, isConfig, isRunning, readConfig } from "./service.js";
+import { isConfig, isRunning, readConfig } from "./service.js";
 import { FORMATS } from "./startup.js";
 
 const SOURCE = fileURLToPath(new URL("../../", import.meta.url));
@@ -36,7 +37,7 @@ export function places({ home, startup, userHome, platform = process.platform })
   const boot = resolve(startup ?? folder);
   const dir = join(root, ".waitdeck"), app = join(dir, "app"), work = join(dir, "waitdeck-map-work");
   return {
-    home: root, platform, dir, app, work, next: join(work, "new"), previous: join(work, "previous"), gone: join(work, "gone"), config: join(dir, "map.json"), pid: join(dir, "map.pid"), sent: join(dir, "map-sent.json"), page: join(dir, "map.html"),
+    home: root, platform, dir, app, work, next: join(work, "new"), previous: join(work, "previous"), gone: join(work, "gone"), config: join(dir, "map.json"), pid: join(dir, "map.pid"), sent: join(dir, "map-sent.json"), marks: join(dir, "map-sent"), page: join(dir, "map.html"),
     startup: join(boot, file), script: join(app, "bin", "waitdeck-map.js"),
     // what has to be repeated to every copy of the program that is started from here
     flags: [...(home ? ["--home", root] : []), ...(startup ? ["--startup", boot] : [])],
@@ -55,6 +56,10 @@ function replaceFile(file, content, options) {
 /** What a file says; null if there is none, and also if there is a folder or a link in its place, which is never ours. */
 function textOf(file) {
   try { return lstatSync(file).isFile() ? readFileSync(file, "utf8") : null; } catch (error) { if (error.code === "ENOENT") return null; throw error; }
+}
+/** The folder of notes, and only with notes in it. A folder or a link of someone else inside is enough to leave it all. */
+function onlyNotes(folder) {
+  return lstatSync(folder).isDirectory() && readdirSync(folder).every((name) => NOTE_NAME.test(name) && isNote(textOf(join(folder, name)) ?? "?"));
 }
 /** map.pid holds a number, or nothing if the write was cut. Anything else there is someone else's. */
 const pidIsOurs = (p) => /^\d*$/.test(textOf(p.pid) ?? "?");
@@ -477,6 +482,13 @@ async function takeOut(p, { all = false, log = () => {} }) {
       if (!written(textOf(file) ?? "")) { log(`Left as it is, because waitdeck-map does not write it like that: ${file}`); continue; }
       rmSync(file);
       done.push(file === p.config ? "port and key" : file === p.page ? "map page" : "record of what was sent");
+    }
+    if (existsSync(p.marks)) {
+      if (!onlyNotes(p.marks)) log(`Left as it is, because waitdeck-map does not write it like that: ${p.marks}`);
+      else {
+        rmSync(p.marks, { recursive: true });
+        if (!done.includes("record of what was sent")) done.push("record of what was sent");
+      }
     }
     try { rmdirSync(p.dir); } catch (error) { if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error; }
   }
