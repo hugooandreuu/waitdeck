@@ -131,7 +131,18 @@ function dateAt(rest, written, spanish) {
   return null;
 }
 
-export function deadline(sentence, written, spanish) {
+// "the logs from today", "lo que cambié hoy": the word says which thing, not by when. Only what surely reads as past: a
+// Spanish preterite written without its accent ("cambie") is not told apart from a wish, and stays for today.
+const OF_TODAY = /(?<!\p{L})((?:from|since|desde) |(?:(?:what|everything|anything)(?: that)?|(?:the|all) (?:\p{L}+ )?\p{L}+(?: that)?) (?:i|we|you|they|he|she) (?:(?!need |proceed )\p{L}+ed|made|got|sent|wrote|built|saw|found|took|gave|ran|set|put|did) (?:(?:up|out|in) )?|(?:lo|(?:el|la|los|las) \p{L}+) que (?:(?:yo|tú|te|me|se|nos|le) ){0,2}(?:(?!esté )\p{L}+(?:é|í|ó|aste|iste|aron|ieron)|(?:he|has|ha|hemos|han) \p{L}+(?:ado|ido)|hice|hizo|puse|dije) )(?:today|tonight|hoy)(?![\p{L}'’])/gu;
+
+/** The day a sentence asks for, or null. `raw` is the same sentence as it was written, accents and all. */
+export function deadline(sentence, written, spanish, raw = sentence) {
+  // Another day said next to a today that only describes wins. With none, it is read as before: in doubt, never later.
+  const said = raw.toLowerCase().normalize("NFC"), rest = said.replace(OF_TODAY, "$1");
+  if (rest !== said) {
+    const other = deadline(fold(rest), written, spanish);
+    if (other !== null) return other;
+  }
   if (/(?<!\bde )(?<!\bpor )\bhoy\b|\besta (?:tarde|noche)\b|\b(?:today(?!'s)|tonight|eod|end of (?:the )?day)\b/.test(sentence)) return written;
   if (/\bpasado manana\b|\bday after tomorrow\b/.test(sentence)) return written + 2;
   if (/\btomorrow(?!'s)\b|(?<!\bla )(?<!\besta )(?<!\bcada )\bmanana\b/.test(sentence)) return written + 1;
@@ -174,7 +185,7 @@ function ask(text, written, today) {
       // Early questions are usually rhetorical ones that the answer itself resolves.
       if (code === "question" && ((index < all.length - 3 && !TO_READER.test(sentence) && !other.you(raw)) || (told && position < list.length - 1 && !ITEM.test(below)))) return;
       if (code === "question" && position < list.length - 1 && other.answered(list[position + 1], raw)) return;
-      const due = other.due(raw, written) ?? (other.sure ? null : deadline(sentence, written, spanish));
+      const due = other.due(raw, written) ?? (other.sure ? null : deadline(sentence, written, spanish, raw));
       let level = 2;
       if (due !== null) level = due - today <= 2 ? 3 : 2;
       else if (code === "offer" || NO_RUSH.test(sentence)) level = 1;

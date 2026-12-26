@@ -202,3 +202,20 @@ test("a year is the one written, and «setiembre» is a month", () => {
   assert.equal(read("Please confirm before 24/12/26.").due, "2026-12-24");
   assert.equal(read("Confirma antes del 15 de setiembre de 2027.").due, "2027-09-15");
 });
+
+test("a today that only says which thing gives way to the day asked for, and in doubt it stays today", () => {
+  const friday = "2026-12-25", today = "2026-12-23";
+  for (const [text, due] of [
+    ["Can you send me the logs from today by Friday?", friday],
+    ["¿Puedes revisar lo que cambié hoy antes del viernes?", friday],
+    ["Please review what I changed today before Friday.", friday],
+    ["¿Puedes mirar los cambios que hice hoy antes del viernes?", friday],
+    ["Can you check the files we added today by tomorrow?", "2026-12-24"],
+    ["¿Puedes revisarlo hoy, antes del viernes?", today],
+    ["Can you review it today, before Friday's demo?", today],
+    ["Can you send me the logs from today?", today],
+    ["¿Puedes revisar lo que cambié hoy?", today],
+    ["Necesito que revises lo que falte hoy, antes del viernes.", today],
+    ["Please send the report that I need finished today, before Friday.", today],
+  ]) assert.equal(read(text).due, due, text);
+});
