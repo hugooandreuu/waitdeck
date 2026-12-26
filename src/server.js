@@ -38,6 +38,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   // Session and moment -> the reply that may have gone out to it, for the tabs that still show the question open.
   const gone = new Map();
   let clock = 0; // what came first: a reading or a reply
+  /** The tries that this reply stopped never went out, and never will: asked again they say so, without its text. */
+  const letGo = (g) => { for (const attempt of g.told) if (tries.has(attempt)) tries.get(attempt).answer = Promise.resolve([409, { error: "changed", detail: "not_sent" }]); };
 
   /** Several tabs, or a slow disk, share one reading. */
   function read() {
@@ -52,8 +54,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       for (const [key, g] of gone) {
         if (!g.settled || g.settled >= began || !revs.has(g.id) || revs.get(g.id) === g.rev) continue;
         gone.delete(key);
-        // Those it stopped never went out, and never will: asked again they say so, without the text of the other tab.
-        for (const attempt of g.told) if (tries.has(attempt)) tries.get(attempt).answer = Promise.resolve([409, { error: "changed", detail: "not_sent" }]);
+        letGo(g);
       }
       cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
       return cache;
@@ -75,8 +76,9 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     try {
       const answer = await mine.answer;
       // What surely did not go out can be tried again. What may have gone out keeps its answer for as long as this runs: it
-      // takes a few bytes, and forgetting it could send it twice.
-      if (!mayHaveGone(answer)) tries.delete(attempt);
+      // takes a few bytes, and forgetting it could send it twice. So does what was told "not sent": the page answers again
+      // with a new try, and this one, repeated once the session is back where it was, would be a second message.
+      if (!mayHaveGone(answer) && answer[1].detail !== "not_sent") tries.delete(attempt);
     } catch (e) {
       tries.delete(attempt);
       throw e;
@@ -99,7 +101,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       if (gone.get(key) !== before) continue;
       if (!answer || !mayHaveGone(answer)) { gone.delete(key); continue; }
       if (answer[1].detail !== "check_thread_before_retry") return [409, { error: "changed", detail: "not_sent" }];
-      if (typeof over === "string" && (over === before.attempt || before.told.has(over))) break;
+      if (typeof over === "string" && (over === before.attempt || before.told.has(over))) { letGo(before); break; }
       if (attempt !== before.attempt) before.told.add(attempt);
       return [answer[0], { ...answer[1], text: before.text }];
     }

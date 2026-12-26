@@ -365,3 +365,29 @@ test("a try stopped by the doubt of another never goes out later, even if the se
     assert.deepEqual(got, ["Yes", "Yes"]);
   }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return { result: "failed", detail: "check_thread_before_retry" }; } }] });
 });
+
+test("a try that was told it did not go out never does, whatever stopped it", async () => {
+  const [one] = demoSessions().filter((s) => s.id === "t3:checkout"), no = { error: "changed", detail: "not_sent" };
+  for (const doubt of [false, true]) {
+    const got = [];
+    let list = [one], result = doubt ? { result: "failed", detail: "check_thread_before_retry" } : { result: "delivered", detail: null };
+    await until(async (deck, state) => {
+      const { id, rev } = (await state()).sessions[0], stale = () => post(deck, { id, text: "x", rev: "old", attempt: `${Math.random()}` }); // makes the next reading a new one
+      const go = async (attempt, over) => (await post(deck, { id, text: `Yes ${attempt}`, rev, attempt, over })).json();
+      await go("a");
+      const b = await go("b");
+      if (doubt) {
+        assert.equal(b.text, "Yes a");
+        result = { result: "delivered", detail: null };
+        assert.equal((await go("c", "b")).result, "delivered");
+        assert.deepEqual(await go("b"), no);
+      } else assert.deepEqual(b, no);
+      const sent = [...got];
+      list = [{ ...one, moment: "another" }]; await stale(); await state();
+      list = [one]; await stale(); await state();
+      assert.deepEqual(await go("b"), no);
+      assert.deepEqual(got, sent);
+      assert.equal((await go("d")).result, "delivered"); // a new one is somebody answering again
+    }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return result; } }] });
+  }
+});
