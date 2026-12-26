@@ -256,7 +256,7 @@ test("the last look before sending asks only that tool, for that session, and wi
     broken = false; now = one;
     assert.equal((await post(deck, { id, text: "yes", rev, attempt: "b" })).json().result, "delivered");
     now = null;
-    assert.equal((await post(deck, { id, text: "yes", rev, attempt: "c" })).status, 404);
+    assert.equal((await post(deck, { id, text: "yes", rev: "a later one", attempt: "c" })).status, 404);
     assert.equal(got, 1);
     assert.ok(performance.now() - start < 5000, "a slow tool does not hold back a reply to another");
   }, { adapters: [{ ...adapter, list: async () => [one], send: async () => { got++; return { result: "delivered", detail: null }; },
@@ -272,4 +272,41 @@ test("the page is told which run it talks to, and not what only the server needs
   }, { adapters: [{ ...adapter, list: async () => demoSessions().map((s) => ({ ...s, moment: "secret" })) }] });
   assert.ok(runs[0]);
   assert.notEqual(runs[0], runs[1]);
+});
+
+test("two tabs that answer the same thing send one reply, and a doubt is told to both", async () => {
+  let list = demoSessions().filter((s) => s.id === "t3:checkout"), got = [], answer = async () => ({ result: "delivered", detail: null });
+  await until(async (deck, state) => {
+    const { id, rev, run } = { ...(await state()).sessions[0], run: (await state()).run };
+    const go = (attempt, more) => post(deck, { id, text: attempt, rev, run, attempt, ...more }).then((r) => r.json());
+    const both = await Promise.all([go("a"), go("b")]);
+    assert.deepEqual(both, [{ result: "delivered", detail: null }, { error: "changed", detail: "not_sent" }]);
+    assert.deepEqual(got, ["a"]);
+
+    // It moved on and came back (the queued message was taken out): it can be answered again.
+    const before = list;
+    list = [{ ...list[0], moment: "another" }];
+    await post(deck, { id, text: "x", rev, attempt: "late" }); await state();
+    list = before;
+    await post(deck, { id, text: "x", rev: "old", attempt: "late2" }); await state();
+    got = [];
+    answer = async () => ({ result: "failed", detail: "check_thread_before_retry" });
+    for (const tab of ["one", "two"]) assert.equal((await go(tab)).detail, "check_thread_before_retry");
+    assert.deepEqual(got, ["one"]);
+    assert.equal((await go("three", { over: "somebody else's" })).detail, "check_thread_before_retry");
+    answer = async () => ({ result: "delivered", detail: null });
+    assert.equal((await go("four", { over: "two" })).result, "delivered"); // its person looked: it was not there
+    assert.deepEqual(await go("five", { over: "one" }), { error: "changed", detail: "not_sent" }); // and by then the other tab is late
+    assert.deepEqual(got, ["one", "four"]);
+  }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return answer(); } }] });
+});
+
+test("a sure failure in one tab leaves the other free to send", async () => {
+  const got = [], list = demoSessions();
+  await until(async (deck, state) => {
+    const { id, rev } = (await state()).sessions.find((s) => s.id === "t3:checkout");
+    const [a, b] = await Promise.all(["a", "b"].map((attempt) => post(deck, { id, text: attempt, rev, attempt })));
+    assert.deepEqual([a.json().detail, b.json().result], ["send_failed", "delivered"]);
+    assert.deepEqual(got, ["a", "b"]);
+  }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return got.length === 1 ? { result: "failed", detail: "send_failed" } : { result: "delivered", detail: null }; } }] });
 });

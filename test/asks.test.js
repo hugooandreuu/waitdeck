@@ -338,3 +338,44 @@ test("a list right under the text counts with any mark, and after any question m
     assert.equal(read(text).length, 1, text);
   }
 });
+
+const readNow = (lastText, more = {}) => readAsks({ state: "done", lastText, lastActivityAt: new Date().toISOString(), ...more });
+const seenNow = (lastText) => readNow(lastText).map((a) => [a.kind, a.text, a.options.map((o) => o.text)]);
+
+test("nothing is asked while a message of yours waits its turn", () => {
+  assert.equal(readNow("Should I deploy to production?").length, 1);
+  assert.deepEqual(readNow("Should I deploy to production?", { queued: true }), []);
+});
+
+test("a condition in its own paragraph is part of the option", () => {
+  const list = "- Deploy now\n\n  Only after the database backup is verified.\n\n- Wait until Monday\n\n  Nobody is on call.";
+  const whole = ["Deploy now: Only after the database backup is verified.", "Wait until Monday: Nobody is on call."];
+  assert.deepEqual(seenNow(`${list}\n\nWhich one do you prefer?`), [["choice", "Which one do you prefer?", whole]]);
+  assert.deepEqual(seenNow(`Which one do you prefer?\n\n${list}`), [["choice", "Which one do you prefer?", whole]]);
+  // The rest of it cannot be shown in one line: it is not offered as if it were all.
+  for (const inside of ["  ```\n  rm -rf data\n  ```", "  > It deletes the data."]) {
+    const [ask] = readNow(`Which one do you prefer?\n\n- Deploy now\n\n${inside}\n\n- Wait until Monday`);
+    assert.deepEqual([ask.kind, ask.options], ["open", []]);
+  }
+});
+
+test("the answer about one place is never that of another, whatever their order", () => {
+  const ids = (...places) => Object.fromEntries(readNow(places.map((p) => `## ${p}\n\nShould I deploy?`).join("\n\n")).map((a) => [a.id, a.text]));
+  assert.deepEqual(ids("Staging", "Production"), ids("Production", "Staging"));
+  const [alone] = readNow("## Production\n\nShould I deploy?");
+  assert.equal(ids("Staging", "Production")[alone.id], "Production: Should I deploy?");
+  assert.equal(alone.text, "Should I deploy?");
+  // The same heading under two others.
+  const deep = readNow("# Web\n\n## Release\n\nShould I deploy?\n\n# App\n\n## Release\n\nShould I deploy?");
+  assert.deepEqual(deep.map((a) => a.text), ["Web / Release: Should I deploy?", "App / Release: Should I deploy?"]);
+});
+
+test("asking for a value does not take the list above", () => {
+  assert.deepEqual(seenNow("- Pásame el logo\n- Confirma el precio\n\n¿Cuál es el CIF de la empresa?").map((a) => a[0]), ["todo", "todo", "open"]);
+  assert.deepEqual(seenNow("- Rojo\n- Azul\n\n¿Cuál es la mejor opción?"), [["choice", "¿Cuál es la mejor opción?", ["Rojo", "Azul"]]]);
+});
+
+test("a question about what the person saw or did is for the person", () => {
+  for (const q of ["What happened when you clicked Save?\n- Nothing\n- An error", "¿Qué ha pasado al intentar iniciar sesión?\n- Nada\n- Un error", "¿Por qué solicitas acceso a producción?\n- Soporte\n- Pruebas"]) assert.equal(readNow(q).length, 1, q);
+  for (const q of ["What changed?\n- The login\n- The footer", "¿Qué ha pasado?\n- Falló el login\n- Se arregló", "¿Por qué falla el login?\n- La clave caducó\n- El servidor no contesta"]) assert.deepEqual(readNow(q), [], q);
+});

@@ -28,11 +28,15 @@ const FRESH_MS = 1_000;
 const LOOK_MS = 15_000;
 
 export const newToken = () => randomBytes(32).toString("base64url");
+const mayHaveGone = ([, { result, detail }]) => result === "delivered" || result === "queued" || detail === "check_thread_before_retry";
 const digest = (s) => createHash("sha256").update(s).digest();
 
 export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, demo = null }) {
   let cache = null, pending = null;
   const tries = new Map(), run = randomBytes(9).toString("base64url"); // `run` tells the page that this memory of tries is another one
+
+  // Session -> the reply that may have gone out to what it says now, for the tabs that still show the question open.
+  const gone = new Map();
 
   /** Several tabs, or a slow disk, share one reading. */
   function read() {
@@ -40,6 +44,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     pending ??= (async () => {
       const found = demo ? { adapters: demo.adapters, sessions: demo.sessions(env.now()) } : await collect(adapters, env);
       const now = env.now();
+      // Once the session has moved on, its revision is enough to turn an old reply away.
+      for (const s of found.sessions) if (gone.get(s.id)?.settled && gone.get(s.id).rev !== revisionOf(s, Boolean(demo))) gone.delete(s.id);
       cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
       return cache;
     })().finally(() => { pending = null; });
@@ -51,22 +57,51 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     const { id, text, attempt, run: seen } = body ?? {};
     // The page was looking at the server before this one, whose tries are not known here: it has to look again.
     if (seen !== undefined && seen !== run) return [409, { error: "changed" }];
-    if (attempt === undefined) return send(body);
+    if (attempt === undefined) return sendAlone(body);
     if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
     const known = tries.get(attempt), mark = digest(JSON.stringify([id, text])).toString("base64");
     if (known) return known.mark === mark ? known.answer : [409, { error: "attempt_reused" }];
-    const mine = { mark, answer: send(body) };
+    const mine = { mark, answer: sendAlone(body) };
     tries.set(attempt, mine);
     try {
-      const [, { result, detail }] = await mine.answer;
+      const answer = await mine.answer;
       // What surely did not go out can be tried again. What may have gone out keeps its answer for as long as this runs: it
       // takes a few bytes, and forgetting it could send it twice.
-      if (result !== "delivered" && result !== "queued" && detail !== "check_thread_before_retry") tries.delete(attempt);
+      if (!mayHaveGone(answer)) tries.delete(attempt);
     } catch (e) {
       tries.delete(attempt);
       throw e;
     }
     return mine.answer;
+  }
+
+  /**
+   * One reply for each thing a session says, whichever tab it comes from: T3 Code may take a moment to show the first one, and
+   * until then the second tab still sees the question open. If nobody knows whether the first arrived, the second is told the
+   * same, and only goes out once its person has looked: `over` is the try they say did not arrive.
+   */
+  async function sendAlone(body) {
+    const { id, rev, attempt, over } = body ?? {};
+    if (demo || typeof id !== "string" || typeof rev !== "string") return send(body);
+    for (let before; (before = gone.get(id))?.rev === rev;) {
+      const answer = await before.answer.catch(() => null);
+      if (gone.get(id) !== before) continue;
+      if (!answer || !mayHaveGone(answer)) { gone.delete(id); continue; }
+      if (answer[1].detail !== "check_thread_before_retry") return [409, { error: "changed", detail: "not_sent" }];
+      if (typeof over === "string" && before.told.has(over)) break;
+      before.told.add(attempt);
+      return answer;
+    }
+    const mine = { rev, told: new Set([attempt]), settled: false, answer: send(body) };
+    gone.set(id, mine);
+    try {
+      const answer = await mine.answer;
+      if (!mayHaveGone(answer) && gone.get(id) === mine) gone.delete(id);
+      return answer;
+    } catch (e) {
+      if (gone.get(id) === mine) gone.delete(id);
+      throw e;
+    } finally { mine.settled = true; }
   }
 
   /** One session as it is on the disk right now, without waiting for the other tools or trusting anything read before. */

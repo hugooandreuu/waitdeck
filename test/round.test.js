@@ -475,3 +475,29 @@ test("the same server turning a try away settles that it was not sent", async ()
   assert.ok(p.press("resync"));
   assert.match(p.find(".q").textContent, /delete production/);
 });
+
+test("what was written in a skipped question outlives the reply to the others", async () => {
+  for (const next of ["Which country?", "All done."]) {
+    const w = world(make("alpha", "Which city?\n\nShould I deploy?")), p = await w.open();
+    p.press("round", "t3:alpha");
+    p.type(".q textarea", "Valencia"); p.press("skip");
+    p.press("pick", "yes"); p.press("confirm"); p.wait(1000);
+    p.press("deliver"); await settle();
+    assert.doesNotMatch(p.sent()[0].text, /Valencia/);
+    p.press("leave");
+    w.sessions = [make("alpha", next)]; await p.poll();
+    if (next === "All done.") { if (!p.find(".reply")) p.press("toggle", "t3:alpha"); } else p.press("round", "t3:alpha");
+    assert.match(p.find(".lost").textContent, /Valencia/);
+    assert.doesNotMatch(p.find(".lost").textContent, /deploy/, "what was sent is not brought back");
+  }
+});
+
+test("the person who says it did not arrive tells the server which try it was", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
+  p.press("deliver"); await settle();
+  p.press("absent"); p.wait(1000);
+  p.press("deliver"); await settle();
+  assert.equal(p.sent()[1].over, p.sent()[0].attempt);
+});

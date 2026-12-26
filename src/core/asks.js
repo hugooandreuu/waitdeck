@@ -32,6 +32,11 @@ const DESCRIBES = /\b(?:que decides tu|that you (?:decide|choose|pick))\b/g;
 // A question that invites picking from a list, and the stronger form that can also point back to one.
 const POINTS_BACK = /\b(?:which (?:one|of|do you|would you)|cual|cuales|choose|pick|elige)\b/;
 
+// "¿Cuál es el CIF?" asks for a value: it says nothing of the list around it. "¿Cuál es la mejor?" does.
+const VALUE = /\b(?:cual(?:es)? (?:es|son|era|seria) (?:el|la|los|las|tu|tus|su|sus|vuestr[oa]s?|nuestr[oa]s?)|qual (?:e|sao|seria) (?:o|a|os|as|seu|sua)|vilke[nt] ar (?:er|ert|din|ditt|det|den))\b/;
+const LIKES = /\b(?:mejor|peor|melhor|opc|alternativ|prefer|prefier|favorit|eleg|elig|escolh|quieres|bast|foredra)/;
+const asksValue = (low) => VALUE.test(low) && !LIKES.test(low);
+
 const LEAD = /^¿?(?:(?:y|and|so|entonces) )?(?:(?:te referias|te refieres) a |(?:prefieres|quieres) (?:que )?|(?:pongo|uso|usamos|dejo|hago|abro) |(?:did you mean|do you mean|do you want|would you like|would you prefer|do you prefer|should i use|should we use|should i|should we|shall i) (?:to )?)/;
 
 const RECOMMENDS = /\b(?:(?:i would|i'd|i) (?:go with|recommend|suggest|pick|choose|lean towards?)|my (?:recommendation|pick|vote)|(?:yo )?(?:recomiendo|recomendaria|iria (?:con|a por)|elegiria|usaria|me quedo con)|mi (?:recomendacion|voto))\b/;
@@ -47,34 +52,58 @@ function hang(parent, item) {
 }
 const below = (item) => item.kids.flatMap((k) => [k, ...below(k)]);
 
-/** The answer as paragraphs and lists. Code, quotes, tables and headings are left out; `under` = the heading or short label above. */
+/** The deepest item that a paragraph with this indent belongs to, or null. */
+const ownerOf = (items, indent) => {
+  const last = items.at(-1);
+  return last && indent > last.indent ? ownerOf(last.kids, indent) ?? last : null;
+};
+const INDENTED = /^[ \t]{2}/;
+
+/**
+ * The answer as paragraphs and lists. Code, quotes, tables and headings are left out; `under` = the heading or short label
+ * above, and `path` = that one with the headings it is inside. An item keeps in `notes` the paragraphs that hang from it.
+ * A list with something left out inside is `broken`: its items are not whole.
+ */
 function blocks(text, other) {
   const out = [];
-  let open = null, list = null, under = "";
+  const heads = [];
+  let open = null, list = null, under = "", path = "", broken = false;
   for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) {
     const trimmed = line.trim();
+    if (list && INDENTED.test(line) && (trimmed === "```" || /^[>|]/.test(trimmed))) broken = list.items.broken = true;
     if (trimmed === "```") { open = list = null; continue; }
     if (!trimmed) { open = null; continue; } // a list goes on across blank lines
     if (trimmed.startsWith(">") || trimmed.startsWith("|") || /^#{1,6} /.test(trimmed)) {
-      if (trimmed.startsWith("#")) under = label(trimmed.replace(/^#{1,6} /, ""));
+      if (trimmed.startsWith("#")) {
+        const level = trimmed.indexOf(" ");
+        under = label(trimmed.slice(level + 1));
+        while (heads.length && heads.at(-1).level >= level) heads.pop();
+        heads.push({ level, under });
+        path = heads.map((h) => h.under).join("\n");
+        broken = false;
+      }
       open = list = null;
       continue;
     }
     const marker = ITEM.exec(line) ?? OPTION_LINE.exec(line);
     if (marker) {
-      const item = { text: line.slice(marker[0].length).trim(), indent: marker[1].length, numbered: marker[3] !== undefined, number: marker[3] === undefined ? null : Number(marker[3]), letter: marker[4]?.toLowerCase() ?? null, kids: [] };
-      if (!list) out.push(list = { items: [], under });
+      const item = { text: line.slice(marker[0].length).trim(), indent: marker[1].length, numbered: marker[3] !== undefined, number: marker[3] === undefined ? null : Number(marker[3]), letter: marker[4]?.toLowerCase() ?? null, kids: [], notes: [] };
+      if (!list) { out.push(list = { items: [], under, path }); list.items.broken = broken; }
       const last = list.items.at(-1);
       // Deeper items, and bullets under a numbered question, are the options of the item above.
       if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:？：]\**$/.test(other.marks(last.text))))) hang(last, item);
       else list.items.push(item);
       open = item;
-    } else if (list && open && /^[ \t]{2}/.test(line)) open.text += ` ${trimmed}`;
-    else if (!list && open) open.text += ` ${trimmed}`;
+      continue;
+    }
+    const indented = INDENTED.test(line), owner = list && !open && indented ? ownerOf(list.items, /^[ \t]*/.exec(line)[0].length) : null;
+    // A line that goes on in lowercase right under an item is still that item.
+    if (open && (!list || indented || /^[\p{Ll}(]/u.test(trimmed))) open.text += ` ${trimmed}`;
+    else if (owner) owner.notes.push(open = { text: trimmed });
     else {
-      list = null;
-      if (trimmed.length <= 80 && /^(?:[^?？]{1,80}[:：]\**|\*\*[^?*]{1,80}\*\*)$/.test(other.marks(trimmed))) under = label(trimmed);
-      out.push(open = { text: trimmed, under });
+      list = null; broken = false;
+      if (trimmed.length <= 80 && /^(?:[^?？]{1,80}[:：]\**|\*\*[^?*]{1,80}\*\*)$/.test(other.marks(trimmed))) { under = label(trimmed); path = [...heads.map((h) => h.under), under].join("\n"); }
+      out.push(open = { text: trimmed, under, path });
     }
   }
   return out;
@@ -133,8 +162,8 @@ const optionText = (item) => clean(untag(item.text).trimEnd().replace(/(?<=[^\s.
 
 /** An option with what hangs from it: "only if the backup is done" is part of what is chosen. */
 function wholeOption(item) {
-  const own = optionText(item).replace(/:$/, "");
-  return item.kids.length ? `${own}${own.includes(": ") ? "; " : ": "}${item.kids.map(wholeOption).join("; ")}` : optionText(item);
+  const own = optionText(item).replace(/:$/, ""), more = [...item.notes.map((n) => clean(n.text)), ...item.kids.map(wholeOption)];
+  return more.length ? `${own}${own.includes(": ") ? "; " : ": "}${more.join("; ")}` : optionText(item);
 }
 
 /** What the agent calls an option: its letter or its number, if it has one. */
@@ -143,8 +172,8 @@ const markOf = (item) => item.letter ?? (item.number === null ? null : String(it
 
 /** The items as options, or null if they do not look like a clean set of 2 to 6 that can be shown whole. */
 function asOptions(items, other) {
-  if (!items || items.length < 2 || items.length > 6) return null;
-  if (items.some((i) => [i, ...below(i)].some((x) => /[?？]\**$/.test(other.marks(x.text)) || other.asks(x.text) || !optionText(x)))) return null;
+  if (!items || items.broken || items.length < 2 || items.length > 6) return null;
+  if (items.some((i) => [i, ...below(i)].flatMap((x) => [x, ...x.notes]).some((x) => /[?？]\**$/.test(other.marks(x.text)) || other.asks(x.text) || !optionText(x)))) return null;
   const options = items.map((i) => ({ text: wholeOption(i), recommended: tagOf(i.text) !== null, mark: markOf(i) }));
   return options.some((o) => o.text.length > MAX_OPTION) ? null : options.map((o) => ({ ...o, full: fold(o.text) }));
 }
@@ -224,11 +253,14 @@ function extract(text, written) {
     // The same words again are the same question, unless each one is about something else: then both say about what.
     if (places.size && (!context || places.has(context))) return;
     const due = other.due(s.seen, written) ?? (other.sure ? null : deadline(s.low, written, spanish));
-    const id = createHash("sha1").update(places.size ? `${whole}\n${context}` : whole).digest("hex").slice(0, 8);
+    // Its place is part of what it is: the "yes" to staging must not turn up later under production.
+    const id = createHash("sha1").update(context ? `${whole}\n${context}` : whole).digest("hex").slice(0, 8);
     const ask = { id, kind, text: cut(clean(s.raw)), number, options: options.map(({ text, recommended }) => ({ text, recommended })), due: due === null ? null : isoDay(due) };
     found.push(ask);
     seenText.set(whole, places.set(context, ask));
-    if (places.size > 1) for (const [where, a] of places) if (where) a.text = cut(`${where}: ${clean(s.raw)}`);
+    if (places.size < 2) return;
+    const near = [...places.keys()].map((where) => where.split("\n").at(-1)), clear = new Set(near).size === near.length;
+    [...places].forEach(([where, a], i) => { if (where) a.text = cut(`${clear ? near[i] : where.replaceAll("\n", " / ")}: ${clean(s.raw)}`); });
   };
 
   /** One paragraph or list item. Returns true if it used the list that follows it. */
@@ -263,17 +295,20 @@ function extract(text, written) {
       }
       // Options: the list right below (or above) the question.
       let options = null;
-      if (around.kids && (PICKS.test(s.low) || s.other.pick(s.seen) || around.labelled) && onlyAdviceAfter(position)) {
+      const value = asksValue(s.low);
+      const loose = value && around.kids?.some((i) => sentences(i.text, other).some(kindOfSentence)); // they ask by themselves
+      if (around.kids && !loose && (PICKS.test(s.low) || s.other.pick(s.seen) || around.labelled) && onlyAdviceAfter(position)) {
         options = asOptions(around.kids, other);
         if (options) used = true;
       }
-      if (!options && position === 0 && ((POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) || s.other.back(s.seen))) {
+      // What the list asked for is only taken back by a question about the list.
+      if (!options && !value && position === 0 && (kind === "question" || found.length === beforeList) && ((POINTS_BACK.test(s.low) && !/ (?:or|o|u) /.test(s.low)) || s.other.back(s.seen))) {
         options = asOptions(around.before, other);
         if (options && kind === "question") around.takeBack(); // its items are what this question offers, not requests of their own
       }
       const inline = !options && kind === "question" ? eitherOr(s) : null;
       options ??= inline;
-      const at = { number: around.number ?? null, context: position > 0 ? label(list[position - 1].raw) : around.under ?? "" };
+      const at = { number: around.number ?? null, context: [around.path, position > 0 && label(list[position - 1].raw)].filter(Boolean).join("\n") };
       if (options) {
         recommend(options, [...list, ...(around.next ?? []), ...(inline ? [] : around.previous ?? [])]);
         add("choice", s, options, at);
@@ -300,8 +335,10 @@ function extract(text, written) {
       if (taken.has(block)) return;
       beforeList = found.length;
       for (const item of block.items) {
-        const used = read(sentences(item.text, other), { kids: item.kids.length ? item.kids : null, listed: true, fromEnd, number: item.number, under: block.under });
-        if (!used) for (const kid of below(item)) read(sentences(kid.text, other), { listed: true, fromEnd, under: label(item.text) });
+        const used = read(sentences(item.text, other), { kids: item.kids.length ? item.kids : null, listed: true, fromEnd, number: item.number, path: block.path });
+        const inside = [block.path, label(item.text)].filter(Boolean).join("\n");
+        for (const note of item.notes) read(sentences(note.text, other), { listed: true, fromEnd, path: inside });
+        if (!used) for (const kid of below(item)) for (const x of [kid, ...kid.notes]) read(sentences(x.text, other), { listed: true, fromEnd, path: inside });
       }
       return;
     }
@@ -310,7 +347,7 @@ function extract(text, written) {
     // Items that are options (not questions of their own) belong to the paragraph above, or else below.
     const used = read(list, {
       fromEnd,
-      under: block.under,
+      path: block.path,
       kids: nextItems,
       labelled: nextItems?.every((i) => /^\**(?:option|opcion|opción)\b/i.test(i.text)),
       before: prev?.items && !taken.has(prev) ? prev.items : null,
@@ -324,7 +361,7 @@ function extract(text, written) {
 }
 
 export function readAsks(session, now = Date.now()) {
-  if (session.closed || session.state === "waiting_permission" || session.state === "waiting_input") return [];
+  if (session.closed || session.queued || session.state === "waiting_permission" || session.state === "waiting_input") return [];
   const urgency = readUrgency(session, now);
   if (!urgency.level) return [];
   const text = session.lastText ?? "";

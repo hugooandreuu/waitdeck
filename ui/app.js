@@ -263,6 +263,7 @@
     filter: "all", project: "", agent: "", q: "",
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
+    absent: new Map(), // session -> the try that the person says did not arrive
     draftRevs: {}, // the moment of the session each draft was started on
     round: null, said: temp.read("round"), // the round in progress, and what has been answered in it
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
@@ -509,9 +510,9 @@
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
   function leftover(s) {
     const rec = S.said[s.id], lost = [...arr(rec?.lost)];
-    if (rec && !s.asks.length && !DONE.has(rec.how)) {
-      for (const q of arr(rec.asks)) { const a = answerText(q, rec.a[q.id], rec.lang); if (a) lost.push({ q: q.text, a }); }
-      if (rec.text) lost.push({ q: T.round.yourReply, a: rec.text });
+    if (rec && !s.asks.length) {
+      for (const q of arr(rec.asks)) { const a = !usedUp(rec, q) && answerText(q, rec.a[q.id], rec.lang); if (a) lost.push({ q: q.text, a }); }
+      if (rec.text && !DONE.has(rec.how)) lost.push({ q: T.round.yourReply, a: rec.text });
     }
     return lost.length > 0 && lostList(lost, s.id);
   }
@@ -581,16 +582,18 @@
     return s.state === "working" ? "working" : s.asks.length ? "new" : "moved";
   }
   const DONE = new Set(["sent", "queued", "demo", "copied"]); // what was written has served its purpose
+  // A question skipped, or left without confirming, was not in the reply: what was written in it is still the person's.
+  const usedUp = (rec, q) => { const a = rec.a[q.id]; return DONE.has(rec.how) && (!a || (a.ok && !a.skip)); };
   // If the agent has written again, the same question may mean something else now: what was written is kept, but it has to be confirmed again.
   function record(e) {
     const old = S.said[e.id], rec = { sig: e.sig, a: {}, asks: e.asks, lang: e.lang };
     if (old?.sig === e.sig) return old;
     const lost = [...arr(old?.lost)];
-    if (old && !DONE.has(old.how)) {
-      for (const ask of e.asks) if (old.a[ask.id]) { rec.a[ask.id] = { ...old.a[ask.id], ok: false }; delete rec.a[ask.id].skip; }
-      if (old.text != null) Object.assign(rec, { text: old.text, base: "" });
+    if (old) {
+      for (const ask of e.asks) if (old.a[ask.id] && !usedUp(old, ask)) { rec.a[ask.id] = { ...old.a[ask.id], ok: false }; delete rec.a[ask.id].skip; }
+      if (old.text != null && !DONE.has(old.how)) Object.assign(rec, { text: old.text, base: "" });
       // Its question is gone, but what was written about it is still the person's.
-      lost.push(...arr(old.asks).filter((q) => !e.asks.some((ask) => ask.id === q.id)).map((q) => ({ q: q.text, a: answerText(q, old.a[q.id], old.lang) })).filter((x) => x.a));
+      lost.push(...arr(old.asks).filter((q) => !usedUp(old, q) && !e.asks.some((ask) => ask.id === q.id)).map((q) => ({ q: q.text, a: answerText(q, old.a[q.id], old.lang) })).filter((x) => x.a));
     }
     if (lost.length) rec.lost = lost; // until the person discards it
     return (S.said[e.id] = rec);
@@ -979,6 +982,7 @@
     return (t.run ?? null) === (S.data?.run ?? null) ? t.doubt : "check";
   }
   function forgetAttempt(id) { delete S.attempts[id]; temp.keep("attempts", S.attempts); }
+  function didNotArrive(id) { S.absent.set(id, S.attempts[id]?.n); forgetAttempt(id); }
   // The draft that has gone out is done with; one that says something else stays.
   function clearDraft(id, t) { if (t && !t.round && str(S.drafts.get(id)) === t.text) writeBox(id, ""); }
   // From the card: what a round had sent is not left there as if it were still to be sent.
@@ -1003,7 +1007,7 @@
   // same however many times it is asked. A try that cannot be noted down does not go out: a reload would forget it.
   // -> "sent" | "queued" | "token" | "forbidden" | "changed" | "unknown" | "unsupported" | "unkept" | "failed"
   async function post(id, text, rev, round) {
-    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round }, before = t.doubt;
+    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round, over: S.absent.get(id) }, before = t.doubt;
     const settle = (doubt) => { if (!doubt) return forgetAttempt(id), true; t.doubt = doubt; return temp.keep("attempts", S.attempts); };
     if (!settle(before ?? "retry")) {
       if (before) t.doubt = before; else delete S.attempts[id];
@@ -1011,7 +1015,7 @@
     }
     let res = null, code = 0;
     try {
-      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined }), signal: AbortSignal.timeout(60_000) });
+      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over }), signal: AbortSignal.timeout(60_000) });
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     if (!code || (code === 200 && !res?.result)) return "unknown";
@@ -1050,7 +1054,8 @@
   }
   function cardDoubt(id, arrived) {
     const t = S.attempts[id];
-    forgetAttempt(id); S.notes.delete(id);
+    arrived ? forgetAttempt(id) : didNotArrive(id);
+    S.notes.delete(id);
     if (arrived && t) arrivedFromCard(id, t);
     render(); box(id)?.focus();
   }
@@ -1099,7 +1104,7 @@
     copy: () => copyReply(false),
     later: () => { const { R, e } = here(); if (R.busy) return; if (e.how !== "copied") e.how = "left"; nextAgent(); },
     arrived: () => { const { R, e } = here(); if (R.busy || unread() || S.sending.has(e.id)) return; const other = apart(e), t = S.attempts[e.id]; forgetAttempt(e.id); settled(e, "sent", other, t); },
-    absent: () => { const { R, e } = here(); if (R.busy || S.sending.has(e.id)) return; forgetAttempt(e.id); goTo(R.at, resumeAt(e)); },
+    absent: () => { const { R, e } = here(); if (R.busy || S.sending.has(e.id)) return; didNotArrive(e.id); goTo(R.at, resumeAt(e)); },
     mine: () => { const { e } = here(), rec = record(e); rec.base = baseOf(e); keepSaid(); render(); document.getElementById("rq")?.focus({ preventScroll: true }); },
     cardArrived: (d) => cardDoubt(d.id, true), cardAbsent: (d) => cardDoubt(d.id, false),
     full: () => {

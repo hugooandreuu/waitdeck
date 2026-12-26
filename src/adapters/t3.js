@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { delimiter, dirname, join } from "node:path";
 import { clean } from "../core/urgency.js";
-import { adapterError, atRest, cleanToolName, cut, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
+import { adapterError, atRest, cleanToolName, cut, MAX_ANSWER, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
   requestText, run, session, UUID } from "./util.js";
 
 const P = "orchestration_v2_projection_";
@@ -205,7 +205,7 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
   if (stateReason === "quota" && failure !== "usage_limit") note(account.get(latest.run_id), { cutAt: iso(latest.completed_at), resetAt: null }); // only its words told it
   return session("t3", tid, {
     title: row.title || "Untitled", project: group, cwd, branch: p.branch || null,
-    createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(lastText, 20000), moment,
+    createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(long ?? lastText, MAX_ANSWER), moment,
     stateReason,
     model: modelName(p.modelSelection?.model),
     parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,

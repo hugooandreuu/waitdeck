@@ -190,6 +190,9 @@ export function iso(value) {
   return Number.isNaN(date.valueOf()) ? null : date.toISOString();
 }
 
+/** As much of an answer as is read to find what it asks. The page gets less. */
+export const MAX_ANSWER = 200_000;
+
 export function cut(text, max) {
   if (typeof text !== "string") return "";
   if (text.length <= max) return text;

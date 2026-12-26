@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { cleanToolName, cut, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
+import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
   openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, unsupported, WEEK } from "./util.js";
 
 const logs = new Map();
@@ -114,7 +114,7 @@ function parseLog(head, tail, partial) {
       if (DONE.has(event)) {
         const finished = (!p.turn_id || p.turn_id === turn?.id || !turn?.id) ? turn :
           data.turns.find((entry) => entry.id === p.turn_id);
-        const answer = cut(p.last_agent_message, 20000);
+        const answer = cut(p.last_agent_message, MAX_ANSWER);
         if (answer && (!finished || finished === turn)) data.lastText = answer;
         if (finished) {
           finished.endedAt = iso(p.completed_at) ?? at;
@@ -137,7 +137,7 @@ function parseLog(head, tail, partial) {
       if ((message && p.role === "assistant") || event === "agent_message") {
         const answer = message ? messageText(p.content) : p.message;
         if (typeof answer === "string" && answer.trim()) {
-          data.lastText = cut(answer, 20000);
+          data.lastText = cut(answer, MAX_ANSWER);
           if (turn?.state === "working") turn.answer = cut(answer, 1500);
           data.activity = { code: "writing", detail: null };
         }

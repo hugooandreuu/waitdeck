@@ -91,7 +91,7 @@ const reviewCut = (helpers) => helpers.some((r) => r.state === "error" && REVIEW
 
 const RANK = ["permission", "input", "asks", "quota", "cut", "unseen", "working", "unknown", "new", "done"];
 
-/** T3's own address for a thread. It answers this one without leaving the app; it refuses its own `t3-thread:` from a frame. */
+/** T3's own address for a thread. The app answers it itself; outside the app, in a browser, it opens T3's website. It refuses its own `t3-thread:` from a frame. */
 function link(environmentId, threadId) {
   const part = (id) => encodeURIComponent(id).replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return environmentId ? `https://app.t3.codes/threads/${part(environmentId)}/${part(threadId)}` : null;

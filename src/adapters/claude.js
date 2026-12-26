@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cleanToolName, cut, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
+import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
   pathName, requestText, run, session, shownTurns, STALE, textOr, unsupported, UUID, WEEK } from "./util.js";
 
 const logs = new Map(), liveCache = new WeakMap();
@@ -115,7 +115,7 @@ function parseLog(head, tail, partial) {
       const answer = messageText(message.content);
       if (answer.trim()) {
         const append = message.id && message.id === answerId;
-        data.lastText = cut(append ? data.lastText + "\n" + answer : answer, 20000);
+        data.lastText = cut(append ? data.lastText + "\n" + answer : answer, MAX_ANSWER);
         if (turn) turn.answer = cut(data.lastText, 1500);
         answerId = message.id;
         data.activity = { code: "writing", detail: null };
