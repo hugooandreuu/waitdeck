@@ -1,5 +1,10 @@
 // The round and the reply box of a card, on the real page scripts. What matters here: nothing goes out twice, nor to
 // another agent, nor on top of something the agent has just said, and what the person wrote is not lost.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { createWaitdeck } from "../src/server.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openPage, settle, storage } from "./helpers/page.js";
@@ -500,6 +505,49 @@ test("the person who says it did not arrive tells the server which try it was", 
   p.press("absent"); p.wait(1000);
   p.press("deliver"); await settle();
   assert.equal(p.sent()[1].over, p.sent()[0].attempt);
+});
+
+// The real server: the page reloads while the first send is still going out, and its answer is lost with the old page.
+test("absence declared while the first try is still going out does not let it be sent twice", async (t) => {
+  for (const from of ["round", "card"]) {
+    const home = mkdtempSync(join(tmpdir(), "wd-lost-")), sent = [], held = gate(), session = storage();
+    const s = { ...A(), reply: "now" };
+    const adapter = { id: s.harness, name: "T3 Code", detect: async () => ({ found: true }), list: async () => [s],
+      send: async (_, id, text) => { sent.push(text); if (sent.length > 1) return { result: "delivered" }; await held.wait; return { result: "failed", detail: "check_thread_before_retry" }; } };
+    const deck = createWaitdeck({ adapters: [adapter], env: { home, now: Date.now }, allowReplies: true }), url = await deck.listen(0);
+    t.after(() => { held.free(); deck.server.close(); deck.server.closeAllConnections(); rmSync(home, { recursive: true, force: true }); });
+    let posts = 0, answered = 0;
+    const server = async (path, data) => {
+      const first = data && !posts++;
+      const r = await fetch(url + path, { method: data ? "POST" : "GET", headers: { Origin: url.slice(0, -1), Authorization: `Bearer ${deck.token}`, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      const json = await r.json();
+      if (data) answered++;
+      return first ? new Promise(() => {}) : { status: r.status, json };
+    };
+    const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await delay(5); assert.ok(ok(), from); };
+    const open = async () => { const p = openPage({ server, session }); await until(() => p.act("toggle", s.id)); return p; };
+    const [absent, send] = from === "round" ? ["absent", (p) => p.press("deliver")] : ["cardAbsent", (p) => p.submit("form.reply")];
+    const start = async (p) => {
+      if (from === "round") await toReply(p, s.id);
+      else { if (!p.find("form.reply")) p.press("toggle", s.id); p.type("form.reply textarea", "Yes"); }
+    };
+    const p = await open(); await start(p); send(p); await until(() => sent.length === 1);
+    const q = await open();
+    if (from === "round") { q.press("round", s.id); q.wait(1000); } else if (!q.find("form.reply")) q.press("toggle", s.id);
+    assert.ok(q.press(absent, from === "round" ? undefined : s.id), from);
+    q.wait(1000);
+    if (from === "round" && !q.act("deliver")) { q.press("pick", "yes"); q.press("confirm"); q.wait(1000); }
+    if (from === "card") q.type("form.reply textarea", "Yes");
+    send(q); await until(() => q.sent().length === 1);
+    held.free(); await until(() => answered === 2 && q.act(absent, from === "round" ? undefined : s.id));
+    assert.equal(sent.length, 1, from);
+    assert.equal(q.sent()[0].over, undefined);
+    // Looked again, now that the doubt is the server's last word: this one goes out.
+    q.press(absent, from === "round" ? undefined : s.id); q.wait(1000);
+    send(q); await until(() => sent.length === 2);
+    await until(() => answered === 3);
+    assert.equal(q.sent()[1].over, q.sent()[0].attempt);
+  }
 });
 
 test("saying that the reply of another tab arrived does not spend what was written in this one", async () => {

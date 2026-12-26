@@ -984,7 +984,12 @@
     return (t.run ?? null) === (S.data?.run ?? null) ? t.doubt : "check";
   }
   function forgetAttempt(id) { delete S.attempts[id]; temp.keep("attempts", S.attempts); }
-  function didNotArrive(id) { S.absent.set(id, S.attempts[id]?.n); forgetAttempt(id); }
+  // Only a doubt that this server had already answered when they looked can be written over: a try still on its way proves nothing.
+  function didNotArrive(id) {
+    const t = S.attempts[id];
+    t?.doubt === "check" && (t.run ?? null) === (S.data?.run ?? null) ? S.absent.set(id, t.n) : S.absent.delete(id);
+    forgetAttempt(id);
+  }
   // The draft that has gone out is done with; one that says something else stays.
   function clearDraft(id, t) { if (t && !t.round && str(S.drafts.get(id)) === t.text) writeBox(id, ""); }
   // From the card: what a round had sent is not left there as if it were still to be sent.
