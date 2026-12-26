@@ -1,7 +1,7 @@
 // What may already have reached an interrupted T3 thread. The round and the map are separate processes that share nothing else,
 // so each note is a file of its own: creating it with "wx" takes the turn, and only one of them can.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { revisionOf } from "./state.js";
 
@@ -54,6 +54,6 @@ export function claimSending(env, session, looked) {
   return ({ result, detail }) => {
     // Only what surely did not go out takes its note with it.
     const sure = result !== "delivered" && result !== "queued" && (result === "unsupported" || detail === "send_failed" || detail === "invalid_reply");
-    try { if (sure) rmSync(file); else note("done"); } catch { /* it stays as under way, which lets nothing out */ }
+    try { if (sure) unlinkSync(file); else note("done"); } catch { /* it stays as under way, which lets nothing out */ }
   };
 }

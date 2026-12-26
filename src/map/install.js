@@ -2,7 +2,8 @@
 // plus one file that starts it at sign-in. An update is staged aside and swapped in, so a failure leaves the old one working.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -20,6 +21,7 @@ const MARK_TEXT = "Made by waitdeck-map\n";
 // The page of a copy, made by that very copy: the service starts without it, so its absence would go unnoticed.
 const NODE = /^node(js)?[-.v\d]*(\.exe)?$/i; // node, nodejs, node-22, node-v22.15.0; not nodemon
 const PAGE_CHECK = 'const { mapPage } = await import(process.argv[1]); const key = "x".repeat(43); if (!mapPage({ port: 1, token: key }).includes(`const URL_ = "http://127.0.0.1:1/map/v1/state", KEY = "${key}";`)) process.exit(1);';
+// Never rmSync: in Node 24.0.0 on Windows it leaves what has an accent in its path, and says nothing.
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** Where each system looks for what to start at sign-in, and the name of our file there. A trial reads no variable of the real session. */
@@ -50,7 +52,7 @@ const env = (p) => ({ home: p.home, platform: process.platform });
 function replaceFile(file, content, options) {
   const temp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   writeFileSync(temp, content, { ...options, flag: "wx" }); // never over a file that was there
-  try { renameSync(temp, file); } catch (error) { rmSync(temp, { force: true }); throw error; }
+  try { renameSync(temp, file); } catch (error) { unlinkSync(temp); throw error; }
 }
 
 /** What a file says; null if there is none, and also if there is a folder or a link in its place, which is never ours. */
@@ -64,7 +66,7 @@ function onlyNotes(folder) {
 /** map.pid holds a number, or nothing if the write was cut. Anything else there is someone else's. */
 const pidIsOurs = (p) => /^\d*$/.test(textOf(p.pid) ?? "?");
 function dropPid(p) {
-  if (pidIsOurs(p)) rmSync(p.pid);
+  if (pidIsOurs(p)) unlinkSync(p.pid);
 }
 /** Writes down the process that serves. False, and nothing written, if something of someone else is in that place. */
 export function keepPid(p) {
@@ -166,7 +168,7 @@ export function readStartup(p) {
 
 export function removeStartup(p) {
   if (readStartup(p) === null) return false;
-  rmSync(p.startup);
+  unlinkSync(p.startup);
   return true;
 }
 
@@ -182,11 +184,11 @@ function disposable(folder) {
   return ours(folder);
 }
 /** Removes a folder of ours. The mark goes last: cut halfway, the next run still knows whose it is. */
-function erase(folder) {
+async function erase(folder) {
   if (!disposable(folder)) return;
-  const remove = (path) => rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  for (const name of readdirSync(folder)) if (name !== MARK) remove(join(folder, name));
-  remove(folder);
+  const remove = (path) => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  for (const name of readdirSync(folder)) if (name !== MARK) await remove(join(folder, name));
+  await remove(folder);
 }
 /** Stops at anything in the way that is not ours, before a single file is touched. True if there is an installed copy. */
 function inspect(p) {
@@ -199,8 +201,8 @@ function inspect(p) {
   return ours(p.app);
 }
 /** Empties the work folder of what is ours. If someone put something else in it, that stays, and so does the folder. */
-function clear(p) {
-  for (const folder of [p.next, p.previous, p.gone]) erase(folder);
+async function clear(p) {
+  for (const folder of [p.next, p.previous, p.gone]) await erase(folder);
   try { rmdirSync(p.work); } catch (error) { if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error; }
 }
 /** Whether a copy loads and makes its page. */
@@ -213,21 +215,21 @@ function works(folder) {
  * After a run that was cut following the swap: the last copy that worked goes back to its place, instead of the one that was
  * never confirmed. If it does not work any more, the one in place stays. Nothing is erased until the exchange is done.
  */
-function goBack(p) {
+async function goBack(p) {
   if (!existsSync(p.previous)) return;
   try { works(p.previous); } catch { return; }
   const had = existsSync(p.app);
-  erase(p.gone);
+  await erase(p.gone);
   if (had) renameSync(p.app, p.gone);
   try { renameSync(p.previous, p.app); } catch (error) { if (had) renameSync(p.gone, p.app); throw error; }
 }
 /** Takes the installed copy away in one move, so that it is never left half removed in its place. */
-function discard(p) {
+async function discard(p) {
   if (!ours(p.app)) return false;
-  erase(p.gone);
+  await erase(p.gone);
   mkdirSync(p.work, { recursive: true });
   renameSync(p.app, p.gone);
-  try { erase(p.gone); } catch { /* the next run removes it */ }
+  try { await erase(p.gone); } catch { /* the next run removes it */ }
   return true;
 }
 
@@ -399,8 +401,8 @@ async function putIn(p, { port, source = SOURCE, log = () => {} }) {
   inspect(p);
   if (existsSync(p.pid) && !pidIsOurs(p)) throw new Error(`${p.pid} was not written by waitdeck-map: move it away and run this again.`);
   mkdirSync(p.dir, { recursive: true, mode: 0o700 });
-  goBack(p);
-  clear(p);
+  await goBack(p);
+  await clear(p);
   const had = existsSync(p.app);
   const fresh = !stored(p);
   if (port && fresh) writeFileSync(p.config, JSON.stringify({ port, token: randomBytes(32).toString("base64url"), signed: true }), { mode: 0o600, flag: "wx" });
@@ -408,7 +410,7 @@ async function putIn(p, { port, source = SOURCE, log = () => {} }) {
   const config = stored(p);
   if (port && config.port !== port) log(`Kept port ${config.port}: the one already in use by the map you have.`);
   // a port that did not work must not stay for the next try
-  const forget = () => { if (fresh) rmSync(p.config, { force: true }); };
+  const forget = () => { if (fresh && existsSync(p.config)) unlinkSync(p.config); };
 
   try {
     mkdirSync(p.next, { recursive: true });
@@ -416,7 +418,7 @@ async function putIn(p, { port, source = SOURCE, log = () => {} }) {
     for (const part of PARTS) cpSync(join(source, part), join(p.next, part), { recursive: true });
     works(p.next);
   } catch (error) {
-    clear(p);
+    await clear(p);
     forget();
     throw new Error(`Could not copy the program, nothing was changed: ${error.code ?? error.message}`);
   }
@@ -447,7 +449,7 @@ async function putIn(p, { port, source = SOURCE, log = () => {} }) {
     throw error;
   }
   // it works: from here on the old copy is not one to go back to
-  try { if (had) renameSync(p.previous, p.gone); clear(p); } catch { /* the next run removes it */ }
+  try { if (had) renameSync(p.previous, p.gone); await clear(p); } catch { /* the next run removes it */ }
 }
 
 /** After a failed update: the previous service again, from the installed copy or from the Startup file that was there. */
@@ -472,21 +474,21 @@ async function takeOut(p, { all = false, log = () => {} }) {
   if (config?.resume) { await setResume(p, false); done.push("permission to resume"); }
   if (removeStartup(p)) done.push("start at sign-in");
   if (stopped) done.push("running service");
-  if (discard(p)) done.push("installed copy");
-  clear(p);
+  if (await discard(p)) done.push("installed copy");
+  await clear(p);
   if (all) {
     if (existsSync(p.pid)) log(`Left as it is, because waitdeck-map does not write it like that: ${p.pid}`);
     const marks = (text) => { try { return areMarks(JSON.parse(text)); } catch { return false; } };
     for (const [file, written] of [[p.sent, marks], [p.page, isMapPage], [p.config, () => config !== null]]) {
       if (!existsSync(file)) continue;
       if (!written(textOf(file) ?? "")) { log(`Left as it is, because waitdeck-map does not write it like that: ${file}`); continue; }
-      rmSync(file);
+      unlinkSync(file);
       done.push(file === p.config ? "port and key" : file === p.page ? "map page" : "record of what was sent");
     }
     if (existsSync(p.marks)) {
       if (!onlyNotes(p.marks)) log(`Left as it is, because waitdeck-map does not write it like that: ${p.marks}`);
       else {
-        rmSync(p.marks, { recursive: true });
+        await rm(p.marks, { recursive: true });
         if (!done.includes("record of what was sent")) done.push("record of what was sent");
       }
     }

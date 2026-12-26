@@ -263,3 +263,18 @@ test("a reply to a thread that was not interrupted, and a round that cannot send
   assert.throws(() => readdirSync(join(w.env.home, ".waitdeck")), { code: "ENOENT" });
   assert.equal(w.sent.length, 1);
 });
+
+test("after a sending that surely failed, a home with a tilde in its name lets the retry go", async (t) => {
+  const w = world(t);
+  // Node 24.0.0 on Windows: rmSync leaves such a file where it is, without an error
+  w.env.home = join(w.env.home, "Año");
+  w.folder = join(w.env.home, ".waitdeck", "map-sent");
+  mkdirSync(w.env.home);
+  const deck = await round(t, w);
+  w.outcome = async () => ({ result: "failed", detail: "send_failed" });
+  assert.equal((await deck.send("one")).detail, "send_failed");
+  assert.deepEqual(readdirSync(w.folder), []);
+  w.outcome = async () => ({ result: "delivered", detail: null });
+  assert.equal((await deck.send("two")).result, "delivered");
+  assert.equal(w.sent.length, 2);
+});

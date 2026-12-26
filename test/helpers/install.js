@@ -1,6 +1,7 @@
 // What the three files of tests about the installer share.
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,7 +30,7 @@ export async function world(t) {
   const home = join(base, "Año O'Neil"), startup = join(base, "Inicio año");
   mkdirSync(home);
   const p = places({ home, startup });
-  t.after(async () => { await stopService(p).catch(() => {}); rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  t.after(async () => { await stopService(p).catch(() => {}); await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   return { base, p, port: await freePort() };
 }
 

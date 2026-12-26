@@ -1,7 +1,8 @@
 // What the installer finds and is not its own: files, folders, ports, locks and processes of someone else.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -126,11 +127,11 @@ test("what someone else left where the map keeps its things is never removed", a
     assert.equal(readFileSync(join(folder, "mine.txt"), "utf8"), "mine");
     assert.deepEqual(state(), before);
     assert.equal(await up(p), true);
-    rmSync(p.work, { recursive: true });
+    await rm(p.work, { recursive: true });
   }
   writeFileSync(p.work, "mine");
   await assert.rejects(install(p), /was not made by waitdeck-map/);
-  rmSync(p.work);
+  unlinkSync(p.work);
   // next to them, and with the names of the other files: all goes but that
   mkdirSync(p.work);
   const mine = [join(p.work, "mine.txt"), p.sent, p.page], said = [];
@@ -157,7 +158,7 @@ test("--all deletes the notes of what was sent, and leaves a folder with anythin
     assert.deepEqual(await uninstall(p, { all: true, log: (line) => said.push(line) }), []);
     assert.equal(readFileSync(join(p.marks, name), "utf8"), text);
     assert.ok(said.some((line) => line.includes(p.marks)));
-    rmSync(p.marks, { recursive: true });
+    await rm(p.marks, { recursive: true });
   }
 });
 
@@ -199,7 +200,7 @@ test("files and folders of someone else with our names do not stop --all, and st
   assert.deepEqual(readdirSync(p.dir).sort(), ["map-sent.json", "map.pid"]);
   assert.equal(readFileSync(p.pid, "utf8"), "mine");
   assert.ok(said.some((line) => line.includes(p.sent)) && said.some((line) => line.includes(p.pid)));
-  rmSync(p.sent, { recursive: true });
+  await rm(p.sent, { recursive: true });
   writeFileSync(p.sent, "[]");
   await uninstall(p, { all: true });
   assert.equal(readFileSync(p.sent, "utf8"), "[]");
@@ -247,13 +248,13 @@ test("a file of someone else where the lock goes is left alone", { skip: process
   const file = lockFile(p);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, "mine, and long enough not to pass for an empty database");
-  t.after(() => rmSync(file, { force: true }));
+  t.after(() => rm(file, { force: true }));
   await assert.rejects(install(p, { port }));
   assert.match(readFileSync(file, "utf8"), /^mine/);
   assert.equal(existsSync(p.app), false);
   // nor what SQLite would take for its own beside it
-  rmSync(file);
-  t.after(() => rmSync(`${file}-journal`, { force: true }));
+  unlinkSync(file);
+  t.after(() => rm(`${file}-journal`, { force: true }));
   writeFileSync(`${file}-journal`, "mine");
   await assert.rejects(install(p, { port }), /was not made by waitdeck-map/);
   assert.equal(readFileSync(`${file}-journal`, "utf8"), "mine");
