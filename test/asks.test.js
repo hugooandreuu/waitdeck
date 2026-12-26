@@ -417,6 +417,15 @@ test("\"I need to know which…\" is a question of the round; a moment is not a 
     assert.deepEqual(read(text), [], text);
     assert.equal(readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText: text }, NOW).code, "none", text);
   }
+  for (const text of ["I need to know which branch to use. The answer is main.", "I need to know whether the build passed. Yes, it did.",
+    "I need to know which branch to use. I found the answer: main.", "I need to know which branch to use.\n\nThe answer is main."]) {
+    assert.deepEqual(read(text), [], text);
+    assert.equal(readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText: text }, NOW).code, "none", text);
+  }
+  for (const text of ["I need to know which branch to use. The answer is not in the repo.", "I need to know which branch to use. The answer decides the release."]) {
+    assert.deepEqual(read(text).map(shape), ["open"], text);
+    assert.notEqual(readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText: text }, NOW).code, "none", text);
+  }
   for (const text of ["Necesito un momento de tu tiempo para que confirmes el precio.", "Necesito un momento para que me pases la clave.", "Necesito un momento para hablar contigo.",
     "Necesito un segundo monitor.", "Necesito los logs.", "I need a minute of your time.", "I need a moment to talk to you.", "I need a second opinion."]) {
     assert.deepEqual(read(text).map(shape), ["todo"], text);

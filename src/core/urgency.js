@@ -13,6 +13,9 @@ const DAY = 86_400_000;
 // to know", "I don't need to know" or "he said I need to know".
 export const KNOW = /(?:^|[,:;] |\b(?:but|so|and) )(?:(?:first|now|also) )?(?:i|we)(?:'ll| will| would|'d| do)?(?: still| also| just| only)? need to know (?:which|whether|if|what|how|when|who|where)\b/;
 
+// What comes right after may show that the writer has found out already.
+export const FOUND_OUT = /^(?:(?:yes|no)[,.:;]|(?:it )?turns out\b|(?:i|we)(?:'ve| have)? found the answer\b|the answer (?:is|was) (?!not\b|unclear|unknown|up to|yours))/;
+
 export const REQUESTS = [
   ["confirm", /(?:^|¿|[,:] |\by |\band |\bplease |\bcan you |\bcould you )confirm\b|\bconfirma(?:me|melo|mela|lo|la|los|las)\b|(?:^|[,:] |\by )confirma\b|¿(?:me )?confirmas\b|\bnecesito que (?:me )?confirmes\b|\bneed(?: you to|s you to)? confirm(?:ation)?\b|\bneed your confirmation\b/],
   ["approval", /\bno (?:puedo|sigo|continuo|avanzo)\b.{0,120}\b(?:sin tu|hasta que)\b|\bsin tu\b.{0,120}\bno (?:puedo|sigo|continuo|avanzo)\b|\bdame (?:el|tu) (?:ok|visto bueno|permiso)\b|\bnecesito (?:tu|el) (?:ok|visto bueno|permiso|aprobacion)\b|\b(?:can't|cannot|won't|will not) (?:\w+ ){0,4}(?:without your|until you)\b|\b(?:need|needs|waiting for|waiting on|await(?:ing)?) your (?:approval|ok|okay|permission|sign-?off|go-?ahead)\b|\bgive me (?:the|your) (?:ok|okay|go-?ahead|approval)\b|(?:^|\bplease |\bcan you |\bcould you )(?:approve|sign off on)\b/],
@@ -186,6 +189,7 @@ function ask(text, written, today) {
       if (!code && other.request(raw)) code = "tell";
       if (code === "question" && other.offer(raw)) code = "offer";
       if (!code) return;
+      if (KNOW.test(wanted) && FOUND_OUT.test(fold(list[position + 1] ?? sentences(all[index + 1] ?? "", other)[0] ?? "").replace(/^• /, ""))) return;
       const told = RHETORICAL.test(sentence) || SELF_TOLD.test(sentence) || other.told(raw), below = parts[position + 1] ?? all[index + 1] ?? "";
       if (/[?？]/.test(raw) && ITEM.test(below) && listAnswers(sentence, raw, other)) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.
