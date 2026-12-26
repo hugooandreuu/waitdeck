@@ -3,7 +3,7 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, KNOW, FOUND_OUT, proseLines, withoutCode,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, KNOW, settled, proseLines, withoutCode,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 import { elsewhere, SINGLE } from "./ask-words.js";
@@ -289,7 +289,9 @@ function extract(text, written) {
       const kind = kindOfSentence(s);
       if (!kind) return;
       const following = list[position + 1] ?? around.next?.[0];
-      if (KNOW.test(s.low) && following && FOUND_OUT.test(following.low)) return void (dismissed = true);
+      if (following && settled(s.low, following.low)) return void (dismissed = true);
+      // "The answer is up to you." right after "I need to know…" is that same question.
+      if (position && KNOW.test(list[position - 1].low) && /^the answer is up to you[.!]{0,6}$/.test(s.low)) return;
       // "Let me know which." right after a choice is the same question again.
       if (kind === "todo" && found.at(-1)?.kind === "choice" && /^(?:let me know|tell me|dime|avisame)(?: \S+){0,3}[.!]?$/.test(s.low)) return;
       if (kind === "question") {

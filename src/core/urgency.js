@@ -13,11 +13,15 @@ const DAY = 86_400_000;
 // to know", "I don't need to know" or "he said I need to know".
 export const KNOW = /(?:^|[,:;] |\b(?:but|so|and) )(?:(?:first|now|also) )?(?:i|we)(?:'ll| will| would|'d| do)?(?: still| also| just| only)? need to know (?:which|whether|if|what|how|when|who|where)\b/;
 
-// What comes right after may show that the writer has found out already.
-export const FOUND_OUT = /^(?:(?:yes|no)[,.:;]|(?:it )?turns out\b|(?:i|we)(?:'ve| have)? found the answer\b|the answer (?:is|was) (?!not\b|unclear|unknown|up to|yours))/;
+// What comes right after may show that the writer has found out already. Only a concrete answer does: "yes", "it did", or one
+// word after "the answer is" that does not say it is still open ("main?" is a question of its own, asked instead). A start like "It turns out…" proves nothing by itself.
+export const FOUND_OUT = /^(?:(?:yes|no)(?:[,:;] (?:it|they) (?:did|does|do|is|are|was|were|has|have|passed|failed)(?: not|n't)?)?[.!]{0,6}$|(?:i|we)(?:'ve| have)? found the answer(?=[.!]{0,6}$|: [^\s,;:?!]{1,80}$)|(?:(?:it )?turns out (?:that )?)?the answer (?:is|was) (?!(?:unclear|unknown|unsure|uncertain|unresolved|unconfirmed|undecided|undetermined|unavailable|pending|missing|ambiguous|open|tbd|required|needed|important|critical|urgent|complicated|complex|either|yours|mine|not)[.!?]{0,6}$)[^\s,;:?!]{1,80}\??$)/;
+const CONFIRM = /(?:^|¿|[,:] |\by |\band |\bplease |\bcan you |\bcould you )confirm\b|\bconfirma(?:me|melo|mela|lo|la|los|las)\b|(?:^|[,:] |\by )confirma\b|¿(?:me )?confirmas\b|\bnecesito que (?:me )?confirmes\b|\bneed(?: you to|s you to)? confirm(?:ation)?\b|\bneed your confirmation\b/;
+/** "I need to know…" answered by what follows it. Whoever also asks to confirm it is still waiting. */
+export const settled = (sentence, following) => KNOW.test(sentence) && !CONFIRM.test(sentence) && FOUND_OUT.test(following);
 
 export const REQUESTS = [
-  ["confirm", /(?:^|¿|[,:] |\by |\band |\bplease |\bcan you |\bcould you )confirm\b|\bconfirma(?:me|melo|mela|lo|la|los|las)\b|(?:^|[,:] |\by )confirma\b|¿(?:me )?confirmas\b|\bnecesito que (?:me )?confirmes\b|\bneed(?: you to|s you to)? confirm(?:ation)?\b|\bneed your confirmation\b/],
+  ["confirm", CONFIRM],
   ["approval", /\bno (?:puedo|sigo|continuo|avanzo)\b.{0,120}\b(?:sin tu|hasta que)\b|\bsin tu\b.{0,120}\bno (?:puedo|sigo|continuo|avanzo)\b|\bdame (?:el|tu) (?:ok|visto bueno|permiso)\b|\bnecesito (?:tu|el) (?:ok|visto bueno|permiso|aprobacion)\b|\b(?:can't|cannot|won't|will not) (?:\w+ ){0,4}(?:without your|until you)\b|\b(?:need|needs|waiting for|waiting on|await(?:ing)?) your (?:approval|ok|okay|permission|sign-?off|go-?ahead)\b|\bgive me (?:the|your) (?:ok|okay|go-?ahead|approval)\b|(?:^|\bplease |\bcan you |\bcould you )(?:approve|sign off on)\b/],
   ["decide", /\bnecesito que (?:me digas|decidas|elijas)\b|\bnecesito saber\b|\btu decides\b|\bdecides tu\b|\bdepende de ti\b|(?:^|[,:] |\by )(?:please )?(?:elige|decide|choose|pick)\b|¿[^?]{0,80}\bprefieres\b|\bwhich (?:\w+ ){0,3}(?:do|would) you\b|\byou (?:decide|choose|pick)\b|\byour call\b|\bup to you\b|\blet me know which\b/],
   ["decide", KNOW],
@@ -189,7 +193,7 @@ function ask(text, written, today) {
       if (!code && other.request(raw)) code = "tell";
       if (code === "question" && other.offer(raw)) code = "offer";
       if (!code) return;
-      if (KNOW.test(wanted) && FOUND_OUT.test(fold(list[position + 1] ?? sentences(all[index + 1] ?? "", other)[0] ?? "").replace(/^• /, ""))) return;
+      if (settled(wanted, fold(list[position + 1] ?? sentences(all[index + 1] ?? "", other)[0] ?? "").replace(/^• /, ""))) return;
       const told = RHETORICAL.test(sentence) || SELF_TOLD.test(sentence) || other.told(raw), below = parts[position + 1] ?? all[index + 1] ?? "";
       if (/[?？]/.test(raw) && ITEM.test(below) && listAnswers(sentence, raw, other)) return;
       // Early questions are usually rhetorical ones that the answer itself resolves.

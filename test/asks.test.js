@@ -431,3 +431,42 @@ test("\"I need to know which…\" is a question of the round; a moment is not a 
     assert.deepEqual(read(text).map(shape), ["todo"], text);
   }
 });
+
+const BRANCH = "I need to know which branch to use.";
+const card = (lastText) => readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText }, NOW).code;
+
+test("only a concrete answer takes back \"I need to know…\"", () => {
+  for (const after of ["The answer is still unclear.", "The answer is unknown.", "The answer is pending.", "The answer is missing.", "The answer is ambiguous.",
+    "The answer is still unknown.", "The answer is required by Friday.", "The answer is needed by Friday.", "The answer is yet to be determined.",
+    "The answer is probably main.", "The answer is either main or dev.", "The answer is a decision only you can make.", "It turns out both branches exist.",
+    "Turns out there are two options.", "No, I cannot decide that for you."]) {
+    for (const gap of [" ", "\n\n"]) {
+      assert.deepEqual(read(BRANCH + gap + after).map(shape), ["open"], after);
+      assert.notEqual(card(BRANCH + gap + after), "none", after);
+    }
+  }
+  for (const after of ["The answer is main.", "The answer was staging.", "The answer is feature/bug-123.", "The answer is `main`.", "It turns out the answer is main.",
+    "We found the answer: staging.", "I have found the answer.", "Yes.", "No.", "Yes, it did.", "No, it did not.", "No, it didn't."]) {
+    assert.deepEqual(read(`${BRANCH} ${after}`), [], after);
+    assert.equal(card(`${BRANCH} ${after}`), "none", after);
+  }
+});
+
+test("an explicit request to confirm stays, whatever follows it", () => {
+  for (const text of ["Please confirm, I need to know which version to use. The answer is main.",
+    "I need to know which branch to use, can you confirm? The answer is main."]) {
+    assert.equal(read(text).length, 1, text);
+    assert.notEqual(card(text), "none", text);
+  }
+});
+
+test("\"the answer is up to you\" does not ask the same thing twice, nor hide another question", () => {
+  assert.deepEqual(read(`${BRANCH} The answer is up to you.`).map((a) => a.text), [BRANCH]);
+  assert.notEqual(card(`${BRANCH} The answer is up to you.`), "none");
+  assert.equal(read(`${BRANCH} The answer is up to you. Can you approve the release?`).length, 2);
+});
+
+test("a concrete answer put as a question is asked instead of the first one", () => {
+  assert.deepEqual(read(`${BRANCH} The answer is main?`).map((a) => a.text), ["The answer is main?"]);
+  assert.notEqual(card(`${BRANCH} The answer is main?`), "none");
+});
