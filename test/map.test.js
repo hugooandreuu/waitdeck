@@ -218,6 +218,21 @@ test("the line of a thread is how its answer opens, without code, tables, folder
   assert.ok(long.length <= 140 && long.endsWith("word…"));
 });
 
+test("the line of a thread takes time in step with its text, however odd the text is", () => {
+  const took = (text) => { const at = performance.now(); lineOf(text); return performance.now() - at; };
+  for (const unit of ["[", "![", "[a](", "[a](<", "![a](", "](", "`", "```\n", "/", "a/", "C:/", "~/", "https://", "*_", " ", "\n", "a.", "("]) {
+    const small = took(unit.repeat(10_000 / unit.length)), large = took(unit.repeat(40_000 / unit.length));
+    // Four times the text: in step it is about four times as long, squared it is sixteen. The margin is for a slow computer.
+    assert.ok(large < 9 * small + 250 && large < 5000, `${JSON.stringify(unit)}: ${small.toFixed()} ms, then ${large.toFixed()} ms`);
+  }
+});
+
+test("links, pictures and paths read as their words", () => {
+  assert.equal(lineOf("Read [the page](https://en.wikipedia.org/wiki/Set_(maths)) before you go on."), "Read the page) before you go on.");
+  assert.equal(lineOf("![a chart](chart.png)Done: [notes](<my notes (1).md>) and /srv/app/log/ are ready."), "Done: notes and log/ are ready.");
+  assert.equal(lineOf("Look in /tmp and in ~/work//app//main.js for the rest of it."), "Look in /tmp and in main.js for the rest of it.");
+});
+
 test("each state, and which ones are for the user", () => {
   const is = (t, state, yours) => assert.deepEqual([t.state, t.yours], [state, yours]);
   is(only(thread("a", { state: "waiting_permission" })), "permission", true);
