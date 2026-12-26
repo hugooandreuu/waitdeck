@@ -988,7 +988,9 @@
   // From the card: what a round had sent is not left there as if it were still to be sent.
   function arrivedFromCard(id, t) {
     clearDraft(id, t);
-    if (t.round && S.said[id]?.sig === t.rev) { S.said[id].how = "sent"; keepSaid(); }
+    const rec = S.said[id];
+    // What was changed after it went out did not go with it.
+    if (t.round && rec?.sig === t.rev && ownText({ id, sig: rec.sig, asks: arr(rec.asks), lang: rec.lang }) === t.text) { rec.how = "sent"; keepSaid(); }
   }
   function setDraft(id, text) {
     if (!text) delete S.draftRevs[id];
@@ -1019,6 +1021,7 @@
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     if (!code || (code === 200 && !res?.result)) return "unknown";
+    if (typeof res?.text === "string") t.text = res.text; // what is in doubt is what another tab sent: this one never went out
     if (res?.detail === "check_thread_before_retry" || res?.error === "attempt_reused") { settle("check"); return "unknown"; }
     if (code === 200) { settle(null); return { delivered: "sent", queued: "queued", unsupported: "unsupported" }[res.result] ?? "failed"; }
     // The server did not take this one, which says nothing of an earlier one that was already in doubt. Unless it is the same

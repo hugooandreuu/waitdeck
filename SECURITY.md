@@ -4,7 +4,7 @@ Waitdeck reads the conversations you have with your coding agents, so it is buil
 
 - It listens on `127.0.0.1` only and makes no requests to the internet. There is no telemetry and no update check.
 - Every start creates a new random key. Reading the data needs it, not just writing. Requests that come from another website or under another host name are refused.
-- It is read-only by default. With `--allow-replies` the page can send the text you type to agents that accept it. It never approves permissions for you and never sends anything by itself.
+- It is read-only by default. With `--allow-replies` the page can send the text you type to agents that accept it. It never approves permissions for you and never sends anything by itself. It looks at the session again right before sending, and stops if it has moved on. T3 Code's command takes a thread and a text, not the message it answers, so if the agent writes in the instant between that look and the sending, the reply lands under the new message.
 - It opens the agents' databases in read-only mode. It does not read credentials, tokens or `.env` files. To know your language it opens the settings of T3 Code and Claude Code (`client-settings.json`, `settings.json`) on this computer and uses only their `language` field. Nothing else in them is kept, shown or given to the page.
 - It shows the name of the file or tool an agent is using, never the command it runs, because commands can carry secrets. What an agent writes in its answers is shown as it is.
 - It has no runtime dependencies.

@@ -379,3 +379,23 @@ test("a question about what the person saw or did is for the person", () => {
   for (const q of ["What happened when you clicked Save?\n- Nothing\n- An error", "¿Qué ha pasado al intentar iniciar sesión?\n- Nada\n- Un error", "¿Por qué solicitas acceso a producción?\n- Soporte\n- Pruebas"]) assert.equal(readNow(q).length, 1, q);
   for (const q of ["What changed?\n- The login\n- The footer", "¿Qué ha pasado?\n- Falló el login\n- Se arregló", "¿Por qué falla el login?\n- La clave caducó\n- El servidor no contesta"]) assert.deepEqual(readNow(q), [], q);
 });
+
+test("what is left out inside a nested option is not hidden", () => {
+  for (const inside of ["     > Only with a backup.", "     ```\n     rm -rf data\n     ```", "     ```rm -rf data```", "   - ```sh\n     rm -rf data\n     ```"]) {
+    const [ask] = readNow(`1. Which one do you prefer?\n   - Wait\n   - Publish\n${inside}`);
+    assert.deepEqual([ask.kind, ask.options], ["open", []], inside);
+  }
+  assert.equal(readNow("1. Which one do you prefer?\n   - Wait\n   - Publish")[0].options.length, 2);
+});
+
+test("a list under another heading is not what the question offers", () => {
+  assert.deepEqual(seenNow("## Tests\n- Chrome\n- Firefox\n\n## Database\nWhich one do you prefer?"), [["open", "Which one do you prefer?", []]]);
+  assert.deepEqual(seenNow("## Database\nWhich one do you prefer?\n\n## Tests\n- Chrome\n- Firefox"), [["open", "Which one do you prefer?", []]]);
+  assert.equal(seenNow("## Tests\n- Chrome\n- Firefox\n\nWhich one do you prefer?")[0][0], "choice");
+});
+
+test("questions in one paragraph are the same ones in any order", () => {
+  const ids = (text) => readNow(text).map((a) => a.id);
+  assert.deepEqual(ids("Which city? Which country?"), ids("Which country? Which city?").reverse());
+  assert.equal(new Set(ids("Should I deploy staging? Is it urgent? Should I deploy production? Is it urgent?")).size, 4);
+});

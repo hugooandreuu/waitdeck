@@ -310,3 +310,28 @@ test("a sure failure in one tab leaves the other free to send", async () => {
     assert.deepEqual(got, ["a", "b"]);
   }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return got.length === 1 ? { result: "failed", detail: "send_failed" } : { result: "delivered", detail: null }; } }] });
 });
+
+test("a late reply to an earlier moment does not open the way to a second one now", async () => {
+  const [one] = demoSessions().filter((s) => s.id === "t3:checkout"), got = [];
+  let list = [one];
+  await until(async (deck, state) => {
+    const { id, rev: old } = (await state()).sessions[0];
+    list = [{ ...one, moment: "next" }];
+    await post(deck, { id, text: "x", rev: old, attempt: "early" }); // turned away, and the page reads again
+    const { rev } = (await state()).sessions[0];
+    assert.equal((await post(deck, { id, text: "yes", rev, attempt: "a" })).json().result, "delivered");
+    assert.equal((await post(deck, { id, text: "yes", rev: old, attempt: "b" })).status, 409);
+    await state();
+    assert.equal((await post(deck, { id, text: "yes", rev, attempt: "c" })).status, 409);
+    assert.deepEqual(got, ["yes"]);
+  }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return { result: "delivered", detail: null }; } }] });
+});
+
+test("a tab stopped by the doubt of another is told which text is in doubt", async () => {
+  const list = demoSessions();
+  await until(async (deck, state) => {
+    const { id, rev } = (await state()).sessions.find((s) => s.id === "t3:checkout");
+    await post(deck, { id, text: "Yes", rev, attempt: "a" });
+    assert.equal((await post(deck, { id, text: "No", rev, attempt: "b" })).json().text, "Yes");
+  }, { adapters: [{ ...adapter, list: async () => list, send: async () => ({ result: "failed", detail: "check_thread_before_retry" }) }] });
+});

@@ -81,7 +81,7 @@
     if (!m) return line;
     const end = line.indexOf(m[2], m[0].length);
     if (end < 0) return line;
-    if (!m[1].trim() && !line.slice(end + m[2].length).trim()) return "```";
+    if (!m[1].trim() && !line.slice(end + m[2].length).trim()) return `${m[1]}\`\`\``;
     return m[2][0] === "~" ? line : `${m[1]}\`${line.slice(m[0].length, end).replaceAll("`", "")}\`${inlineCode(line.slice(end + m[2].length))}`;
   }
   /**
@@ -105,7 +105,7 @@
       if (fence) {
         open = fence;
         loose = fence.item;
-        out.push("```");
+        out.push(`${line.slice(0, fence.lead).replace(/\S/g, " ")}\`\`\``); // as far in as it was: it tells the item it belongs to
       } else out.push(codeLine(line));
     });
     return out.join("\n");

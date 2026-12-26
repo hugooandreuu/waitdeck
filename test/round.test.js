@@ -501,3 +501,31 @@ test("the person who says it did not arrive tells the server which try it was", 
   p.press("deliver"); await settle();
   assert.equal(p.sent()[1].over, p.sent()[0].attempt);
 });
+
+test("saying that the reply of another tab arrived does not spend what was written in this one", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  const mine = p.find(".q textarea").value;
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry", text: "Something else" } });
+  p.press("deliver"); await settle();
+  assert.equal(p.find(".q textarea").value, "Something else");
+  p.press("arrived"); await settle(); p.wait(1000);
+  assert.match(p.text(), /alpha/);
+  w.onSend = async () => ({ json: { result: "delivered", detail: null } });
+  p.press("deliver"); await settle();
+  assert.equal(p.sent().at(-1).text, mine);
+});
+
+test("what is added after a try in doubt is kept when the card says that one arrived", async () => {
+  const w = world(make("alpha", "Which city?")), p = await w.open();
+  p.press("round", "t3:alpha");
+  p.type(".q textarea", "Valencia"); p.press("confirm"); p.wait(1000);
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
+  p.press("deliver"); await settle();
+  p.press("back"); p.type(".q textarea", "Valencia, only for tests"); p.press("leave");
+  if (!p.find(".reply")) p.press("toggle", "t3:alpha");
+  p.press("cardArrived", "t3:alpha"); await settle();
+  w.sessions = [make("alpha", "All done.")]; await p.poll();
+  if (!p.find(".reply")) p.press("toggle", "t3:alpha");
+  assert.match(p.find(".lost").textContent, /only for tests/);
+});

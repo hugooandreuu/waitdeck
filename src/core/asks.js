@@ -58,6 +58,13 @@ const ownerOf = (items, indent) => {
   return last && indent > last.indent ? ownerOf(last.kids, indent) ?? last : null;
 };
 const INDENTED = /^[ \t]{2}/;
+/** Something left out hangs from here: neither this list nor the one inside the item it belongs to is whole. */
+const breakList = (items, indent) => {
+  const owner = ownerOf(items, indent);
+  if (owner) for (const i of [owner, ...below(owner)]) i.kids.broken = true;
+  for (let list = items; list?.length; list = list.at(-1).kids) list.broken = true;
+  return true;
+};
 
 /**
  * The answer as paragraphs and lists. Code, quotes, tables and headings are left out; `under` = the heading or short label
@@ -70,7 +77,7 @@ function blocks(text, other) {
   let open = null, list = null, under = "", path = "", broken = false;
   for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) {
     const trimmed = line.trim();
-    if (list && INDENTED.test(line) && (trimmed === "```" || /^[>|]/.test(trimmed))) broken = list.items.broken = true;
+    if (list && INDENTED.test(line) && (trimmed === "```" || /^[>|]/.test(trimmed))) broken = breakList(list.items, /^[ \t]*/.exec(line)[0].length);
     if (trimmed === "```") { open = list = null; continue; }
     if (!trimmed) { open = null; continue; } // a list goes on across blank lines
     if (trimmed.startsWith(">") || trimmed.startsWith("|") || /^#{1,6} /.test(trimmed)) {
@@ -308,7 +315,9 @@ function extract(text, written) {
       }
       const inline = !options && kind === "question" ? eitherOr(s) : null;
       options ??= inline;
-      const at = { number: around.number ?? null, context: [around.path, position > 0 && label(list[position - 1].raw)].filter(Boolean).join("\n") };
+      // The question before is no place: turning two around does not change them. Unless these same words are asked twice.
+      const near = position > 0 && (!isQuestion(list[position - 1]) || text.indexOf(s.raw) !== text.lastIndexOf(s.raw)) ? label(list[position - 1].raw) : "";
+      const at = { number: around.number ?? null, context: [around.path, near].filter(Boolean).join("\n") };
       if (options) {
         recommend(options, [...list, ...(around.next ?? []), ...(inline ? [] : around.previous ?? [])]);
         add("choice", s, options, at);
@@ -343,14 +352,14 @@ function extract(text, written) {
       return;
     }
     const list = sentences(block.text, other);
-    const nextItems = next?.items;
+    const nextItems = next?.path === block.path ? next.items : undefined; // under another heading it is about something else
     // Items that are options (not questions of their own) belong to the paragraph above, or else below.
     const used = read(list, {
       fromEnd,
       path: block.path,
       kids: nextItems,
       labelled: nextItems?.every((i) => /^\**(?:option|opcion|opción)\b/i.test(i.text)),
-      before: prev?.items && !taken.has(prev) ? prev.items : null,
+      before: prev?.items && prev.path === block.path && !taken.has(prev) ? prev.items : null,
       takeBack,
       next: next && !next.items ? sentences(next.text, other) : all[index + 2] && !all[index + 2].items ? sentences(all[index + 2].text, other) : null,
       previous: prev && !prev.items ? sentences(prev.text, other) : null,

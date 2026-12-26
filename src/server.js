@@ -35,17 +35,21 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   let cache = null, pending = null;
   const tries = new Map(), run = randomBytes(9).toString("base64url"); // `run` tells the page that this memory of tries is another one
 
-  // Session -> the reply that may have gone out to what it says now, for the tabs that still show the question open.
+  // Session and moment -> the reply that may have gone out to it, for the tabs that still show the question open.
   const gone = new Map();
+  let clock = 0; // what came first: a reading or a reply
 
   /** Several tabs, or a slow disk, share one reading. */
   function read() {
     if (cache && env.now() - cache.at < FRESH_MS) return Promise.resolve(cache);
     pending ??= (async () => {
+      const began = ++clock;
       const found = demo ? { adapters: demo.adapters, sessions: demo.sessions(env.now()) } : await collect(adapters, env);
       const now = env.now();
-      // Once the session has moved on, its revision is enough to turn an old reply away.
-      for (const s of found.sessions) if (gone.get(s.id)?.settled && gone.get(s.id).rev !== revisionOf(s, Boolean(demo))) gone.delete(s.id);
+      // Once the session has moved on, its revision is enough to turn an old reply away. A reading that began before the reply
+      // went out may show an earlier moment: that one says nothing.
+      const revs = new Map(gone.size ? found.sessions.map((s) => [s.id, revisionOf(s, Boolean(demo))]) : []);
+      for (const [key, g] of gone) if (g.settled && g.settled < began && revs.has(g.id) && revs.get(g.id) !== g.rev) gone.delete(key);
       cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
       return cache;
     })().finally(() => { pending = null; });
@@ -78,30 +82,32 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   /**
    * One reply for each thing a session says, whichever tab it comes from: T3 Code may take a moment to show the first one, and
    * until then the second tab still sees the question open. If nobody knows whether the first arrived, the second is told the
-   * same, and only goes out once its person has looked: `over` is the try they say did not arrive.
+   * same with the text that is in doubt, which may not be theirs, and only goes out once its person has looked: `over` is the
+   * try they say did not arrive. Kept by session and moment, so a late reply to an earlier one does not touch this one.
    */
   async function sendAlone(body) {
     const { id, rev, attempt, over } = body ?? {};
     if (demo || typeof id !== "string" || typeof rev !== "string") return send(body);
-    for (let before; (before = gone.get(id))?.rev === rev;) {
+    const key = JSON.stringify([id, rev]);
+    for (let before; (before = gone.get(key));) {
       const answer = await before.answer.catch(() => null);
-      if (gone.get(id) !== before) continue;
-      if (!answer || !mayHaveGone(answer)) { gone.delete(id); continue; }
+      if (gone.get(key) !== before) continue;
+      if (!answer || !mayHaveGone(answer)) { gone.delete(key); continue; }
       if (answer[1].detail !== "check_thread_before_retry") return [409, { error: "changed", detail: "not_sent" }];
       if (typeof over === "string" && before.told.has(over)) break;
       before.told.add(attempt);
-      return answer;
+      return [answer[0], { ...answer[1], text: before.text }];
     }
-    const mine = { rev, told: new Set([attempt]), settled: false, answer: send(body) };
-    gone.set(id, mine);
+    const mine = { id, rev, text: body.text, told: new Set([attempt]), settled: 0, answer: send(body) };
+    gone.set(key, mine);
     try {
       const answer = await mine.answer;
-      if (!mayHaveGone(answer) && gone.get(id) === mine) gone.delete(id);
+      if (!mayHaveGone(answer) && gone.get(key) === mine) gone.delete(key);
       return answer;
     } catch (e) {
-      if (gone.get(id) === mine) gone.delete(id);
+      if (gone.get(key) === mine) gone.delete(key);
       throw e;
-    } finally { mine.settled = true; }
+    } finally { mine.settled = ++clock; }
   }
 
   /** One session as it is on the disk right now, without waiting for the other tools or trusting anything read before. */
