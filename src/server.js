@@ -47,9 +47,13 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       const found = demo ? { adapters: demo.adapters, sessions: demo.sessions(env.now()) } : await collect(adapters, env);
       const now = env.now();
       // Once the session has moved on, its revision is enough to turn an old reply away. A reading that began before the reply
-      // went out may show an earlier moment: that one says nothing.
-      const revs = new Map(gone.size ? found.sessions.map((s) => [s.id, revisionOf(s, Boolean(demo))]) : []);
-      for (const [key, g] of gone) if (g.settled && g.settled < began && revs.has(g.id) && revs.get(g.id) !== g.rev) gone.delete(key);
+      // went out may show an earlier moment: that one says nothing. Nor does a closed session: reopened, it is where it was.
+      const revs = new Map(gone.size ? found.sessions.filter((s) => !s.closed).map((s) => [s.id, revisionOf(s, Boolean(demo))]) : []);
+      for (const [key, g] of gone) {
+        if (!g.settled || g.settled >= began || !revs.has(g.id) || revs.get(g.id) === g.rev) continue;
+        gone.delete(key);
+        for (const attempt of g.told) tries.delete(attempt); // they never went out, and their answer holds the text of another
+      }
       cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
       return cache;
     })().finally(() => { pending = null; });
@@ -94,11 +98,11 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       if (gone.get(key) !== before) continue;
       if (!answer || !mayHaveGone(answer)) { gone.delete(key); continue; }
       if (answer[1].detail !== "check_thread_before_retry") return [409, { error: "changed", detail: "not_sent" }];
-      if (typeof over === "string" && before.told.has(over)) break;
-      before.told.add(attempt);
+      if (typeof over === "string" && (over === before.attempt || before.told.has(over))) break;
+      if (attempt !== before.attempt) before.told.add(attempt);
       return [answer[0], { ...answer[1], text: before.text }];
     }
-    const mine = { id, rev, text: body.text, told: new Set([attempt]), settled: 0, answer: send(body) };
+    const mine = { id, rev, attempt, text: body.text, told: new Set(), settled: 0, answer: send(body) };
     gone.set(key, mine);
     try {
       const answer = await mine.answer;

@@ -335,3 +335,16 @@ test("a tab stopped by the doubt of another is told which text is in doubt", asy
     assert.equal((await post(deck, { id, text: "No", rev, attempt: "b" })).json().text, "Yes");
   }, { adapters: [{ ...adapter, list: async () => list, send: async () => ({ result: "failed", detail: "check_thread_before_retry" }) }] });
 });
+
+test("a session closed and opened again is still at the moment that was answered", async () => {
+  const [one] = demoSessions().filter((s) => s.id === "t3:checkout"), got = [];
+  let list = [one];
+  await until(async (deck, state) => {
+    const { id, rev } = (await state()).sessions[0], stale = () => post(deck, { id, text: "x", rev: "old", attempt: "stale" }); // makes the next reading a new one
+    assert.equal((await post(deck, { id, text: "Yes", rev, attempt: "a" })).json().result, "delivered");
+    list = [{ ...one, closed: true, reply: "none" }]; await stale(); await state();
+    list = [one]; await stale(); await state();
+    assert.equal((await post(deck, { id, text: "Yes", rev, attempt: "b" })).status, 409);
+    assert.deepEqual(got, ["Yes"]);
+  }, { adapters: [{ ...adapter, list: async () => list, send: async (e, id, text) => { got.push(text); return { result: "delivered", detail: null }; } }] });
+});

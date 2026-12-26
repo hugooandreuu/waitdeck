@@ -381,21 +381,26 @@ test("a question about what the person saw or did is for the person", () => {
 });
 
 test("what is left out inside a nested option is not hidden", () => {
-  for (const inside of ["     > Only with a backup.", "     ```\n     rm -rf data\n     ```", "     ```rm -rf data```", "   - ```sh\n     rm -rf data\n     ```"]) {
+  for (const inside of ["     > Only with a backup.", "     ### Only with a backup", "     ```\n     rm -rf data\n     ```", "     ```rm -rf data```", "   - ```sh\n     rm -rf data\n     ```"]) {
     const [ask] = readNow(`1. Which one do you prefer?\n   - Wait\n   - Publish\n${inside}`);
     assert.deepEqual([ask.kind, ask.options], ["open", []], inside);
   }
+  assert.deepEqual(readNow("Which one do you prefer?\n- ~~~sh\n  echo one\n  ~~~\n- Wait\n- Publish").map((a) => [a.kind, a.options]), [["open", []]]);
   assert.equal(readNow("1. Which one do you prefer?\n   - Wait\n   - Publish")[0].options.length, 2);
 });
 
 test("a list under another heading is not what the question offers", () => {
   assert.deepEqual(seenNow("## Tests\n- Chrome\n- Firefox\n\n## Database\nWhich one do you prefer?"), [["open", "Which one do you prefer?", []]]);
   assert.deepEqual(seenNow("## Database\nWhich one do you prefer?\n\n## Tests\n- Chrome\n- Firefox"), [["open", "Which one do you prefer?", []]]);
+  assert.deepEqual(seenNow("## Database\nWhich one do you prefer?\n\n## Database\n- Chrome\n- Firefox"), [["open", "Which one do you prefer?", []]]);
   assert.equal(seenNow("## Tests\n- Chrome\n- Firefox\n\nWhich one do you prefer?")[0][0], "choice");
 });
 
 test("questions in one paragraph are the same ones in any order", () => {
   const ids = (text) => readNow(text).map((a) => a.id);
   assert.deepEqual(ids("Which city? Which country?"), ids("Which country? Which city?").reverse());
+  assert.deepEqual(ids("Which city? Which country?\n\n```\nWhich country?\n```"), ids("Which city? Which country?"));
+  assert.deepEqual(ids("I am ready. Which city? Which country?"), ids("I am ready. Which country? Which city?").reverse());
+  assert.equal(new Set(ids("Should I deploy staging? Which [city](https://a.test/a)? Should I deploy production? Which [city](https://a.test/b)?")).size, 4);
   assert.equal(new Set(ids("Should I deploy staging? Is it urgent? Should I deploy production? Is it urgent?")).size, 4);
 });

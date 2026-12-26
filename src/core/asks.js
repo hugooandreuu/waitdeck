@@ -68,16 +68,16 @@ const breakList = (items, indent) => {
 
 /**
  * The answer as paragraphs and lists. Code, quotes, tables and headings are left out; `under` = the heading or short label
- * above, and `path` = that one with the headings it is inside. An item keeps in `notes` the paragraphs that hang from it.
+ * above, `path` = that one with the headings it is inside, and `section` tells apart two headings that say the same. An item keeps in `notes` the paragraphs that hang from it.
  * A list with something left out inside is `broken`: its items are not whole.
  */
 function blocks(text, other) {
   const out = [];
   const heads = [];
-  let open = null, list = null, under = "", path = "", broken = false;
+  let open = null, list = null, under = "", path = "", section = 0, broken = false;
   for (const line of proseLines(withoutCode(text).slice(-MAX_TEXT))) {
     const trimmed = line.trim();
-    if (list && INDENTED.test(line) && (trimmed === "```" || /^[>|]/.test(trimmed))) broken = breakList(list.items, /^[ \t]*/.exec(line)[0].length);
+    if (INDENTED.test(line) && (trimmed === "```" || (list && /^(?:[>|]|#{1,6} )/.test(trimmed)))) broken = breakList(list?.items ?? [], /^[ \t]*/.exec(line)[0].length); // code can be all of the first item
     if (trimmed === "```") { open = list = null; continue; }
     if (!trimmed) { open = null; continue; } // a list goes on across blank lines
     if (trimmed.startsWith(">") || trimmed.startsWith("|") || /^#{1,6} /.test(trimmed)) {
@@ -87,6 +87,7 @@ function blocks(text, other) {
         while (heads.length && heads.at(-1).level >= level) heads.pop();
         heads.push({ level, under });
         path = heads.map((h) => h.under).join("\n");
+        section++;
         broken = false;
       }
       open = list = null;
@@ -95,7 +96,7 @@ function blocks(text, other) {
     const marker = ITEM.exec(line) ?? OPTION_LINE.exec(line);
     if (marker) {
       const item = { text: line.slice(marker[0].length).trim(), indent: marker[1].length, numbered: marker[3] !== undefined, number: marker[3] === undefined ? null : Number(marker[3]), letter: marker[4]?.toLowerCase() ?? null, kids: [], notes: [] };
-      if (!list) { out.push(list = { items: [], under, path }); list.items.broken = broken; }
+      if (!list) { out.push(list = { items: [], under, path, section }); list.items.broken = broken; }
       const last = list.items.at(-1);
       // Deeper items, and bullets under a numbered question, are the options of the item above.
       if (last && (item.indent > last.indent || (last.numbered && !item.numbered && /[?:？：]\**$/.test(other.marks(last.text))))) hang(last, item);
@@ -110,7 +111,7 @@ function blocks(text, other) {
     else {
       list = null; broken = false;
       if (trimmed.length <= 80 && /^(?:[^?？]{1,80}[:：]\**|\*\*[^?*]{1,80}\*\*)$/.test(other.marks(trimmed))) { under = label(trimmed); path = [...heads.map((h) => h.under), under].join("\n"); }
-      out.push(open = { text: trimmed, under, path });
+      out.push(open = { text: trimmed, under, path, section });
     }
   }
   return out;
@@ -123,9 +124,11 @@ const label = (t) => cut(clean(t.slice(0, 500)).replace(/[\s:：.]{1,20}$/, ""),
 
 const hideSpans = (text) => text.replace(SPANS, (m) => m[0] + "x".repeat(m.length - 2) + m.at(-1));
 
+const plainLinks = (text) => text.replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1").replace(INLINE_NUMBER, "$1");
+
 /** Sentences with their original words and a same-length copy where code, quotes and links say nothing. */
 function sentences(text, other) {
-  const own = text.replace(/\[([^[\]\n]{1,300})\]\([^()\n]{0,500}\)/g, "$1").replace(INLINE_NUMBER, "$1");
+  const own = plainLinks(text);
   const masked = other.marks(hideSpans(own).replace(URL_TEXT, hideUrl));
   const out = [];
   let from = 0;
@@ -247,7 +250,7 @@ function questionKind(s) {
 
 function extract(text, written) {
   const spanish = isSpanish(fold(text.slice(-MAX_TEXT))), other = elsewhere(text);
-  const all = blocks(text, other);
+  const all = blocks(text, other), flat = plainLinks(withoutCode(text)).replace(/\s+/g, " ");
   const found = [];
   const seenText = new Map(); // what was asked -> where: { [context]: ask }
   let dismissed = false;
@@ -272,7 +275,7 @@ function extract(text, written) {
 
   /** One paragraph or list item. Returns true if it used the list that follows it. */
   const read = (list, around) => {
-    let used = false;
+    let used = false, told = null; // the last thing said in it that is not a question
     // Only recommendations after this sentence? Stops at the first other one, so long paragraphs stay cheap.
     const onlyAdviceAfter = (position) => {
       for (let i = position + 1; i < list.length; i++) if (isQuestion(list[i]) || !(RECOMMENDS.test(list[i].low) || other.advice(list[i].seen))) return false;
@@ -280,6 +283,8 @@ function extract(text, written) {
     };
     list.forEach((s, position) => {
       if (found.length >= ROOM) return;
+      const said = told;
+      if (!isQuestion(s)) told = s;
       const kind = kindOfSentence(s);
       if (!kind) return;
       // "Let me know which." right after a choice is the same question again.
@@ -316,7 +321,8 @@ function extract(text, written) {
       const inline = !options && kind === "question" ? eitherOr(s) : null;
       options ??= inline;
       // The question before is no place: turning two around does not change them. Unless these same words are asked twice.
-      const near = position > 0 && (!isQuestion(list[position - 1]) || text.indexOf(s.raw) !== text.lastIndexOf(s.raw)) ? label(list[position - 1].raw) : "";
+      const words = s.raw.replace(/\s+/g, " "), before = flat.indexOf(words) === flat.lastIndexOf(words) ? said : list[position - 1];
+      const near = before ? label(before.raw) : "";
       const at = { number: around.number ?? null, context: [around.path, near].filter(Boolean).join("\n") };
       if (options) {
         recommend(options, [...list, ...(around.next ?? []), ...(inline ? [] : around.previous ?? [])]);
@@ -352,14 +358,14 @@ function extract(text, written) {
       return;
     }
     const list = sentences(block.text, other);
-    const nextItems = next?.path === block.path ? next.items : undefined; // under another heading it is about something else
+    const nextItems = next?.section === block.section ? next.items : undefined; // under another heading it is about something else
     // Items that are options (not questions of their own) belong to the paragraph above, or else below.
     const used = read(list, {
       fromEnd,
       path: block.path,
       kids: nextItems,
       labelled: nextItems?.every((i) => /^\**(?:option|opcion|opción)\b/i.test(i.text)),
-      before: prev?.items && prev.path === block.path && !taken.has(prev) ? prev.items : null,
+      before: prev?.items && prev.section === block.section && !taken.has(prev) ? prev.items : null,
       takeBack,
       next: next && !next.items ? sentences(next.text, other) : all[index + 2] && !all[index + 2].items ? sentences(all[index + 2].text, other) : null,
       previous: prev && !prev.items ? sentences(prev.text, other) : null,
