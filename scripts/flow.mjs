@@ -102,15 +102,8 @@ const range = (xs) => `${xs[Math.floor(xs.length / 2)]} s (${xs[0]}-${xs.at(-1)}
 const TEST_FILE = /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.\w+$|(^|\/)test_\w+\.py$/i;
 const TEST_CASE = /^\s*(?:(?:await\s+)?(?:test|it|t\.test)(?:\.\w+)?\s*\(|(?:async\s+)?def test_)/;
 const OFF = /\b(?:test|it|describe|suite|t)\s*\.\s*(?:skip|only|todo)\s*\(|@pytest\.mark\.(?:skip|xfail)/;
-const OFF_OPTION = /\b(?:skip|only|todo)\s*:(?!\s*false\s*(?:[,}]|$))/;
-// Mask examples in strings and comments. A conditional skip may hide the only regression on this OS.
-const JS_TEXT = /\/\/.*|\/\*.*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g;
-function disablesTest(line) {
-  const code = line.replace(JS_TEXT, ' ');
-  if (OFF.test(code)) return true;
-  // Waitdeck also passes a skip predicate to roundOf in UI tests.
-  return OFF_OPTION.test(code) && !/\bskip\s*:\s*(?:\([^()]*\)|\w+)\s*=>/.test(code);
-}
+const OFF_OPTION = /\b(?:skip|only|todo)\s*:(?!\s*false\s*[,}])/;
+const JS_TEXT = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g;
 const WAITS = /\b(?:sleep|setTimeout|waitForTimeout)\s*\(|\btimeout\s*[:=]\s*\d|\bretr(?:y|ies)\s*[:=]\s*[1-9]/i;
 const RISKY_PATH = /auth|login|permission|secret|token|password|payment|billing|invoice|migrat|\.sql$|install|daemon|\.github\/workflows|dockerfile/i;
 const RISKY_CODE = /\b(?:exec|execFile|spawn|execSync|execFileSync|spawnSync|eval)\s*\(|\bDROP TABLE|\bDELETE FROM|dangerously|rmSync\s*\(|shell\s*[:=]\s*true/i;
@@ -137,20 +130,41 @@ function change(task) {
   return [...files].filter(([f]) => !untouched(f)).map(([f, d]) => ({ file: f, ...d }));
 }
 
+// Only inspect options passed to a test. Callback data can have its own skip field.
+function disabledOptions(code) {
+  const disabled = new Set();
+  let line = 1, pos = 0;
+  for (const match of code.matchAll(/\b(?:test|it|describe|suite)\s*\((?:[^,;(){}]*,)?\s*\{[^{}]*\}/g)) {
+    if (!OFF_OPTION.test(match[0])) continue;
+    for (; pos < match.index; pos++) if (code[pos] === '\n') line++;
+    disabled.add(line);
+    for (const c of match[0]) if (c === '\n') disabled.add(++line);
+    pos += match[0].length;
+  }
+  return disabled;
+}
+
 // A changed assertion is evidence to inspect, not proof the old code failed.
-function addsCheck({ file, added, addedAt }) {
-  if (!added.length || !/\.(?:py|[cm]?[jt]sx?)$/i.test(file)) return false;
+function testChanges({ file, added, addedAt }) {
+  if (!added.length) return {};
   const python = /\.py$/i.test(file);
-  let active = false;
-  return read(file).split('\n').some((line, i) => {
+  if (!python && !/\.[cm]?[jt]sx?$/i.test(file)) return { off: added.some((l) => OFF.test(l)) };
+  // Preserve line numbers and quoted option names while hiding examples in strings and comments.
+  const code = python ? read(file) : read(file).replace(JS_TEXT, (s) =>
+    /^['"](?:skip|only|todo)['"]$/.test(s) ? s.slice(1, -1) : s.replace(/[^\n]+/g, ' '));
+  const disabled = disabledOptions(code);
+  const assertion = python ? /^\s*(?:assert\s|self\.assert\w+\s*\()/ :
+    /(?:^|=>|[;{])\s*(?:await\s+)?(?:(?:t\.)?assert(?:\.\w+)*|expect)\s*\(/;
+  let active = false, check = false;
+  for (const [i, line] of code.split('\n').entries()) {
     if (TEST_CASE.test(line)) active = true;
-    if (!active) return false;
-    if (disablesTest(line)) active = false;
-    // Untracked files are entirely new. In tracked files, identical assertions can belong to different cases.
-    if (!active || (addedAt && !addedAt.has(i + 1))) return false;
-    if (python) return /^\s*(?:assert\s|self\.assert\w+\s*\()/.test(line);
-    return /(?:^|=>|[;{])\s*(?:await\s+)?(?:(?:t\.)?assert(?:\.\w+)*|expect)\s*\(/.test(line.replace(JS_TEXT, ' '));
-  });
+    const off = disabled.has(i + 1) || OFF.test(line);
+    if (off) active = false;
+    if (addedAt && !addedAt.has(i + 1)) continue;
+    if (off) return { off: true };
+    if (active && assertion.test(line)) check = true;
+  }
+  return { check };
 }
 
 function inspect(task) {
@@ -160,7 +174,8 @@ function inspect(task) {
   const count = (key) => tests.reduce((n, f) => n + f[key].filter((l) => TEST_CASE.test(l)).length, 0);
   const fewer = count('removed') - count('added');
   if (fewer > 0) blocks.push(`${fewer} fewer test(s) than at the start`);
-  const off = tests.filter((f) => f.added.some(disablesTest)).map((f) => f.file);
+  const evidence = tests.map((f) => ({ file: f.file, ...testChanges(f) }));
+  const off = evidence.filter((f) => f.off).map((f) => f.file);
   if (off.length) blocks.push(`tests skipped or isolated in ${shown(off)}`);
   const waits = files.filter((f) => !/\.(md|txt)$/i.test(f.file) && f.added.some((l) => WAITS.test(l))).map((f) => f.file);
   if (waits.length) notes.push(`waits, time limits or retries added in ${shown(waits)}`);
@@ -173,7 +188,7 @@ function inspect(task) {
   }
   if (code.length && !tests.length) notes.push('code changed and no test did');
   if (added > 400) notes.push(`${added} lines added: can it be split or made smaller?`);
-  if (task.fix && !tests.some(addsCheck)) blocks.push('a fix with no regression test assertion');
+  if (task.fix && !evidence.some((f) => f.check)) blocks.push('a fix with no regression test assertion');
   if (task.fix && !task.test?.trim()) blocks.push('a fix with no test command');
   const spent = (Date.now() - task.at) / 60_000;
   if (task.minutes != null && spent > task.minutes) blocks.push(`over the time budget: ${Math.round(spent)} of ${task.minutes} min`);

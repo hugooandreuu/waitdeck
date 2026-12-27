@@ -90,6 +90,29 @@ describe('flow', { concurrency: 4 }, () => {
     assert.equal((await flow('finish')).code, 0);
   });
 
+  test('skip options and data in the same test are checked independently', async (t) => {
+    const { put, flow } = await repo(t);
+    const file = 'test/inline.test.cjs';
+    await flow('start', 'options', '--fix', '--test', 'node --test ' + file);
+    const base = "const test = require('node:test'), assert = require('node:assert/strict');\n";
+    for (const options of ["{ skip: true }", "{ 'skip': true }", "{\n  skip: process.platform && 'example'\n}"]) {
+      put(file, base + "test('a', " + options + ", () => { const opts = { skip: x => x }; assert.fail(); });\n");
+      assert.match((await flow('check')).out, /skipped or isolated/);
+    }
+    assert.equal((await flow('finish')).code, 1);
+    assert.equal((await flow('log')).out, '');
+  });
+
+  test('a skip field in the assertion is ordinary data', async (t) => {
+    const { put, flow } = await repo(t);
+    const file = 'test/data.test.cjs';
+    await flow('start', 'data', '--fix', '--test', 'node --test ' + file);
+    put(file, "const test = require('node:test'), assert = require('node:assert/strict');\n" +
+      "test('b', () => assert.equal(({ skip: 10 }).skip, 10));\n");
+    const result = await flow('finish');
+    assert.equal(result.code, 0, result.out);
+  });
+
   test('quoted skip examples and comments leave active tests enabled', async (t) => {
     const { put, flow } = await repo(t);
     await flow('start', 'examples', '--test', PASS);
