@@ -142,15 +142,19 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     if (session.reply === "none") return [200, { result: "unsupported", detail: null }];
     if (demo) return [200, { result: "delivered", detail: null }];
     const adapter = adapters.find((a) => a.id === session.harness);
+    const local = session.harness === "claude" || session.harness === "codex";
+    if (local && (!env.local?.[session.harness] || session.id !== id || shown.reply !== "now" ||
+        !rev || !body.attempt || body.run !== run)) return [409, { error: "changed", detail: "not_sent" }];
     // An interrupted T3 thread can also be resumed from the map, in another process: whoever notes it first is the one that sends.
     let noted;
-    if (session.harness === "t3" && session.state === "error") {
-      try { noted = claimSending(env, session, looked); }
+    if (local || (session.harness === "t3" && session.state === "error")) {
+      // A CLI can outlive the page. Never start another process for the same turn after an ambiguous result.
+      try { noted = claimSending(env, session, local ? undefined : looked); }
       catch { return [200, { result: "failed", detail: "send_failed" }]; } // what cannot be noted is not sent
       if (!noted) return [200, { result: "failed", detail: "check_thread_before_retry" }];
     }
     // An adapter that breaks halfway may have delivered it: that is not a sure failure.
-    const answer = await adapter.send(env, session.nativeId, text).catch(() => ({ result: "failed", detail: "check_thread_before_retry" }));
+    const answer = await adapter.send(local ? { ...env, target: session } : env, session.nativeId, text).catch(() => ({ result: "failed", detail: "check_thread_before_retry" }));
     noted?.(answer);
     if (cache) cache.at = -Infinity;
     return [200, { result: answer.result, detail: answer.detail ?? null }];

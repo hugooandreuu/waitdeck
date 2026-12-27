@@ -32,7 +32,8 @@ function oldMarks(env) {
  */
 export function claimSending(env, session, looked) {
   const { nativeId: id, moment, place } = session;
-  const mark = hash(id, place?.lastRun ?? revisionOf(session));
+  // A new timestamp or a title edit does not make a new CLI turn.
+  const mark = session.harness !== "t3" && moment?.turnId ? hash(session.id, moment.turnId) : hash(id, place?.lastRun ?? revisionOf(session));
   // The old file had another stand-in for a turn without a run: the map's revision, which counts the next account too.
   const older = place?.lastRun ? mark : hash(id, revisionOf({ ...session, moment: [moment, place?.nextAccount ?? null] }));
   if (oldMarks(env).some((m) => m === mark || m === older)) return null;

@@ -9,7 +9,7 @@ export const WEEK = 7 * 86_400_000;
 export const STALE = 2 * 86_400_000; // Claude Code and Codex do not say when you are done with a session
 export const UUID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
-export function run(cmd, args, { input, timeoutMs = 5_000, cwd, windowsVerbatimArguments = false } = {}) {
+export function run(cmd, args, { input, timeoutMs = 5_000, cwd, windowsVerbatimArguments = false, maxBytes = Infinity } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd, windowsVerbatimArguments, windowsHide: true, shell: false,
       stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"] });
@@ -22,12 +22,16 @@ export function run(cmd, args, { input, timeoutMs = 5_000, cwd, windowsVerbatimA
       child.stdout.destroy();
       child.stderr.destroy();
     }, timeoutMs);
-    child.stdout.on("data", (chunk) => stdout.push(chunk));
-    child.stderr.on("data", (chunk) => stderr.push(chunk));
+    const collect = (parts, chunk) => {
+      maxBytes -= chunk.length;
+      if (maxBytes >= 0) parts.push(chunk);
+    };
+    child.stdout.on("data", (chunk) => collect(stdout, chunk));
+    child.stderr.on("data", (chunk) => collect(stderr, chunk));
     child.once("error", (error) => { clearTimeout(timer); reject(error); });
     child.once("close", (code) => {
       clearTimeout(timer);
-      resolve({ code, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), timedOut });
+      resolve({ code: maxBytes < 0 ? null : code, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), timedOut });
     });
     if (child.stdin) {
       child.stdin.on("error", (error) => { if (!["EPIPE", "ERR_STREAM_DESTROYED"].includes(error.code)) reject(error); });
@@ -133,7 +137,7 @@ export function readRecentLog(file, since, cache, parse, tailBytes = 2 * 1024 * 
     // Include the preceding byte so a line aligned with the cutoff is preserved.
     const tailOffset = tailStart > 0 ? tailStart - 1 : 0;
     const tail = readSegment(fd, tailOffset, size - tailOffset, tailStart > 0, false);
-    const value = { mtimeMs, size, ino, data: null };
+    const value = { mtimeMs, size, ino, completeLine: tail.endsWith("\n"), data: null };
     try { value.data = parse(head, tail, tailStart > 0); } catch { value.data = undefined; }
     cache.set(file, value);
     return value;

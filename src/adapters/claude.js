@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { enableResume, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
-  pathName, requestText, run, session, shownTurns, STALE, textOr, unsupported, UUID, WEEK } from "./util.js";
+  pathName, requestText, run, session, shownTurns, STALE, textOr, UUID, WEEK } from "./util.js";
 
 const logs = new Map(), liveCache = new WeakMap();
 const RELEVANT = /"type"\s*:\s*"(?:user|assistant|system|custom-title|ai-title|agent-name|relocated|last-prompt)"/;
@@ -47,7 +48,8 @@ function parseLog(head, tail, partial) {
     for (const row of jsonLines(part, RELEVANT)) {
       known = true;
       if (row.entrypoint === "t3-code" || row.entrypointInherited === "t3-code") return null;
-      if (/^sdk-/.test(row.entrypoint ?? "")) return null; // `claude -p` and SDK scripts: nobody is in that conversation
+      // A CLI conversation can later contain a print-mode reply. Keep excluding SDK-only logs.
+      if (/^sdk-/.test(row.entrypoint ?? "") && !(row.entrypoint === "sdk-cli" && data.interactive)) return null;
       if (row.isSidechain) {
         if (typeof row.agentId === "string") data.sideAgents.add(row.agentId);
         continue;
@@ -64,6 +66,10 @@ function parseLog(head, tail, partial) {
         talked = true;
       }
       if (row.type === "user" || row.type === "assistant") {
+        if (row.entrypoint === "cli") data.interactive = true;
+        if (row.sessionId && data.sessionId && data.sessionId !== row.sessionId) data.mixed = true;
+        data.sessionId = row.sessionId;
+        data.turnId = row.type === "assistant" ? row.uuid : null;
         if (partial) talked = true; // the request may be in the part that is not read
         data.cwd = textOr(row.cwd) ?? data.cwd;
         data.branch = row.gitBranch || data.branch;
@@ -164,13 +170,16 @@ async function liveAgents(env, now) {
   const promise = (async () => {
     const windows = env.platform === "win32", local = join(env.home, ".local", "bin", windows ? "claude.exe" : "claude");
     // Installed with npm, on Windows it is a claude.cmd, and only cmd.exe can start one.
-    const [cmd, args, options] = existsSync(local) ? [local, ["agents", "--json"], {}] : windows ?
+    const [cmd, args, options] = env.local?.claude ? [env.local.claude, ["agents", "--json"], { cwd: env.home }] :
+      existsSync(local) ? [local, ["agents", "--json"], {}] : windows ?
       ["cmd.exe", ["/d", "/s", "/c", "claude agents --json"], { cwd: env.home }] : ["claude", ["agents", "--json"], {}];
     try {
       const result = await (env.run ?? run)(cmd, args, { ...options, timeoutMs: 3_000 });
       const rows = result.code === 0 && !result.timedOut ? parseJson(result.stdout) : null;
-      return new Map(Array.isArray(rows) ? rows.filter((row) => UUID.test(row?.sessionId ?? ""))
-        .map((row) => [row.sessionId.toLowerCase(), row]) : []);
+      const live = new Map();
+      live.verified = Array.isArray(rows) && rows.every(row => typeof row?.sessionId === "string" && UUID.test(row.sessionId));
+      if (Array.isArray(rows)) for (const row of rows) if (UUID.test(row?.sessionId ?? "")) live.set(row.sessionId.toLowerCase(), row);
+      return live;
     } catch { return new Map(); }
   })();
   liveCache.set(env, { at: now, promise });
@@ -224,7 +233,9 @@ export default {
     const root = projectsPath(env);
     if (!existsSync(root)) return [];
     const now = env.now(), active = liveAgents(env, now);
-    const found = new Map(), reader = logReader(now - WEEK, logs, parseLog, 768 * 1024);
+    if (env.fresh) await active;
+    const seen = new Set(), duplicates = new Set();
+    const found = new Map(), reader = logReader(now - WEEK, env.fresh ? new Map() : logs, parseLog, 768 * 1024);
     for (const project of entries(root)) {
       if (!project.isDirectory()) continue;
       const dir = join(root, project.name);
@@ -232,6 +243,9 @@ export default {
         if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
         const id = entry.name.slice(0, -6);
         if (!UUID.test(id)) continue;
+        if (seen.has(id.toLowerCase())) duplicates.add(id.toLowerCase());
+        seen.add(id.toLowerCase());
+        if (env.fresh && env.fresh !== id) continue;
         const file = join(dir, entry.name);
         const log = reader.read(file), previous = found.get(id);
         if (log && (!previous || previous.log.mtimeMs < log.mtimeMs)) found.set(id, { file, log });
@@ -239,7 +253,14 @@ export default {
     }
     reader.finish();
     const live = await active;
-    return eachLog([...found], ([id, { file, log }]) => sessionFromLog(id, file, log, live.get(id.toLowerCase()), now));
+    return eachLog([...found], ([id, { file, log }]) => {
+      const agent = live.get(id.toLowerCase()), s = sessionFromLog(id, file, log, agent, now), data = log.data;
+      if (live.verified && !agent && !duplicates.has(id.toLowerCase()) && data.interactive && !data.mixed &&
+          data.sessionId === id && data.turns.at(-1)?.state === "done")
+        enableResume(env, s, file, log, data.turnId);
+      return s;
+    });
   },
-  async send() { return unsupported(); },
+  async read(env, id) { return (await this.list({ ...env, fresh: id })).find(s => s.nativeId === id); },
+  async send(env, id, text) { return resume(env, "claude", id, text); },
 };

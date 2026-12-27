@@ -12,13 +12,16 @@ See every coding agent you have running and what each one needs from you.
 
   waitdeck                   open the deck in your browser
   waitdeck --demo            the same with invented sessions
-  waitdeck --allow-replies   let the page send your answers to agents that accept them
+  waitdeck --allow-replies   let the page send replies to T3 Code
+  waitdeck --allow-replies --resume-here
+                            also resume finished Claude Code and Codex CLI chats
+                            in this trusted folder. Close them elsewhere first.
 
   --port <n>   port to use (default 4747)
   --no-open    do not open the browser, only print the link
   --version, --help
 
-Read-only unless you pass --allow-replies. Nothing leaves this computer.`;
+Read-only unless you pass --allow-replies. Sending can use your provider quota.`;
 
 const fail = (text) => { console.error(text); process.exit(1); };
 
@@ -31,6 +34,7 @@ try {
     allowNegative: true,
     options: {
       demo: { type: "boolean", default: false }, "allow-replies": { type: "boolean", default: false },
+      "resume-here": { type: "boolean", default: false },
       open: { type: "boolean", default: true }, port: { type: "string", default: "4747" },
       version: { type: "boolean", short: "v" }, help: { type: "boolean", short: "h" },
     },
@@ -40,6 +44,7 @@ try {
 }
 if (options.help) { console.log(HELP); process.exit(0); }
 if (options.version) { console.log(version); process.exit(0); }
+if (options["resume-here"] && !options["allow-replies"]) fail("--resume-here requires --allow-replies.");
 const port = Number(options.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) fail("--port must be a number between 0 and 65535.");
 
@@ -50,6 +55,11 @@ const { demoSessions } = await import("../src/demo.js");
 
 const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run,
   claudeHome: process.env.CLAUDE_CONFIG_DIR, codexHome: process.env.CODEX_HOME };
+if (options["resume-here"] && !options.demo) {
+  const { localTools } = await import("../src/adapters/resume.js");
+  env.local = localTools(process.cwd(), process.env.PATH, env.home);
+  console.log(`Resume here: ${env.local.cwd} (${["claude", "codex"].filter(k => env.local[k]).join(", ") || "no native CLI found"}). Close chats elsewhere before replying. This may use quota.`);
+}
 const demo = options.demo && {
   adapters: adapters.map(({ id, name }) => ({ id, name, found: true, detail: null, error: null })),
   sessions: demoSessions,
