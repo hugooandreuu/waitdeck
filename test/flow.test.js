@@ -12,12 +12,17 @@ const exec = promisify(execFile);
 
 const FLOW = process.env.FLOW_SCRIPT ?? fileURLToPath(new URL('../scripts/flow.mjs', import.meta.url));
 
-async function repo(t, prefix = 'flow-') {
+async function repo(t, prefix = 'flow-', inherited = process.env) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-  const git = (...a) => exec('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', ...a], { cwd: dir, windowsHide: true });
+  // A hook can point even a fresh git init or a nested flow command at the caller's repository.
+  const env = Object.fromEntries(Object.entries(inherited).filter(([key]) => !/^GIT_/i.test(key)));
+  env.GIT_CONFIG_GLOBAL = join(dir, '.git', 'fixture-global-config');
+  env.GIT_CONFIG_NOSYSTEM = '1';
+  const options = { cwd: dir, env, windowsHide: true };
+  const git = (...a) => exec('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', ...a], options);
   const put = (f, text) => { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), text); };
-  const flow = (...a) => exec(process.execPath, [FLOW, ...a], { cwd: dir, windowsHide: true }).then((r) => ({ code: 0, out: r.stdout + r.stderr }), (e) => ({ code: e.code, out: e.stdout + e.stderr }));
+  const flow = (...a) => exec(process.execPath, [FLOW, ...a], options).then((r) => ({ code: 0, out: r.stdout + r.stderr }), (e) => ({ code: e.code, out: e.stdout + e.stderr }));
   put('src/a.js', 'export const a = 1;\n');
   put('test/a.test.js', "test('one', () => {});\ntest('two', () => {});\n");
   await git('init', '-q', '-b', 'work'); await git('add', '-A'); await git('commit', '-qm', 'x');
@@ -28,6 +33,23 @@ const PASS = 'node -e "process.exit(0)"', FAIL = 'node -e "process.exit(1)"';
 
 // Each test has its own repository, so they run side by side.
 describe('flow', { concurrency: 4 }, () => {
+  test('a Git hook cannot redirect a fixture or the flow to its own index', async (t) => {
+    const caller = await repo(t);
+    caller.put('staged.txt', 'keep\n');
+    await caller.git('add', 'staged.txt');
+    const staged = () => caller.git('ls-files', '--stage').then((r) => r.stdout);
+    const before = await staged();
+    const { flow, put } = await repo(t, 'flow-child-', {
+      ...process.env, GIT_INDEX_FILE: join(caller.put.dir, '.git', 'index'),
+    });
+    assert.equal(await staged(), before);
+    assert.equal((await flow('start', 'child', '--test', PASS)).code, 0);
+    put('src/a.js', 'export const a = 2;\n');
+    assert.match((await flow('finish')).out, /1 file\(s\), \+1 -1/);
+    assert.equal(await staged(), before);
+    assert.equal((await caller.flow('log')).out, '');
+  });
+
   test('a clean change goes from start to the log, commits included', async (t) => {
     const { git, put, flow } = await repo(t);
     assert.equal((await flow('start', 'a is 2', '--test', PASS)).code, 0);
@@ -51,6 +73,44 @@ describe('flow', { concurrency: 4 }, () => {
     assert.match(c.out, /skipped or isolated/);
     assert.equal((await flow('finish')).code, 1);
     assert.match((await flow('finish', '--because', 'merged')).out, /merged/);
+  });
+
+  test('conditional skips cannot be the only evidence for a fix', async (t) => {
+    const { put, flow } = await repo(t);
+    const file = 'test/conditional.test.cjs';
+    await flow('start', 'fix', '--fix', '--test', 'node --test ' + file);
+    const base = "const test = require('node:test'), assert = require('node:assert/strict');\n";
+    put(file, base + "test('regression', { skip: process.platform === '" + process.platform + "' && 'example' }, () => assert.fail());\n");
+    const check = await flow('check');
+    assert.equal(check.code, 1, check.out);
+    assert.match(check.out, /skipped or isolated/);
+    assert.equal((await flow('finish')).code, 1);
+    assert.equal((await flow('log')).out, '');
+    put(file, base + "test('regression', { skip: false }, () => assert.equal(2 + 2, 4));\n");
+    assert.equal((await flow('finish')).code, 0);
+  });
+
+  test('quoted skip examples and comments leave active tests enabled', async (t) => {
+    const { put, flow } = await repo(t);
+    await flow('start', 'examples', '--test', PASS);
+    put('test/example.test.js', "const example = \"test.skip('one', () => {});\";\n// test.only('example')\n");
+    assert.equal((await flow('check')).code, 0);
+    put('test/example.test.js', "assert.deepEqual(ids({ skip: (s) => s.id === 'rush' }), ['mid']);\n");
+    assert.equal((await flow('check')).code, 0);
+  });
+
+  test('an assertion added inside an already skipped test cannot prove a fix', async (t) => {
+    const { git, put, flow } = await repo(t);
+    const file = 'test/old.test.cjs';
+    const head = "const test = require('node:test'), assert = require('node:assert/strict');\ntest('old', { skip: true }, () => {\n";
+    put(file, head + "});\n");
+    await git('add', file);
+    await git('commit', '-qm', 'existing skip');
+    await flow('start', 'fix', '--fix', '--test', 'node --test ' + file);
+    put(file, head + "  assert.fail();\n});\n");
+    assert.match((await flow('check')).out, /no regression test/);
+    put(file, head + "});\ntest('active', () => assert.equal(2 + 2, 4));\n");
+    assert.equal((await flow('finish')).code, 0);
   });
 
   test('failing tests keep the task open', async (t) => {
@@ -77,6 +137,15 @@ describe('flow', { concurrency: 4 }, () => {
     put('src/login.js', '1\n');
     assert.match((await flow('check')).out, /independent review: src\/login\.js/);
     assert.match((await flow('finish')).out, /review: PENDING/);
+  });
+
+  test('execFileSync requests independent review and stays pending in the log', async (t) => {
+    const { put, flow } = await repo(t);
+    await flow('start', 'run', '--test', PASS);
+    put('src/run.js', "execFileSync(process.execPath, ['-v']);\n");
+    assert.match((await flow('check')).out, /independent review: src\/run\.js/);
+    assert.match((await flow('finish')).out, /review: PENDING/);
+    assert.match((await flow('log')).out, /review pending/);
   });
 
   test('dependencies, waits and untested code are pointed out', async (t) => {

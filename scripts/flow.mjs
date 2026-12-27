@@ -101,33 +101,56 @@ const range = (xs) => `${xs[Math.floor(xs.length / 2)]} s (${xs[0]}-${xs.at(-1)}
 
 const TEST_FILE = /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.\w+$|(^|\/)test_\w+\.py$/i;
 const TEST_CASE = /^\s*(?:(?:await\s+)?(?:test|it|t\.test)(?:\.\w+)?\s*\(|(?:async\s+)?def test_)/;
-const OFF = /\b(?:test|it|describe|suite)\.(?:skip|only|todo)\s*\(|\b(?:skip|only|todo):\s*(?:true|['"`])|@pytest\.mark\.(?:skip|xfail)/;
+const OFF = /\b(?:test|it|describe|suite|t)\s*\.\s*(?:skip|only|todo)\s*\(|@pytest\.mark\.(?:skip|xfail)/;
+const OFF_OPTION = /\b(?:skip|only|todo)\s*:(?!\s*false\s*(?:[,}]|$))/;
+// Mask examples in strings and comments. A conditional skip may hide the only regression on this OS.
+const JS_TEXT = /\/\/.*|\/\*.*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g;
+function disablesTest(line) {
+  const code = line.replace(JS_TEXT, ' ');
+  if (OFF.test(code)) return true;
+  // Waitdeck also passes a skip predicate to roundOf in UI tests.
+  return OFF_OPTION.test(code) && !/\bskip\s*:\s*(?:\([^()]*\)|\w+)\s*=>/.test(code);
+}
 const WAITS = /\b(?:sleep|setTimeout|waitForTimeout)\s*\(|\btimeout\s*[:=]\s*\d|\bretr(?:y|ies)\s*[:=]\s*[1-9]/i;
 const RISKY_PATH = /auth|login|permission|secret|token|password|payment|billing|invoice|migrat|\.sql$|install|daemon|\.github\/workflows|dockerfile/i;
-const RISKY_CODE = /\b(?:exec|execFile|spawn|execSync|spawnSync|eval)\s*\(|\bDROP TABLE|\bDELETE FROM|dangerously|rmSync\s*\(|shell\s*[:=]\s*true/i;
+const RISKY_CODE = /\b(?:exec|execFile|spawn|execSync|execFileSync|spawnSync|eval)\s*\(|\bDROP TABLE|\bDELETE FROM|dangerously|rmSync\s*\(|shell\s*[:=]\s*true/i;
 
 // Everything since the start, committed or not, minus files that were already changed by someone else.
 function change(task) {
   const untouched = (f) => task.dirty[f] !== undefined && task.dirty[f] === hash(f);
   const files = new Map();
-  let file, inHunk = false;
+  let file, line = null;
   for (const l of git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--unified=0', task.base).split('\n')) {
-    if (l.startsWith('diff --git ')) { file = l.slice(l.lastIndexOf(' b/') + 3); inHunk = false; files.set(file, { added: [], removed: [] }); }
-    else if (l.startsWith('@@')) inHunk = true;
-    else if (inHunk && l[0] === '+') files.get(file).added.push(l.slice(1));
-    else if (inHunk && l[0] === '-') files.get(file).removed.push(l.slice(1));
+    if (l.startsWith('diff --git ')) {
+      file = l.slice(l.lastIndexOf(' b/') + 3);
+      line = null;
+      files.set(file, { added: [], removed: [], addedAt: TEST_FILE.test(file) ? new Set() : null });
+    } else if (l.startsWith('@@')) line = Number(l.match(/\+(\d+)/)[1]);
+    else if (line !== null && l[0] === '+') {
+      files.get(file).addedAt?.add(line);
+      files.get(file).added.push(l.slice(1));
+      line++;
+    } else if (line !== null && l[0] === '-') files.get(file).removed.push(l.slice(1));
+    else if (line !== null && l[0] === ' ') line++;
   }
   for (const f of lines(git('ls-files', '--others', '--exclude-standard'))) files.set(f, { added: lines(read(f)), removed: [] });
   return [...files].filter(([f]) => !untouched(f)).map(([f, d]) => ({ file: f, ...d }));
 }
 
 // A changed assertion is evidence to inspect, not proof the old code failed.
-function addsCheck({ file, added }) {
-  if (!added.length || !lines(read(file)).some((line) => TEST_CASE.test(line))) return false;
-  if (/\.py$/i.test(file)) return added.some((line) => /^\s*(?:assert\s|self\.assert\w+\s*\()/.test(line));
-  if (!/\.[cm]?[jt]sx?$/i.test(file)) return false;
-  return added.some((line) => !/^\s*(?:\/\/|\/\*|\*)/.test(line) &&
-    /(?:^|=>|[;{])\s*(?:await\s+)?(?:(?:t\.)?assert(?:\.\w+)*|expect)\s*\(/.test(line));
+function addsCheck({ file, added, addedAt }) {
+  if (!added.length || !/\.(?:py|[cm]?[jt]sx?)$/i.test(file)) return false;
+  const python = /\.py$/i.test(file);
+  let active = false;
+  return read(file).split('\n').some((line, i) => {
+    if (TEST_CASE.test(line)) active = true;
+    if (!active) return false;
+    if (disablesTest(line)) active = false;
+    // Untracked files are entirely new. In tracked files, identical assertions can belong to different cases.
+    if (!active || (addedAt && !addedAt.has(i + 1))) return false;
+    if (python) return /^\s*(?:assert\s|self\.assert\w+\s*\()/.test(line);
+    return /(?:^|=>|[;{])\s*(?:await\s+)?(?:(?:t\.)?assert(?:\.\w+)*|expect)\s*\(/.test(line.replace(JS_TEXT, ' '));
+  });
 }
 
 function inspect(task) {
@@ -137,7 +160,7 @@ function inspect(task) {
   const count = (key) => tests.reduce((n, f) => n + f[key].filter((l) => TEST_CASE.test(l)).length, 0);
   const fewer = count('removed') - count('added');
   if (fewer > 0) blocks.push(`${fewer} fewer test(s) than at the start`);
-  const off = tests.filter((f) => f.added.some((l) => OFF.test(l))).map((f) => f.file);
+  const off = tests.filter((f) => f.added.some(disablesTest)).map((f) => f.file);
   if (off.length) blocks.push(`tests skipped or isolated in ${shown(off)}`);
   const waits = files.filter((f) => !/\.(md|txt)$/i.test(f.file) && f.added.some((l) => WAITS.test(l))).map((f) => f.file);
   if (waits.length) notes.push(`waits, time limits or retries added in ${shown(waits)}`);
