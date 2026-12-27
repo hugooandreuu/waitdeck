@@ -34,6 +34,7 @@ const FRESH_MS = 1_000;
 const LOOK_MS = 15_000;
 
 export const newToken = () => randomBytes(32).toString("base64url");
+const isCli = id => typeof id === "string" && /^(claude|codex):/.test(id);
 const mayHaveGone = ([, { result, detail }]) => result === "delivered" || result === "queued" || detail === "check_thread_before_retry";
 const digest = (s) => createHash("sha256").update(s).digest();
 
@@ -68,28 +69,31 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     return pending;
   }
 
-  /** The same try asked twice (a page reloaded while it was sending) gets the first answer, not a second message. */
-  async function sendOnce(body) {
-    const { id, text, attempt, run: seen } = body ?? {};
-    // The page was looking at the server before this one, whose tries are not known here: it has to look again.
+  const processing = [202, { result: "pending" }];
+  /** A duplicate try gets the first answer, even if it is still pending. */
+  async function sendOnce(body, background) {
+    const { id, text, attempt, run: seen, rev } = body ?? {};
     if (seen !== undefined && seen !== run) return [409, { error: "changed" }];
     if (attempt === undefined) return sendAlone(body);
     if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
     const known = tries.get(attempt), mark = digest(JSON.stringify([id, text])).toString("base64");
-    if (known) return known.mark === mark ? known.answer : [409, { error: "attempt_reused" }];
-    const mine = { mark, id, rev: body.rev, answer: sendAlone(body) };
-    tries.set(attempt, mine);
-    try {
-      const answer = await mine.answer;
-      // What surely did not go out can be tried again. What may have gone out keeps its answer for as long as this runs: it
-      // takes a few bytes, and forgetting it could send it twice. So does what was told "not sent": the page answers again
-      // with a new try, and this one, repeated once the session is back where it was, would be a second message.
-      if (!mayHaveGone(answer) && answer[1].detail !== "not_sent") tries.delete(attempt);
-    } catch (e) {
-      tries.delete(attempt);
-      throw e;
+    if (known) {
+      if (known.mark !== mark) return [409, { error: "attempt_reused" }];
+      if (known.rev !== rev) return [409, { error: "changed" }];
+      return background && known.pending ? processing : known.answer;
     }
-    return mine.answer;
+    const mine = { mark, id, rev, pending: true };
+    // Only the adapter may deliver a reply. A 202 merely says the attempt can be looked up.
+    mine.answer = sendAlone(body).catch(() => [200, { result: "failed", detail: "check_thread_before_retry" }]).then(answer => {
+      mine.pending = false;
+      // A late CLI receipt must still describe the original try, even after a definite failure.
+      // The page assigns a fresh number to the next explicit send.
+      const keepReceipt = isCli(id) && seen === run && typeof rev === "string";
+      if (!keepReceipt && !mayHaveGone(answer) && answer[1].detail !== "not_sent") tries.delete(attempt);
+      return answer;
+    });
+    tries.set(attempt, mine);
+    return background ? processing : mine.answer;
   }
 
   /**
@@ -108,7 +112,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       if (gone.get(key) !== before) continue;
       if (!answer || !mayHaveGone(answer)) { gone.delete(key); continue; }
       // A CLI turn cannot be repeated after an uncertain delivery. The competing tab's own text never went out.
-      if (answer[1].detail !== "check_thread_before_retry" || (before.text !== body.text && /^(claude|codex):/.test(id))) return [409, { error: "changed", detail: "not_sent" }];
+      if (answer[1].detail !== "check_thread_before_retry" || (before.text !== body.text && isCli(id))) return [409, { error: "changed", detail: "not_sent" }];
       // The person looked before this request: if the try was still going out then, what they saw proves nothing.
       if (before.settled && before.settled < arrived && typeof over === "string" && (over === before.attempt || before.told.has(over))) { looked = before.at; letGo(before); break; }
       if (attempt !== before.attempt) before.told.add(attempt);
@@ -202,15 +206,17 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       if (body === null) return json(413, { error: "too_large" });
       let data;
       try { data = JSON.parse(body); } catch { return json(400, { error: "bad_request" }); }
+      const background = req.headers.prefer === "respond-async" && isCli(data?.id) && data.run === run && typeof data.rev === "string";
       if (path === "/api/receipt") {
         // A reloaded tab may wait for a known try. Missing receipts must never start a send.
         const known = tries.get(data?.attempt);
         if (!known || data.run !== run || data.id !== known.id || data.rev !== known.rev)
           return json(404, { error: "unknown_attempt" });
+        if (background && known.pending) return json(...processing);
         const [code, { result, detail, error }] = await known.answer;
         return json(code, { result, detail, error });
       }
-      return json(...(await sendOnce(data)));
+      return json(...(await sendOnce(data, background)));
     }
     return json(404, { error: "not_found" });
   }

@@ -198,6 +198,31 @@ test("starting and reopening a round from a card respects project, agent and sea
   assert.deepEqual(trackTitles(p2), ["Alpha One"]);
 });
 
+test("a session moved to another project at preflight cannot receive a filtered reply", async () => {
+  const w = world([make("one", { lastText: "Should I deploy the app?" }), make("two", { project: "beta" })]);
+  const p = await w.open();
+  p.type("[data-act=project]", "alpha");
+  p.press("round", "t3:one"); p.press("pick", "yes"); p.press("confirm"); p.wait(1000);
+  w.sessions[0].project = "beta";
+  p.press("deliver"); await settle();
+  assert.deepEqual(p.sent(), []);
+  assert.equal(p.find(".reply2 textarea").value, "Yes");
+  assert.ok(!p.act("deliver"));
+});
+
+test("the next question cannot escape the current search during a refresh", async () => {
+  const w = world([make("one", { lastText: "Should I deploy the app?" }), make("two", { lastText: "Should I deploy the server?" })]);
+  const p = await w.open();
+  p.type("#q", "deploy");
+  p.press("round", "t3:one");
+  w.sessions[1] = make("two", { lastText: "Should I remove the cache?" });
+  await p.poll();
+  p.press("skip");
+  assert.ok(p.find(".over"));
+  assert.doesNotMatch(p.text(), /remove the cache/);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("the round identifies the target branch when two sessions have the same title", async () => {
   const title = "Release";
   const p = await world([

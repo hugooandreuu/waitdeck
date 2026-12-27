@@ -76,13 +76,13 @@ function fixture(t, adapter, options = {}) {
     const state = await (await fetch(origin + "/api/state", { headers })).json();
     assert.ok(state.sessions, JSON.stringify(state));
     const [s] = state.sessions;
-    const post = async (overrides = {}) => {
+    const post = async (overrides = {}, extra = {}) => {
       const body = JSON.stringify({ id: s.id, rev: s.rev, run: state.run, text, attempt: "first", ...overrides });
-      return (await fetch(origin + "/api/send", { method: "POST", headers, body })).json();
+      return (await fetch(origin + "/api/send", { method: "POST", headers: { ...headers, ...extra }, body })).json();
     };
-    const receipt = async (overrides = {}) => {
+    const receipt = async (overrides = {}, extra = {}) => {
       const body = JSON.stringify({ id: s.id, rev: s.rev, run: state.run, attempt: "first", ...overrides });
-      return fetch(origin + "/api/receipt", { method: "POST", headers, body });
+      return fetch(origin + "/api/receipt", { method: "POST", headers: { ...headers, ...extra }, body });
     };
     return { s, post, receipt };
   }
@@ -173,6 +173,37 @@ test("Claude checks for a live session again and refuses malformed activity data
     assert.notEqual((await post()).result, "delivered");
     assert.equal(f.calls.length, 0);
   }
+});
+
+test("a long CLI turn frees the HTTP connection for state, reload and a competing tab", async t => {
+  const turn = Promise.withResolvers(), prefer = { Prefer: "respond-async" };
+  const f = fixture(t, claude, { result: turn.promise }), { post, receipt } = await f.open();
+  const ok = { code: 0, stdout: JSON.stringify({ type: "result", session_id: id, subtype: "success", is_error: false }) };
+  const timer = setTimeout(() => turn.resolve(ok), 3000);
+  t.after(() => { clearTimeout(timer); turn.resolve(ok); });
+  assert.deepEqual(await post({}, prefer), { result: "pending" });
+  assert.equal((await receipt({}, prefer)).status, 202);
+  assert.deepEqual(await post({}, prefer), { result: "pending" });
+  assert.deepEqual(await post({ attempt: "second", text: "Other tab" }, prefer), { result: "pending" });
+  assert.equal((await receipt({ attempt: "second" }, prefer)).status, 202);
+  turn.resolve(ok);
+  assert.equal((await (await receipt()).json()).result, "delivered");
+  assert.equal((await post({ rev: "newer" }, prefer)).error, "changed");
+  const other = await receipt({ attempt: "second" });
+  assert.equal(other.status, 409);
+  assert.equal((await other.json()).detail, "not_sent");
+  assert.equal(f.calls.length, 1);
+});
+
+test("a negative CLI receipt remains available after the adapter has already failed", async t => {
+  const f = fixture(t, codex, { change: true }), { post, receipt } = await f.open();
+  assert.equal((await post()).detail, "send_failed");
+  const late = await receipt();
+  assert.equal(late.status, 200);
+  assert.equal((await late.json()).detail, "send_failed");
+  assert.equal((await post({ text: "different" })).error, "attempt_reused");
+  assert.equal((await post()).detail, "send_failed");
+  assert.equal(f.calls.length, 1);
 });
 
 test("a second tab cannot claim the first tab's uncertain CLI delivery after a reload", async t => {

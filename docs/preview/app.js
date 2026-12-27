@@ -527,9 +527,9 @@
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
   function leftover(s) {
     const rec = S.said[s.id], lost = [...arr(rec?.lost)];
-    if (rec && !s.asks.length) {
+    if (rec && (!s.asks.length || recordOf(s)?.cardHow)) {
       for (const q of arr(rec.asks)) { const a = !usedUp(rec, q) && answerText(q, rec.a[q.id], rec.lang); if (a) lost.push({ q: q.text, a }); }
-      if (rec.text && !DONE.has(rec.how)) lost.push({ q: T.round.yourReply, a: rec.text });
+      if (rec.text && rec.text !== rec.spent && !DONE.has(rec.how)) lost.push({ q: T.round.yourReply, a: rec.text });
     }
     return lost.length > 0 && lostList(lost, s.id);
   }
@@ -611,7 +611,7 @@
   function strip({ s, r }) {
     return { id: s.id, sig: sigOf(s), asks: openAsks(s), all: s.all ?? s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: s.project, branch: s.branch, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
   }
-  const liveOf = (e) => view().all.find((x) => x.s.id === e.id);
+  const liveOf = (e) => view().near.find((x) => x.s.id === e.id);
   // null | "gone" | "working" | "new" | "moved"
   function changed(e) {
     const x = liveOf(e), s = x?.s;
@@ -797,11 +797,12 @@
     if (text.length > MAX_REPLY) return say(T.tooLong);
     if (demoMode()) return finish(e, "demo", T.round.demoSent);
     if (!checkResume(s)) return;
+    const run = S.data.run;
     R.busy = "send"; R.hint = ""; keepSaid(); render();
     await load(); // a last look, so that it does not go out on top of something the agent has just said
     let got = "";
     const current = sessionOf(e.id);
-    if (!S.problem && current && canReply(current) && (doubt ? doubtOf(e.id) === "retry" : !changed(e))) {
+    if (!S.problem && S.data.run === run && current && canReply(current) && (doubt ? doubtOf(e.id) === "retry" : !changed(e))) {
       if (native(s)) return sendCli(R, e, s, text);
       got = await post(e.id, text, e.sig, true);
     }
@@ -823,7 +824,7 @@
     const got = await receipt;
     S.sending.delete(e.id);
     const ok = got === "sent" || got === "queued";
-    e.how = ok ? got : "left";
+    e.how = ok ? got : doubtOf(e.id) ? "unknown" : "left";
     if (ok && S.said[e.id]?.sig === e.sig) {
       S.said[e.id].how = got;
       keepSaid();
@@ -961,7 +962,7 @@
     const skipped = R.queue.filter((e) => e.how !== "gone").flatMap((e) => e.asks.filter((ask) => !answered(e, ask))).length, open = countAsks(pending(view()));
     const parts = [[many("sent", "queued"), T.round.nSent], [many("demo"), T.round.nDemo], [many("copied"), T.round.nCopied], [many("left"), T.round.nLeft], [skipped, T.round.nSkipped], [many("gone"), T.round.nGone]].filter(([n]) => n).map(([n, f]) => f(n));
     return h("section.over", { k: "over", "data-dir": R.dir }, h("h2", { id: "rq", tabindex: "-1" }, T.round.over), h("p", null, parts.length ? `${cap(parts.join(", "))}.` : "", many("demo") > 0 && ` ${T.round.demoSent}`),
-      h("ol.pile", null, R.queue.map((e) => h("li", { k: e.id, class: `was-${e.how}` }, h("span.stub", null, e.how === "sending" ? T.sending : T.round.how[e.how] ?? ""), h("b", null, e.title),
+      h("ol.pile", null, R.queue.map((e) => h("li", { k: e.id, class: `was-${e.how}` }, h("span.stub", null, e.how === "sending" ? T.sending : e.how === "unknown" ? T.unknown : T.round.how[e.how] ?? ""), h("b", null, e.title),
         h("span", null, e.how === "gone" ? "" : T.round.nOf(e.asks.filter((ask) => answered(e, ask)).length, e.asks.length))))),
       h("div.moves", null, button("leave", { class: "send" }, T.round.toBoard), open > 0 && button("round", null, T.round.stillOpen(open))));
   }
@@ -1115,15 +1116,26 @@
 
   // Allow for CLI startup and the 30-minute turn limit. After a reload, only look up a receipt.
   const CLI_WAIT = 33 * MIN;
+  // Long generations must not occupy every HTTP/1 connection to the local server.
+  async function receipt(id, t) {
+    const signal = AbortSignal.timeout(CLI_WAIT);
+    const body = JSON.stringify({ id, attempt: t.n, rev: t.rev, run: t.run });
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token}`, Prefer: "respond-async" };
+    for (;;) {
+      const r = await fetch("api/receipt", { method: "POST", headers, body, signal });
+      if (r.status !== 202) return r;
+      await r.json();
+      await new Promise(resolve => setTimeout(resolve, 2500));
+    }
+  }
   async function recoverReceipt(id, t) {
     S.sending.add(id);
     let delivered = false, declined = false;
     try {
-      const r = await fetch("api/receipt", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token}` },
-        body: JSON.stringify({ id, attempt: t.n, rev: t.rev, run: t.run }), signal: AbortSignal.timeout(CLI_WAIT) });
+      const r = await receipt(id, t);
       const res = await r.json();
       delivered = r.ok && res?.result === "delivered";
-      declined = (r.status === 409 && res?.detail === "not_sent") ||
+      declined = (r.status === 404 && res?.error === "unknown_session") || (r.status === 409 && res?.detail === "not_sent") ||
         (r.ok && (res?.detail === "send_failed" || res?.result === "unsupported"));
     } catch { /* An unknown receipt stays in doubt. */ }
     S.sending.delete(id);
@@ -1153,7 +1165,20 @@
     }
     let res = null, code = 0;
     try {
-      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over }), signal: AbortSignal.timeout(t.cli ? CLI_WAIT : 60_000) });
+      const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` };
+      if (t.cli) headers.Prefer = "respond-async";
+      const body = JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over });
+      let r = await fetch("api/send", { method: "POST", headers, body, signal: AbortSignal.timeout(60_000) });
+      if (t.cli && r.status === 202) {
+        await r.json();
+        r = await receipt(id, t);
+        if (!r.ok && r.status !== 409) {
+          const problem = await r.json();
+          if (r.status !== 404 || problem?.error !== "unknown_session") return "unknown";
+          settle(null);
+          return "changed";
+        }
+      }
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     if (!code || (code === 200 && !res?.result)) return "unknown";
@@ -1322,7 +1347,10 @@
     },
     dropLost: (d) => {
       if (!d.id) { delete record(here().e).lost; keepSaid(); render(); return focusRound(); }
-      if (arr(sessionOf(d.id)?.asks).length) delete S.said[d.id].lost; else delete S.said[d.id]; // nothing is asked now: it was all shown there
+      const rec = S.said[d.id], s = sessionOf(d.id);
+      if (s && recordOf(s)?.cardHow) S.said[d.id] = { sig: rec.sig, asks: rec.asks, lang: rec.lang, a: {}, cardHow: rec.cardHow };
+      else if (arr(s?.asks).length) delete rec.lost;
+      else delete S.said[d.id];
       keepSaid(); render(); headOf(d.id)?.focus({ preventScroll: true });
     },
     copy: () => copyReply(false),

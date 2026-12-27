@@ -10,6 +10,7 @@
     "start": "node bin/waitdeck.js",
     "demo": "node bin/waitdeck.js --demo",
     "test": "node --test",
+    "check:031": "node scripts/check-031.mjs",
     "build:preview": "node scripts/build-preview.js"
   },
   "keywords": ["coding-agents", "claude-code", "codex", "t3-code", "dashboard", "local-first"],

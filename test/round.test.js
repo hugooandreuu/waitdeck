@@ -87,6 +87,83 @@ test("a CLI that becomes read-only at the last look receives nothing", async () 
   assert.equal(p.find(".q textarea").value, "Yes");
 });
 
+test("a different reply from the card leaves the unsent round draft accessible after reload", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  p.type(".reply2 textarea", "Keep this private draft");
+  p.press("leave"); p.press("toggle", "t3:alpha");
+  p.type(".reply textarea", "Just check the build");
+  p.submit(".reply"); await settle();
+  assert.deepEqual(p.sent().map(x => x.text), ["Just check the build"]);
+  const q = await w.open({ session: p.session });
+  q.press("toggle", "t3:alpha");
+  assert.match(q.find(".lost")?.textContent ?? "", /Keep this private draft/);
+  assert.ok(q.press("dropLost"));
+  assert.ok(!q.find(".lost"));
+  assert.ok(!q.find(".go-round"));
+  assert.match(q.text(), /Sent/);
+  assert.deepEqual(q.sent(), []);
+});
+
+test("several pending receipts keep a card locked until completion without resubmitting", async () => {
+  const id = "codex:alpha", w = world({ ...A(), harness: "codex", id }), ticks = [];
+  let checks = 0;
+  const p = await w.open({ confirm: () => true,
+    timer: (fn, ms) => ms === 2500 ? ticks.push(fn) : setTimeout(fn, ms),
+    server: path => {
+      if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
+      if (path === "api/receipt" && ++checks > 2) return { json: { result: "delivered" } };
+      return { status: 202, json: { result: "pending" } };
+    },
+  });
+  p.press("toggle", id);
+  p.type(".reply textarea", "Keep this until delivered");
+  p.submit(".reply"); await settle();
+  for (let n = 1; n <= 2; n++) {
+    assert.equal(checks, n);
+    assert.ok(p.find(".reply textarea").hasAttribute("readonly"));
+    assert.equal(p.find(".reply textarea").value, "Keep this until delivered");
+    p.submit(".reply"); ticks.shift()(); await settle();
+  }
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.find(".reply textarea").value, "");
+  assert.equal(ticks.length, 0);
+});
+
+test("a pending CLI response is checked without resending the text, even after reload", async () => {
+  const id = "claude:alpha", w = world({ ...A(), harness: "claude", id }), g = gate();
+  let checks = 0;
+  const server = async path => {
+    if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
+    if (path === "api/send") return { status: 202, json: { result: "pending" } };
+    if (++checks === 1) { await g.wait; throw new Error("old page closed"); }
+    return { json: { result: "delivered" } };
+  };
+  const p = await w.open({ server, confirm: () => true });
+  await toReply(p, id);
+  p.press("deliver"); await settle();
+  assert.equal(checks, 1);
+  assert.match(p.find(".over").textContent, /Sending/);
+  const q = await w.open({ server, session: p.session });
+  assert.equal(checks, 2);
+  assert.deepEqual(q.sent(), []);
+  assert.ok(!("text" in q.calls.find(([key]) => key === "api/receipt")[1]));
+  assert.equal(JSON.parse(q.session.getItem("waitdeck.round"))[id].how, "sent");
+  g.free(); await settle();
+});
+
+test("a CLI confirmed before a server restart is not sent on the replacement run", async () => {
+  const id = "claude:alpha", w = world({ ...A(), harness: "claude", id });
+  let run = "first";
+  const p = await w.open({ confirm: () => true, server: path => path === "api/state"
+    ? { json: stateOf(w.sessions, { run }) } : w.onSend() });
+  await toReply(p, id);
+  run = "replacement";
+  p.press("deliver"); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.equal(p.find(".q textarea").value, "Yes");
+});
+
 test("a dropped CLI request never offers to start another turn automatically", async () => {
   const id = "codex:alpha", w = world({ ...A(), harness: "codex", id });
   const p = await w.open({ confirm: () => true });
@@ -109,6 +186,7 @@ test("a slow CLI failure keeps the reply and never auto-retries", async () => {
   assert.doesNotMatch(p.text(), /1 reply sent/i);
   g.free(); await settle();
   assert.match(p.text(), /original conversation|original chat/i);
+  assert.doesNotMatch(p.find(".over").textContent, /left for later|Not sent/i);
   p.press("leave"); p.press("round", id);
   assert.equal(p.find(".q textarea").value, "Yes");
   assert.equal(p.act("deliver"), undefined);
@@ -158,7 +236,8 @@ test("two long CLI turns can finish out of order without spending a newer questi
 test("a negative receipt keeps this tab's draft without asking whether it arrived", async () => {
   const s = { ...A(), harness: "claude", id: "claude:alpha" };
   const w = world(s), state = stateOf([s], { run: "one" });
-  for (const fail of [{ status: 409, json: { error: "changed", detail: "not_sent" } },
+  for (const fail of [{ status: 404, json: { error: "unknown_session" } },
+    { status: 409, json: { error: "changed", detail: "not_sent" } },
     { json: { result: "failed", detail: "send_failed" } }]) {
     const session = storage(), rev = state.sessions[0].rev;
     session.setItem("waitdeck.drafts", JSON.stringify({ [s.id]: { text: "Other tab", rev } }));
@@ -167,6 +246,7 @@ test("a negative receipt keeps this tab's draft without asking whether it arrive
     p.press("toggle", s.id);
     assert.equal(p.find(".reply textarea").value, "Other tab");
     assert.ok(!p.act("cardArrived"));
+    assert.ok(!p.find(".reply textarea").hasAttribute("readonly"));
     assert.deepEqual(p.sent(), []);
   }
 });
