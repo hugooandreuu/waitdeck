@@ -1,7 +1,7 @@
 // Each rule has a heading, reason, next step and a counterexample.
 globalThis.WaitdeckGuideWords = {
   es: {
-    filter: "Filtrar", pendingList: "Ver pendientes", guide: "Guía", close: "Cerrar", seen: "Visto en el hilo", yours: "Indicado por ti", unknown: "No sé",
+    filter: "Filtrar", pendingList: "Ver pendientes", guide: "Sugerencia", close: "Cerrar", seen: "Visto en el hilo", yours: "Indicado por ti", unknown: "No sé",
     size: ["Alcance", "Pequeño", "Grande"], split: ["Trabajo", "Separado", "Compartido", "Explorar"], risk: ["Riesgo", "Rutina", "Crítico"],
     separate: "Marca «Separado» solo si los archivos y el contrato son independientes.",
     solo: ["Sigue en un hilo", "El cambio es pequeño. Coordinar otra entrega añade trabajo.", "Resuelve una sola pieza y prueba el caso que motivó el cambio.", "Si hay mucho ruido que investigar, aísla la lectura."],

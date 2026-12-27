@@ -5,7 +5,7 @@ Candidata local del 27 de diciembre de 2026. La base es `diseno-negro-naranja` e
 ## Probar sin hilos personales
 
 1. Ejecuta `npm run build:preview` y abre `docs/preview/index.html` y `docs/preview/map.html` en español. También puedes iniciar `node bin/waitdeck.js --demo --no-open` y abrir la dirección local que muestra.
-2. En «Checkout: Apple Pay» abre «Guía». Con Grande, Separado y Rutina debe proponer dos entregas. Cambia a Compartido para ver cuándo conviene acordar una interfaz. El texto que edites se conserva al volver a esa pregunta en la misma página. Si cambia la revisión, las acciones quedan bloqueadas.
+2. En «Checkout: Apple Pay» abre «Sugerencia». Con Grande, Separado y Rutina debe proponer dos entregas. Cambia a Compartido para ver cuándo conviene acordar una interfaz. El texto que edites se conserva al volver a esa pregunta en la misma página. Si cambia la revisión, las acciones quedan bloqueadas.
 3. En una tarjeta o en la ronda pasa el texto al editor y comprueba que puedes revisarlo. El mapa mantiene el texto en el navegador. El envío desde el mapa dentro de 4747 queda para 0.3.1.
 4. Ejecuta `npm test`. Los casos de decisión, silencios, límite de cuota, contraste y seguridad están en `test/`. Las mediciones del catálogo son opcionales. Una combinación de modelo, esfuerzo y herramienta desconocida queda pendiente. La importación se pierde al recargar la página.
 

@@ -90,7 +90,7 @@ Las preguntas y la urgencia salen de reglas, no de un modelo. Por eso es gratis,
 
 ## Guía de decisión
 
-Pulsa **Guía** junto al hilo del mapa, en una tarjeta abierta o durante la ronda. Comprueba los hechos y ajusta el alcance, la relación entre tareas y el riesgo. La guía explica su consejo, cuándo cambiaría y qué falta por saber. Si hay un permiso pendiente, resuélvelo en la aplicación original.
+Pulsa **Sugerencia** junto al hilo del mapa, en una tarjeta abierta o durante la ronda. Comprueba los hechos y ajusta el alcance, la relación entre tareas y el riesgo. La guía explica su consejo, cuándo cambiaría y qué falta por saber. Si hay un permiso pendiente, resuélvelo en la aplicación original.
 
 Puedes editar y copiar el borrador. Desde el mapa puedes abrir el hilo de T3 o copiar la orden de reanudación si está disponible. En la bandeja y en la ronda puedes pasar el texto a la respuesta para revisarlo. El envío sigue requiriendo la opción correspondiente y tu intervención.
 
