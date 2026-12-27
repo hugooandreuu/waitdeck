@@ -88,6 +88,14 @@ Where there is no way to answer from Waitdeck, it copies the finished reply for 
 
 Questions and urgency come from rules, not from a model. That makes it free, private and instant, and sometimes wrong: it can miss a question or take a sentence for one. The whole answer is always one click away. If it misreads a sentence, open an issue with the sentence (change the names first).
 
+## Decision guide
+
+Choose **Guide** next to a map thread, in an expanded card or during a round. Check what Waitdeck observed, then set the scope, dependencies and risk. The guide suggests a next step, explains when it could be wrong and says what remains unknown. Handle permissions in the original app.
+
+Edit and copy the draft. The map can also open a T3 thread or copy a resume command when available. The inbox and round can put the draft in the reply editor for review. Sending still needs the applicable opt-in and a separate action.
+
+The local catalog starts empty. Import a newer v2 JSON file in the guide to see paired measurements on this page. Export it to move it to another window. Evidence stays pending unless model ID, effort and harness match exactly.
+
 ## The map
 
 ![The map: projects, groups and threads as a tree on black, each branch in the colour of its state](docs/map.png)

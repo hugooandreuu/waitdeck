@@ -10,6 +10,11 @@ const UI = new URL("../ui/", import.meta.url);
 const FILES = {
   "/": ["index.html", "text/html"],
   "/style.css": ["style.css", "text/css"],
+  "/catalog.js": ["../src/core/catalog.js", "text/javascript"],
+  "/coach.js": ["../src/core/coach.js", "text/javascript"],
+  "/guide.js": ["guide.js", "text/javascript"],
+  "/guide-words.js": ["guide-words.js", "text/javascript"],
+  "/guide.css": ["guide.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
   "/i18n.js": ["i18n.js", "text/javascript"],
   "/reply.js": ["reply.js", "text/javascript"],

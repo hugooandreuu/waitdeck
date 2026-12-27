@@ -37,3 +37,12 @@ test("the map shares the action and work colors and readable status labels", () 
     ...["orange", "peach", "sky", "emerald", "red"].flatMap((key) => [[key, "raise"], [key, "black"]]),
   ]);
 });
+
+test("guide text, controls and action meet 4.5:1 on both surfaces", () => {
+  const css = read("ui/guide.css");
+  assert.match(css, /min-height: 44px/);
+  assert.match(css, /color: var\(--ink, var\(--text\)\)/);
+  assert.match(css, /background: var\(--you, var\(--orange\)\)/);
+  legible(tokens("ui/style.css"), [["soft", "bay"], ["soft", "strip"], ["ink", "bay"], ["ink", "strip"], ["on-you", "you"]]);
+  legible({ ...tokens("ui/map.html"), dark: "#111111" }, [["soft", "row"], ["soft", "raise"], ["text", "raise"], ["dark", "orange"]]);
+});

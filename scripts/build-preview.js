@@ -2,6 +2,7 @@
 // docs/index.html, the page that shows both, is written by hand; here it only gets its English text from ui/i18n.js.
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { demoSessions } from "../src/demo.js";
+import { withGuide } from "../src/map/mcp.js";
 import { buildMap } from "../src/map/data.js";
 import { buildState } from "../src/state.js";
 import "../ui/i18n.js";
@@ -16,7 +17,8 @@ const state = buildState({
 });
 
 await mkdir(out, { recursive: true });
-for (const f of ["style.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
+for (const f of ["catalog.js", "coach.js"]) await cp(new URL(`src/core/${f}`, root), new URL(f, out));
+for (const f of ["guide.css", "guide.js", "guide-words.js", "style.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
 await cp(new URL("ui/lang/", root), new URL("lang/", out), { recursive: true });
 const html = await readFile(new URL("ui/index.html", root), "utf8");
 const withData = html.replace(/<script[^>]*src="\/?i18n\.js"/, '<script src="demo-state.js"></script>\n$&');
@@ -44,7 +46,7 @@ const placed = demoSessions(now).map((s, i) => {
   return { ...s, cwd, place: { projectId: s.project, projectName: s.project, groupId: group, groupName: group } };
 });
 const map = { ...buildMap({ sessions: placed, now }), failed: [] };
-const page = await readFile(new URL("ui/map.html", root), "utf8");
+const page = withGuide(await readFile(new URL("ui/map.html", root), "utf8"));
 const mapWords = await Promise.all((await readdir(new URL("ui/lang/", root))).filter((f) => f.endsWith(".map.js")).sort().map((f) => readFile(new URL(`ui/lang/${f}`, root), "utf8")));
 const swap = (text, from, to) => {
   if (text.split(from).length !== 2) throw new Error(`ui/map.html no longer has the mark this script expects: ${from}`);

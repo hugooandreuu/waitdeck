@@ -88,6 +88,14 @@ Donde no se puede contestar desde Waitdeck, te copia la respuesta ya montada par
 
 Las preguntas y la urgencia salen de reglas, no de un modelo. Por eso es gratis, privado e inmediato, y a veces se equivoca: puede dejarse una pregunta o tomar por pregunta una frase que no lo es. La respuesta completa está siempre a un clic. Si lee mal una frase, abre una incidencia con la frase (cambia antes los nombres).
 
+## Guía de decisión
+
+Pulsa **Guía** junto al hilo del mapa, en una tarjeta abierta o durante la ronda. Comprueba los hechos y ajusta el alcance, la relación entre tareas y el riesgo. La guía explica su consejo, cuándo cambiaría y qué falta por saber. Si hay un permiso pendiente, resuélvelo en la aplicación original.
+
+Puedes editar y copiar el borrador. Desde el mapa puedes abrir el hilo de T3 o copiar la orden de reanudación si está disponible. En la bandeja y en la ronda puedes pasar el texto a la respuesta para revisarlo. El envío sigue requiriendo la opción correspondiente y tu intervención.
+
+El catálogo local empieza vacío. Importa un JSON v2 más reciente desde la guía para consultar mediciones emparejadas en esa página. Exporta el archivo si quieres llevarlo a otra ventana. Sin coincidencia exacta de modelo, esfuerzo y herramienta verás «Evidencia pendiente».
+
 ## El mapa
 
 ![El mapa: proyectos, grupos e hilos en un árbol sobre negro, con cada rama del color de su estado](docs/map.png)

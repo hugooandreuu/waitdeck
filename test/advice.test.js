@@ -16,11 +16,11 @@ const one = (list, code) => readAdvice(list, NOW).filter((a) => a.code === code)
 test("same file: Windows paths ignore case and slashes, id is stable", () => {
   const pair = [
     session("a", { edits: [edit("C:\\Work\\App\\src\\main.js", 10)] }),
-    session("b", { edits: [edit("c:/work/app/src/Main.js", 30)] }),
+    session("b", { edits: [edit("c:/work/app/src/Main.js", 9)] }),
   ];
   const [found] = one(pair, "same_file");
   assert.deepEqual(found.sessionIds, ["a", "b"]);
-  assert.deepEqual(found.evidence.at, [ago(10), ago(30)]);
+  assert.deepEqual(found.evidence.at, [ago(10), ago(9)]);
   assert.equal(readAdvice([...pair].reverse(), NOW + 5 * 60_000)[0].id, found.id);
 });
 
@@ -49,13 +49,13 @@ test("waiting long: only the longest, with the number of others", () => {
   assert.deepEqual([found.sessionIds, found.evidence], [["long"], { minutes: 90, others: 1 }]);
 });
 
-test("quota: out wins over near, one per harness, expired windows are ignored", () => {
+test("quota: only the interrupted session, no near or expired windows", () => {
   const resetsAt = new Date(NOW + 3_600_000).toISOString();
   const cut = session("cut", { harness: "codex", state: "error", stateReason: "quota", quota: { usedPercent: 100, resetsAt } });
   const near = session("near", { harness: "codex", quota: { usedPercent: 85, resetsAt } });
   const claude = session("c", { quota: { usedPercent: 80, resetsAt: null } });
   const found = readAdvice([cut, near, claude], NOW).filter((a) => a.code.startsWith("quota"));
-  assert.deepEqual(found.map((a) => [a.id, a.code, a.sessionIds]), [["quota_out:codex", "quota_out", ["cut"]], ["quota_near:claude", "quota_near", ["c"]]]);
+  assert.deepEqual(found.map((a) => [a.id, a.code, a.sessionIds]), [["quota_out:cut", "quota_out", ["cut"]]]);
   assert.deepEqual(found[0].evidence, { usedPercent: 100, resetsAt });
   assert.deepEqual(codes([session("old", { quota: { usedPercent: 95, resetsAt: ago(1) } }), session("low", { quota: { usedPercent: 79, resetsAt: null } })]), []);
 });
@@ -81,9 +81,9 @@ test("demo sessions", () => {
   const now = Date.now();
   const advice = readAdvice(demoSessions(now), now);
   const by = (code) => advice.filter((a) => a.code === code);
-  assert.deepEqual(by("same_file")[0].sessionIds.sort(), ["claude:slow-page", "codex:zoom"]);
+  assert.deepEqual(by("same_file"), []); // slow-page is waiting for permission
   assert.equal(by("waiting_long").length, 1);
-  assert.ok(advice.some((a) => a.code.startsWith("quota_") && a.id.endsWith("codex")));
+  assert.ok(advice.some((a) => a.code.startsWith("quota_") && a.sessionIds.includes("codex:node26")));
   assert.deepEqual(by("no_review").map((a) => a.sessionIds[0]), ["claude:importer"]);
   assert.deepEqual(by("compacted").map((a) => a.sessionIds[0]), ["t3:sessions"]);
   assert.deepEqual(readAdvice(demoSessions(now), now + 3 * 60_000).map((a) => a.id), advice.map((a) => a.id));

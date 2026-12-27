@@ -20,7 +20,7 @@ export function demoSessions(now = Date.now()) {
 
   return [
     s("t3", "orchard-shop", "Checkout: Apple Pay", {
-      nativeId: "checkout", model: "Opus 5.6", branch: "apple-pay",
+      nativeId: "checkout", model: "Opus 5.6", modelId: "claude-opus-5-6", effort: "medium", branch: "apple-pay",
       turns: [
         t("Add Apple Pay to the checkout without touching the card flow", 5 * H, 4.2 * H, "Apple Pay is in behind a flag. The card flow is unchanged and its tests still pass."),
         t("Turn the flag on in staging and run the end-to-end tests", 2 * H, 1.6 * H, "Staging runs with the flag on: 41 of 41 end-to-end tests pass.\n\n**I need you to confirm the merchant name that shows on the payment sheet before the release today.** Right now it says \"Orchard Shop Ltd\"."),

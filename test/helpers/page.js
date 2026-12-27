@@ -3,7 +3,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 
 const load = (f) => [f, readFileSync(new URL(`../../ui/${f}`, import.meta.url), "utf8")];
-const scripts = ["i18n.js", "reply.js", "app.js"].map(load);
+const scripts = ["i18n.js", "reply.js", "../src/core/coach.js", "../src/core/catalog.js", "guide-words.js", "guide.js", "app.js"].map(load);
 
 class Node {
   parentNode = null; childNodes = [];
@@ -27,6 +27,10 @@ class Element extends Node {
   get className() { return this.attrs.get("class") ?? ""; }
   set className(v) { this.attrs.set("class", v); }
   get children() { return this.childNodes.filter((n) => n.nodeType === 1); }
+  get nextElementSibling() { return this.nextSibling; }
+  listeners = {};
+  addEventListener(name, fn) { this.listeners[name] = fn; }
+  replaceChildren(...kids) { for (const k of [...this.childNodes]) k.remove(); this.append(...kids); }
   get firstChild() { return this.childNodes[0] ?? null; }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(""); }
   set textContent(v) { this.childNodes = []; this.append(v); }
@@ -52,7 +56,7 @@ class Element extends Node {
   querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
   focus() { if (!this.attrs.has("disabled")) this.doc.activeElement = this; }
   blur() { this.doc.activeElement = this.doc.body; }
-  select() {} scrollIntoView() {} click() {}
+  select() {} scrollIntoView() {} click() { if (!this.disabled) this.listeners.click?.(); }
   getBoundingClientRect() { return { top: 0, bottom: 0 }; }
 }
 

@@ -117,6 +117,7 @@ function parseLog(head, tail, partial) {
       const message = row.message ?? {};
       const failed = row.isApiErrorMessage || row.error;
       if (!failed && (data.completed || data.failure)) resume(at);
+      if (modelName(message.model)) data.modelId = message.model;
       data.model = modelName(message.model) ?? data.model;
       const answer = messageText(message.content);
       if (answer.trim()) {
@@ -213,7 +214,7 @@ function sessionFromLog(nativeId, file, log, live, now) {
     title: cut(data.customTitle || data.aiTitle || live?.name || data.agentName || data.firstRequest || "Untitled", 160),
     cwd, branch: data.branch || null, createdAt: iso(live?.startedAt) ?? data.createdAt ?? lastActivityAt,
     lastActivityAt, since: stateAt ?? lastActivityAt, state,
-    stateReason: state === "error" ? data.failure.reason : null, model: data.model ?? null, lastText: data.lastText,
+    stateReason: state === "error" ? data.failure.reason : null, model: data.model ?? null, modelId: data.modelId, lastText: data.lastText,
     turns: shownTurns(data.turns, { asked: data.lastPrompt, at: lastActivityAt }),
     activity: state === "working" ? data.activity ?? { code: "starting", detail: null } : null,
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,

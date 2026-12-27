@@ -479,7 +479,7 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   const action = () => row().children[1];
   const click = () => handlers.click({ target: action() });
   const settle = async (res) => { finish(res); await new Promise(setImmediate); };
-  assert.deepEqual(row().children.map((n) => n.tag), ["button", "button"]);
+  assert.deepEqual(row().children.map((n) => n.tag), ["button", "button", "button"]);
   assert.equal(action().attrs["aria-label"], "Retomar · Test thread");
   const first = action();
   handlers.pointerdown();
@@ -528,13 +528,17 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   await settle({ ok: true, json: () => ({ result: "delivered" }) });
   assert.equal(action().textContent, "Sent");
   run("data = { ...fixture, canResume: false }; draw(true);");
-  assert.equal(action(), undefined);
+  assert.equal(action().className, "guide-trigger");
+  assert.equal(action().dataset.resume, undefined);
 
   const arrive = (sessions) => {
     world.fixture = buildMap({ sessions, now: NOW, canResume: true });
     run("data = fixture; forget(); draw(true);");
   };
-  const text = () => row().children.slice(1).map((n) => n.textContent);
+  const text = () => {
+    assert.equal(row().children.at(-1).className, "guide-trigger");
+    return row().children.slice(1, -1).map((n) => n.textContent);
+  };
   arrive([interrupted({ moment: 3 })]);
   assert.deepEqual(text(), ["Resume"]); // "Sent" was about an earlier moment
   click();

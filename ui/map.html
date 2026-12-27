@@ -20,7 +20,7 @@ body { max-width: 1480px; margin: 0 auto; padding: 16px 16px 22px; background: #
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-bottom: 24px; color: var(--soft); font-size: 15px }
-header b { font: 700 clamp(30px, 4.4vw, 52px)/1.05 var(--big); color: var(--text) }
+header b { font: 700 clamp(30px, 4.4vw, 46px)/1.05 var(--big); color: var(--text) }
 header button { margin-left: auto; padding: 4px 10px; border-radius: 6px; background: var(--row) }
 header button:hover { background: var(--raise); color: var(--text) }
 .all { display: flex; gap: 3px; flex: 0 0 100%; height: 10px; margin-top: 12px } .all i { flex: 1; min-width: 0; background: var(--c, var(--line)) }
@@ -42,7 +42,7 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .yours > .since { background: var(--c); color: #000 }
 .top { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; align-self: end; min-width: 0; padding: 7px 16px 0 } .top:last-child { grid-row: 1 / span 2; align-self: center; padding: 7px 16px }
 .title { flex: 1 1 11em; font-weight: 600; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.state { flex: none; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
+.state { flex: 0 1 auto; overflow-wrap: anywhere; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
 .said { grid-column: 2; margin: 0 16px 8px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere } .yours .said { color: var(--text) }
 .flag { color: var(--red) }
 .done .title { color: var(--soft); font-weight: 400 }
@@ -52,7 +52,7 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .more { display: block; margin: 4px 0 4px var(--in); padding: 6px 12px; color: var(--soft) } .more:hover { background: var(--raise); color: var(--text) }
 .resume, .resume-note { flex: 0 1 auto; max-width: 40%; margin-left: 4px; font-size: 13px; overflow-wrap: anywhere }
 .resume-note { padding: 3px 8px; color: var(--soft) } .resume-note.command { user-select: all; max-width: 60% }
-.resume { align-self: stretch; padding: 8px 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
+.resume { min-height: 44px; align-self: stretch; padding: 8px 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
 .resume[aria-disabled=true] { background: none; color: var(--soft); font-weight: 400; cursor: default }
 @media (min-width: 1000px) {
   :root { --in: 28px; --time: 76px } body { padding: 28px 32px 36px }
@@ -62,15 +62,40 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 }
 @media (max-width: 520px) {
   :root { --in: 8px; --time: 54px } body { padding-inline: 12px } .since { font-size: 14px }
-  .groups { padding-left: 16px } .group { grid-template-columns: 1fr } .threads { padding-left: 18px }
+  .groups { padding-left: 16px } .group { grid-template-columns: minmax(0, 1fr) } .threads { padding-left: 18px }
   .top { padding-inline: 12px } .top:last-child { padding-inline: 12px } .title { flex-basis: 100% } .said { margin-inline: 12px }
+}
+/*__GUIDE_CSS__*/
+#workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+#panel:empty { display: none; }
+.thread-row { flex-wrap: nowrap; }
+.thread { flex: 1 1 0; text-align: left; }
+.signal { font-size: 14px; color: var(--soft); }
+.guide-trigger { margin-left: 4px; background: var(--row); align-self: stretch; border: 0; color: var(--soft); }
+.guide-trigger:hover, .guide-trigger[aria-expanded=true] { color: var(--text); background: var(--raise); }
+.thread-row:has(.resume, .resume-note) { flex-wrap: wrap; }
+.thread-row:has(.resume, .resume-note) .thread { flex-basis: 300px; }
+@media (min-width: 1300px) {
+  #workspace:has(.guide) { grid-template-columns: minmax(0, 1fr) 410px; gap: 24px; }
+  #panel { grid-column: 2; grid-row: 1; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+  #tree { grid-column: 1; grid-row: 1; }
+  #workspace:has(.guide) .project { grid-template-columns: 132px minmax(0,1fr); column-gap: 32px; }
+  #workspace:has(.guide) .group { column-gap: 30px; }
+}
+@media (max-width: 520px) {
+  .guide-trigger { padding: 4px; font-size: 14px; }
+  .thread-row { margin-left: 0; }
+  .thread .top, .thread .said { padding-inline: 8px; margin-inline: 0; }
+  .thread .state { font-size: 13px; }
+  .guide { padding-inline: 10px; }
 }
 </style>
 <header id="head"></header>
 <div id="notes" role="status"></div>
-<main id="tree"></main>
+<div id="workspace"><aside id="panel"></aside><main id="tree"></main></div>
 <script>
 "use strict";
+/*__GUIDE_JS__*/
 const URL_ = "__WAITDECK_URL__", KEY = "__WAITDECK_KEY__";
 
 /* The key never travels: each request is signed with it, and an answer counts only if it is signed too, because another program
@@ -186,6 +211,46 @@ function clock(at) {
   const date = new Date(at), today = date.toDateString() === new Date().toDateString();
   return date.toLocaleString(lang, today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
+let selected = null, guide = null;
+const threadById = id => data?.projects.flatMap(p => p.groups).flatMap(g => g.threads).find(t => t.id === id);
+let muted = {};
+try {
+  const saved = JSON.parse(localStorage.getItem("waitdeck.mapMuted"));
+  if (saved && typeof saved === "object" && !Array.isArray(saved)) muted = saved;
+} catch { /* sandbox */ }
+function snapshot(t) {
+  if (!t?.coach || trouble || data.error) return null;
+  const mutedIds = t.coach.collisions.filter(id => Date.now() - muted[id] < 30 * 86400000);
+  return { id: t.id, rev: t.rev, title: t.title, stateLabel: w()[t.state], age: ago(t.since), agents: t.agents,
+    command: t.command, muted: mutedIds, coach: { ...t.coach, collisions: t.coach.collisions.filter(id => !mutedIds.includes(id)) } };
+}
+function showGuide(id) {
+  const thread = threadById(id), initial = snapshot(thread);
+  if (!initial) return;
+  const close = () => {
+    guide = selected = null;
+    $("panel").replaceChildren();
+    held = false;
+    draw(true);
+    [...document.querySelectorAll(".guide-trigger")].find(b => b.dataset.guide === id)?.focus();
+  };
+  if (selected === id) return close();
+  selected = id;
+  held = false;
+  guide = WaitdeckGuide.mount($("panel"), initial, {
+    lang, close, resize: () => { branches(); size(); },
+    open: thread.href ? () => {
+      if (LOOSE) globalThis.open(thread.href, "_blank", "noopener");
+      else ask("ui/open-link", { url: thread.href }).catch(() => {});
+    } : thread.command && LOOSE ? () => copy(id, thread.command) : null,
+    mute(ids, on) {
+      for (const key of ids) { if (on) muted[key] = Date.now(); else delete muted[key]; }
+      try { localStorage.setItem("waitdeck.mapMuted", JSON.stringify(muted)); } catch { /* this page only */ }
+      draw(true);
+    }
+  });
+  draw(true);
+}
 function threadNode(t) {
   const still = LOOSE && !t.href && !t.command; // in a browser, a row that can do nothing does not look like a button
   const node = el(still ? "div" : "button", `thread ${t.state}${t.yours ? " yours" : ""}${still ? " still" : ""}`), top = el("div", "top");
@@ -227,9 +292,25 @@ function threadNode(t) {
       row.append(feedback);
     }
   }
+  if (t.coach) {
+    const words = WaitdeckGuide.words(lang), observed = snapshot(t)?.coach;
+    const label = observed?.collisions.length ? words.collision : observed?.review ? words.reviewFlag + " " + observed.review
+      : observed?.compacted ? words.compact + " " + observed.compacted : "";
+    if (label) top.append(el("span", observed.collisions.length ? "flag" : "signal", label));
+    const b = el("button", "guide-trigger", words.guide);
+    b.dataset.key = "guide:" + t.id;
+    b.dataset.guide = t.id;
+    b.setAttribute("aria-label", words.guide + " · " + t.title);
+    b.setAttribute("aria-expanded", String(selected === t.id));
+    b.setAttribute("aria-controls", "panel");
+    b.disabled = !!trouble || !!data.error;
+    row.append(b);
+  }
   return row;
 }
 function draw(force) {
+  // A held pointer freezes the tree, but a stale action must be disabled immediately.
+  if (guide) guide.update(snapshot(threadById(selected)));
   if (held) return; // a click under way must find its button where it was
   const print = JSON.stringify([data && { ...data, generatedAt: 0 }, trouble, lang, mode, modes, [...open], [...resumes], copied, Math.floor(Date.now() / 60000)]);
   if (!force && print === drawn) return;
@@ -357,7 +438,8 @@ document.addEventListener("keyup", (event) => {
 });
 document.addEventListener("click", (event) => {
   const b = event.target.closest("button"); if (!b) return;
-  if (b.dataset.resume) {
+  if (b.dataset.guide) showGuide(b.dataset.guide);
+  else if (b.dataset.resume) {
     if (b.getAttribute("aria-disabled") !== "true") resumeThread(b.dataset.resume, b.dataset.rev);
   } else if (b.dataset.command) copy(b.dataset.key, b.dataset.command);
   else if (b.dataset.href && LOOSE) globalThis.open(b.dataset.href, "_blank", "noopener"); // `open` here is the set of unfolded groups

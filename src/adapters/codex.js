@@ -85,9 +85,15 @@ function parseLog(head, tail, partial) {
       if (row.type === "compacted" || event === "context_compacted") data.compactions++;
       if (row.type === "turn_context") {
         data.cwd = textOr(p.cwd) ?? data.cwd;
+        data.modelId = p.model;
+        data.effort = p.effort;
         data.model = modelName(p.model) ?? data.model;
       }
-      if (row.type === "token_usage_record") data.model = modelName(p.model) ?? data.model;
+      if (row.type === "token_usage_record" && modelName(p.model)) {
+        if (p.model !== data.modelId) data.effort = null;
+        data.modelId = p.model;
+        data.model = modelName(p.model);
+      }
       if (event === "token_count") data.quota = quotaWindows(p.rate_limits) ?? data.quota;
       if (historyOnly) continue;
 
@@ -201,6 +207,7 @@ function fromLog(log, titles, now) {
     since: (asking ? latest.questionAt : working ? latest.startedAt : latest?.endedAt) ?? lastActivityAt,
     state: asking ? "waiting_input" : working ? "working" : ENDED[latest?.state] ?? "unknown",
     stateReason: latest?.state === "cut" ? latest.failure ?? "interrupted" : null,
+    modelId: data.modelId, effort: data.effort,
     model: data.model ?? modelName(title?.model), parentId: typeof parent === "string" ? "codex:" + parent : null,
     lastText: data.lastText, closed: Boolean(title?.archived) || (!working && now - mtimeMs > STALE),
     turns: shownTurns(data.turns, { at: lastActivityAt }),

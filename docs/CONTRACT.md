@@ -1,7 +1,7 @@
 # Waitdeck: contract between the pieces
 
 Node >= 22.15, plain JavaScript (ESM on the server, classic scripts in `ui/`), **no runtime dependencies**, no build step to run it.
-Everything the server sends is data and codes; every visible sentence lives in `ui/i18n.js` (English and Spanish) and `ui/lang/` (the other nine languages).
+Everything the server sends is data and codes; every visible sentence lives in `ui/i18n.js` (English and Spanish) and `ui/lang/` (the other nine languages). Shared guide text is in `ui/guide-words.js`.
 If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 
 ## Files and owners
@@ -12,6 +12,7 @@ If something is not known, say so (`"unknown"`, `null`). Never guess a state.
 | demo data | `src/demo.js` |
 | adapters | `src/adapters/{t3,claude,codex,index,util}.js` |
 | urgency, questions and advice | `src/core/{urgency,asks,advice}.js` |
+| guide | `src/core/{observed,coach,catalog}.js`, `ui/guide.js`, `ui/guide-words.js`, `ui/guide.css` |
 | interface | `ui/{index.html,style.css,app.js,i18n.js,reply.js}`, `ui/lang/*.js` |
 | tests | `test/<piece>*.test.js` with `node --test`; fixtures are built by the test in a temp folder |
 
@@ -97,11 +98,21 @@ The server adds `asks` to each session in `/api/state`. The page builds the repl
 ```
 | code | when | evidence |
 |---|---|---|
-| `same_file` | two live sessions edited the same absolute path in the last 60 min | `{ path, at: [ISO, ISO] }` |
+| `same_file` | two working sessions edited the same absolute source path within 15 minutes, excluding generated files and locks | `{ path, at: [ISO, ISO] }` |
 | `waiting_long` | level >= 2 and more than 5 min since `since` | `{ minutes }` ; only the longest one, plus `others: n` |
-| `quota_out` / `quota_near` | cut by quota / usedPercent >= 80 | `{ usedPercent, resetsAt }` one per harness |
-| `no_review` | done, more than 50 changed lines in total and no child or sibling session started later in the same cwd that reads as a review | `{ lines, files }` |
+| `quota_out` | interrupted by quota, reset not yet observed | `{ usedPercent, resetsAt }` for that session |
+| `no_review` | done, more than 50 changed lines outside generated and lock files and no child or sibling session started later in the same cwd that reads as a review | `{ lines, files }` |
 | `compacted` | compactions >= 2 and active in the last 24 h; the three with most | `{ times }` |
+
+## Decision guide
+
+Each visible session and map thread has `coach` with harness, nullable modelId and effort, collision IDs, unreviewed line and compaction counts, permission, blocked and near flags. Session adapters provide model ID and effort separately from display names. Missing metadata stays unknown. Quota pressure (80% or higher in a current window, or an exhausted next account on the map) only changes a parallel suggestion. Mutes key on the normalized file digest. The map uses the same revision function as the inbox. It embeds the scripts and CSS at render time and keeps the editor outside the redrawn tree.
+
+The default v2 catalog is empty. The page accepts a manually selected JSON file up to 256 KiB with a strictly newer ISO calendar date than the current version. Reload restores the bundle. One file can be used on both surfaces without exposing a filesystem endpoint.
+
+- Root fields are `schema: 2`, `version` and `evaluations` (0–100).
+- Each evaluation has `date` no later than its version, `origin: "local"` and 2–12 `variants` on an equally sized sample.
+- Each variant has a versioned `modelId`, `effort`, `harness` (t3, claude or codex), `sampleSize` (1–1,000,000), total `outputTokens` (0–1,000,000,000) and `quotaImpact` (weekly percentage points from 0 to 100, or null if unmeasured). Unknown keys, free-form descriptions, URLs and paths are rejected. Only the latest exact match is displayed. The measurements never decide which model to use.
 
 ## HTTP (127.0.0.1 only, token in `Authorization: Bearer`)
 

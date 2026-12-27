@@ -617,3 +617,94 @@ test("a question after a long block of code is answered in its own language, not
   p.press("deliver"); await settle();
   assert.equal(p.sent()[0].text, "Sí");
 });
+
+test("guide edits cannot submit, inject a question or carry a previous Yes into the answer", async () => {
+  const s = make("alpha", "Ready. Should I deploy alpha?"), w = world(s);
+  const p = await w.open();
+  assert.ok(p.press("round", s.id));
+  p.press("pick", "yes");
+  assert.ok(p.press("guide"));
+  const editor = p.find(".guide textarea");
+  assert.doesNotMatch(editor.value, /deploy alpha/i);
+  editor.value = "Check the logs";
+  editor.listeners.input();
+  editor.focus();
+  p.key("Enter", { ctrlKey: true });
+  await p.poll();
+  assert.equal(p.doc.activeElement, editor);
+  assert.equal(p.find(".guide textarea").value, "Check the logs");
+  p.find(".guide-actions button").click();
+  assert.equal(p.find("#ra").value, "Check the logs");
+  assert.deepEqual(p.sent(), []);
+  p.press("confirm");
+  assert.equal(p.find("[data-act=final]").value, "Check the logs");
+  assert.deepEqual(p.sent(), []);
+  p.wait(1000);
+  p.press("deliver");
+  await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].rev, stateOf([s]).sessions[0].rev);
+});
+
+test("card guide preserves an existing draft on cancel and blocks reuse after revision", async () => {
+  const s = A(), w = world(s), p = await w.open({ confirm: () => false });
+  p.press("toggle", s.id);
+  p.type(".reply textarea", "Mine");
+  assert.ok(p.press("guide", s.id));
+  p.find(".guide-actions button").click();
+  assert.equal(p.find(".reply textarea").value, "Mine");
+  w.sessions = [{ ...s, moment: "moved" }];
+  await p.poll();
+  assert.equal(p.find(".guide-actions button").disabled, true);
+  assert.match(p.find(".guide-warning").textContent, /changed/);
+  assert.equal(p.find(".reply textarea").value, "Mine");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("read-only card has a copy action only, never a hidden send", async () => {
+  const s = A(), p = openPage({ server: () => ({ json: stateOf([s], { repliesEnabled: false }) }) });
+  await settle();
+  p.press("toggle", s.id);
+  p.press("guide", s.id);
+  assert.equal(p.find(".guide-actions").children.length, 1);
+  assert.equal(p.find(".guide-actions button").textContent, "Copy draft");
+  assert.equal(p.find(".reply"), null);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a transferred card draft still needs explicit confirmation after reload", async () => {
+  const s = A(), w = world(s), prompts = [], session = storage();
+  const confirm = message => { prompts.push(message); return prompts.length > 1; };
+  const page = await w.open({ session, confirm });
+  page.press("toggle", s.id);
+  page.press("guide", s.id);
+  page.find(".guide textarea").value = "Check scope";
+  page.find(".guide-actions button").click();
+  assert.deepEqual(page.sent(), []);
+  const p = await w.open({ session, confirm });
+  p.press("toggle", s.id);
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.match(prompts[0], /alpha[\s\S]*Check scope/);
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].text, "Check scope");
+});
+
+test("edited guide survives closing on the same question only", async () => {
+  const s = A(), w = world(s), p = await w.open();
+  p.press("toggle", s.id);
+  p.press("guide", s.id);
+  const edit = p.find(".guide textarea");
+  edit.value = "Keep this only here";
+  edit.listeners.input();
+  p.find(".guide-top button").click();
+  p.press("guide", s.id);
+  assert.equal(p.find(".guide textarea").value, edit.value);
+  p.find(".guide-top button").click();
+  w.sessions = [{ ...s, moment: "moved" }];
+  await p.poll();
+  p.press("guide", s.id);
+  assert.notEqual(p.find(".guide textarea").value, edit.value);
+  assert.deepEqual(p.sent(), []);
+});
