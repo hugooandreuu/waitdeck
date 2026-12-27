@@ -4,19 +4,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Waitdeck map</title>
 <style>
-/* Black, with the colours T3 Code gives to its own threads in the dark, the same in its frame and in a browser. Each state has one,
-   and it runs along the whole branch. A solid plate, on the left, is a thread that waits for you. */
+/* The same dark palette as the inbox. Orange and peach show decisions and input; blue means work, red interruption, green unseen results.
+   The colour runs along the whole branch. A solid plate, on the left, is a thread that waits for you. */
 :root {
   color-scheme: dark;
-  --row: #111; --raise: #1d1d20; --line: #34343a; --text: #f1f3f7; --soft: #a3a3a3;
-  --amber: #ffd230; --indigo: #a3b3ff; --sky: #74d4ff; --emerald: #5ee9b5; --red: #ff6467;
+  --row: #111111; --raise: #1d1d1f; --line: #37373b; --text: #f3f1ed; --soft: #b7b4af;
+  --orange: #ff922b; --peach: #ffc18b; --sky: #79b5d4; --emerald: #5ee9b5; --red: #ff6467;
   --big: Bahnschrift, "DIN Alternate", "DIN Next", var(--font-sans, system-ui), sans-serif;
   --in: 14px; --time: 64px;
-  background: #000; font: 14px/1.4 var(--font-sans, "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif);
+  background: #090909; font: 14px/1.4 var(--font-sans, "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif);
 }
-.permission { --c: var(--amber) } .input, .asks { --c: var(--indigo) } .cut, .quota { --c: var(--red) } .unseen { --c: var(--emerald) } .working { --c: var(--sky) }
+.permission { --c: var(--orange) } .input, .asks { --c: var(--peach) } .cut, .quota { --c: var(--red) } .unseen { --c: var(--emerald) } .working { --c: var(--sky) }
 * { box-sizing: border-box; margin: 0 }
-body { max-width: 1480px; margin: 0 auto; padding: 16px 16px 22px; background: #000; color: var(--text) }
+body { max-width: 1480px; margin: 0 auto; padding: 16px 16px 22px; background: #090909; color: var(--text) }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-bottom: 24px; color: var(--soft); font-size: 15px }
@@ -35,9 +35,9 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .label { justify-self: start; font: 700 15px/1.25 var(--big); overflow-wrap: anywhere } .label.none { color: var(--soft); font-weight: 400 }
 .thread-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 4px 0 4px var(--in) } .thread-row.yours { margin-left: 0 }
 .thread { flex: 1 1 300px; min-width: 0; min-height: 54px; display: grid; grid-template-columns: var(--time) minmax(0, 1fr); align-content: center; background: var(--row) }
-.thread.yours { background: color-mix(in srgb, var(--c) 17%, #000) }
-.thread:hover { background: var(--raise) } .thread.yours:hover { background: color-mix(in srgb, var(--c) 28%, #000) }
-.thread.still { cursor: default } .thread.still:hover { background: var(--row) } .thread.still.yours:hover { background: color-mix(in srgb, var(--c) 17%, #000) }
+.thread.yours { background: color-mix(in srgb, var(--c) 17%, #090909) }
+.thread:hover { background: var(--raise) } .thread.yours:hover { background: color-mix(in srgb, var(--c) 28%, #090909) }
+.thread.still { cursor: default } .thread.still:hover { background: var(--row) } .thread.still.yours:hover { background: color-mix(in srgb, var(--c) 17%, #090909) }
 .since { grid-row: 1 / span 2; display: grid; place-items: center; min-height: 54px; background: var(--raise); color: var(--c, var(--soft)); font: 700 17px/1 var(--big); white-space: nowrap }
 .yours > .since { background: var(--c); color: #000 }
 .top { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; align-self: end; min-width: 0; padding: 7px 16px 0 } .top:last-child { grid-row: 1 / span 2; align-self: center; padding: 7px 16px }
