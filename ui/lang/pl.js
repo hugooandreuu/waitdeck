@@ -297,7 +297,7 @@ globalThis.WAITDECK_I18N.pl = (() => {
       zip: "Pobierz zip",
       code: "Kod na GitHubie",
       round: "Runda",
-      roundText: "Naciśnij czarny przycisk i odpowiedz. Ci agenci są zmyśleni i nic nie jest wysyłane.",
+      roundText: "Naciśnij przycisk i odpowiedz. Ci agenci są zmyśleni i nic nie jest wysyłane.",
       map: "Mapa",
       mapText: "Wszystkie otwarte wątki jako drzewo, z podświetloną drogą do tych, które cię potrzebują. Te wątki też są zmyślone.",
       full: "Otwórz na osobnej stronie",

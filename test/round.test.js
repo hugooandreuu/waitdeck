@@ -55,6 +55,122 @@ test("resuming a CLI chat requires a separate confirmation from a card and from 
   }
 });
 
+for (const harness of ["claude", "codex"]) {
+  test(harness + " waits for its own receipt while the next question stays usable", async () => {
+    const id = harness + ":alpha", w = world({ ...A(), harness, id }, B()), g = gate();
+    const p = await w.open({ confirm: () => true });
+    w.onSend = async () => { await g.wait; return { json: { result: "delivered" } }; };
+    await toReply(p, id);
+    p.press("deliver"); await settle();
+    assert.match(p.find(".q").textContent, /deploy beta/);
+    assert.match(p.text(), /Sending/);
+    assert.equal(p.press("back"), false);
+    assert.ok(p.press("leave"));
+    assert.equal(p.act("round", id), undefined);
+    assert.match(p.find('.card[data-id="' + id + '"]').textContent, /Sending/);
+    assert.ok(p.press("round", B().id));
+    p.type(".q textarea", "Keep this");
+    g.free(); await settle();
+    assert.equal(p.find(".q textarea").value, "Keep this");
+    assert.equal(JSON.parse(p.session.getItem("waitdeck.round"))[id].how, "sent");
+    assert.equal(p.sent().length, 1);
+  });
+}
+
+test("a CLI that becomes read-only at the last look receives nothing", async () => {
+  const s = { ...A(), harness: "claude", id: "claude:alpha" }, w = world(s);
+  const p = await w.open({ confirm: () => true });
+  await toReply(p, s.id);
+  w.sessions = [{ ...s, reply: "none" }];
+  p.press("deliver"); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.equal(p.find(".q textarea").value, "Yes");
+});
+
+test("a dropped CLI request never offers to start another turn automatically", async () => {
+  const id = "codex:alpha", w = world({ ...A(), harness: "codex", id });
+  const p = await w.open({ confirm: () => true });
+  w.onSend = async () => { throw new Error("offline"); };
+  await toReply(p, id);
+  p.press("deliver"); await settle();
+  p.press("leave"); p.press("round", id); p.wait(1000);
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.act("deliver"), undefined);
+});
+
+test("a slow CLI failure keeps the reply and never auto-retries", async () => {
+  const id = "claude:alpha", w = world({ ...A(), harness: "claude", id }), g = gate();
+  const p = await w.open({ confirm: () => true });
+  w.onSend = async () => { await g.wait; return { json: { result: "failed", detail: "check_thread_before_retry" } }; };
+  await toReply(p, id);
+  p.press("deliver"); await settle();
+  assert.match(p.find(".over").textContent, /Sending/);
+  assert.doesNotMatch(p.text(), /1 reply sent/i);
+  g.free(); await settle();
+  assert.match(p.text(), /original conversation|original chat/i);
+  p.press("leave"); p.press("round", id);
+  assert.equal(p.find(".q textarea").value, "Yes");
+  assert.equal(p.act("deliver"), undefined);
+  assert.equal(p.sent().length, 1);
+});
+
+test("reloading during a CLI turn asks for a receipt without sending the reply again", async () => {
+  const id = "codex:alpha", w = world({ ...A(), harness: "codex", id }), g = gate();
+  const server = async (path, body) => {
+    if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
+    if (path === "api/send") { await g.wait; throw new Error("old page closed"); }
+    return { json: { result: "delivered" } };
+  };
+  const p = await w.open({ server, confirm: () => true });
+  await toReply(p, id);
+  p.press("deliver"); await settle();
+  const q = await w.open({ server, session: p.session });
+  assert.deepEqual(q.sent(), []);
+  assert.deepEqual(q.calls.filter(([path]) => path === "api/receipt"), [["api/receipt", {
+    id, rev: p.sent()[0].rev, run: "one", attempt: p.sent()[0].attempt,
+  }]]);
+  assert.equal(JSON.parse(q.session.getItem("waitdeck.round"))[id].how, "sent");
+  g.free(); await settle();
+});
+
+test("two long CLI turns can finish out of order without spending a newer question", async () => {
+  const a = { ...A(), harness: "claude", id: "claude:alpha" }, b = { ...B(), harness: "codex", id: "codex:beta" };
+  const w = world(a, b), first = gate(), second = gate();
+  const p = await w.open({ confirm: () => true });
+  w.onSend = async ({ id }) => { await (id === a.id ? first : second).wait; return { json: { result: "delivered" } }; };
+  await toReply(p, a.id);
+  p.press("deliver"); await settle();
+  p.press("pick", "no"); p.press("confirm"); p.wait(1000);
+  p.press("deliver"); await settle();
+  assert.deepEqual(p.sent().map(t => t.id), [a.id, b.id]);
+  second.free(); await settle();
+  assert.match(p.find(".over").textContent, /Sending/);
+  assert.match(p.find(".over").textContent, /1 reply sent/);
+  w.sessions = [{ ...a, lastText: "Ready. Should I send invoices?" }, b];
+  await p.poll();
+  first.free(); await settle();
+  p.press("leave");
+  assert.match(p.find(".sign")?.textContent ?? "", /send invoices/);
+  assert.equal(p.sent().length, 2);
+});
+
+test("a negative receipt keeps this tab's draft without asking whether it arrived", async () => {
+  const s = { ...A(), harness: "claude", id: "claude:alpha" };
+  const w = world(s), state = stateOf([s], { run: "one" });
+  for (const fail of [{ status: 409, json: { error: "changed", detail: "not_sent" } },
+    { json: { result: "failed", detail: "send_failed" } }]) {
+    const session = storage(), rev = state.sessions[0].rev;
+    session.setItem("waitdeck.drafts", JSON.stringify({ [s.id]: { text: "Other tab", rev } }));
+    session.setItem("waitdeck.attempts", JSON.stringify({ [s.id]: { n: "other", text: "Other tab", cli: true, run: "one", rev, doubt: "retry" } }));
+    const p = await w.open({ session, server: path => path === "api/state" ? { json: state } : fail });
+    p.press("toggle", s.id);
+    assert.equal(p.find(".reply textarea").value, "Other tab");
+    assert.ok(!p.act("cardArrived"));
+    assert.deepEqual(p.sent(), []);
+  }
+});
+
 test("a draft stays visible when a CLI chat opens elsewhere and is no longer writable", async () => {
   const s = { ...A(), id: "claude:alpha", harness: "claude" }, w = world(s), p = await w.open();
   p.press("toggle", s.id);

@@ -292,7 +292,7 @@ globalThis.WAITDECK_I18N.fr = {
     zip: "Télécharger le zip",
     code: "Code sur GitHub",
     round: "La tournée",
-    roundText: "Appuyez sur le bouton noir et répondez. Ces agents sont inventés et rien n'est envoyé.",
+    roundText: "Appuyez sur le bouton et répondez. Ces agents sont inventés et rien n'est envoyé.",
     map: "La carte",
     mapText: "Tous les fils ouverts en arbre, avec le chemin allumé jusqu'à ceux qui ont besoin de vous. Ces fils sont inventés aussi.",
     full: "Ouvrir dans sa propre page",

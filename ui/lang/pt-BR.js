@@ -292,7 +292,7 @@ globalThis.WAITDECK_I18N["pt-BR"] = {
     zip: "Baixar o zip",
     code: "Código no GitHub",
     round: "A rodada",
-    roundText: "Aperte o botão preto e responda. Estes agentes são inventados e nada é enviado.",
+    roundText: "Aperte o botão e responda. Estes agentes são inventados e nada é enviado.",
     map: "O mapa",
     mapText: "Todas as conversas abertas em árvore, com o caminho aceso até as que precisam de você. Estas conversas também são inventadas.",
     full: "Abrir em página própria",

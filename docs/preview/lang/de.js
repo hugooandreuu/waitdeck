@@ -292,7 +292,7 @@ globalThis.WAITDECK_I18N.de = {
     zip: "Zip herunterladen",
     code: "Code auf GitHub",
     round: "Die Runde",
-    roundText: "Drück den schwarzen Knopf und beantworte sie. Diese Agenten sind erfunden, und es wird nichts gesendet.",
+    roundText: "Drück den Knopf und beantworte sie. Diese Agenten sind erfunden, und es wird nichts gesendet.",
     map: "Die Karte",
     mapText: "Alle offenen Threads als Baum, und der Weg zu denen, die dich brauchen, leuchtet. Auch diese Threads sind erfunden.",
     full: "Auf eigener Seite öffnen",

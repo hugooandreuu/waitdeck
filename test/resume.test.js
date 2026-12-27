@@ -60,6 +60,7 @@ function fixture(t, adapter, options = {}) {
           if (row.method === "thread/turns/list" && options.change) appendFileSync(file, event("task_started", { turn_id: next }));
           child.stdout.write(line({ id: row.id, result }));
           if (row.method !== "turn/start") return;
+          options.duringTurn?.();
           child.stdout.write(line({ method: "turn/completed", params: { threadId: id, turn: { id: next, status: "completed" }, ...options.done } }));
           child.emit("close", 0);
         });
@@ -79,7 +80,11 @@ function fixture(t, adapter, options = {}) {
       const body = JSON.stringify({ id: s.id, rev: s.rev, run: state.run, text, attempt: "first", ...overrides });
       return (await fetch(origin + "/api/send", { method: "POST", headers, body })).json();
     };
-    return { s, post };
+    const receipt = async (overrides = {}) => {
+      const body = JSON.stringify({ id: s.id, rev: s.rev, run: state.run, attempt: "first", ...overrides });
+      return fetch(origin + "/api/receipt", { method: "POST", headers, body });
+    };
+    return { s, post, receipt };
   }
   return { env, open, file, log, calls, requests, claudeRow };
 }
@@ -98,6 +103,18 @@ for (const adapter of [claude, codex]) {
     appendFileSync(f.file, adapter === claude ? f.claudeRow("user", { message: { content: "again" } }) : event("task_started", { turn_id: next }));
     assert.equal((await post({ attempt: "stale" })).error, "changed");
     assert.equal(f.calls.length, 0);
+  });
+
+  test(adapter.id + " a receipt lookup cannot start a turn or confirm another attempt", async t => {
+    const f = fixture(t, adapter), { post, receipt } = await f.open();
+    assert.equal((await receipt()).status, 404);
+    assert.equal(f.calls.length, 0);
+    const sent = await post();
+    assert.equal(sent.result, "delivered");
+    assert.deepEqual(await (await receipt()).json(), sent);
+    for (const field of ["run", "id", "rev", "attempt"]) assert.equal((await receipt({ [field]: "other" })).status, 404);
+    assert.equal(f.calls.length, 1);
+    if (adapter === claude) assert.equal(f.calls[0].opts.timeoutMs, 30 * 60_000);
   });
 
   test(adapter.id + " delivers once across tabs, processes, restart and a later title change", async t => {
@@ -158,6 +175,18 @@ test("Claude checks for a live session again and refuses malformed activity data
   }
 });
 
+test("a second tab cannot claim the first tab's uncertain CLI delivery after a reload", async t => {
+  const f = fixture(t, claude, { result: { code: 1, stdout: "" } }), { post, receipt } = await f.open();
+  assert.equal((await post()).detail, "check_thread_before_retry");
+  const second = { attempt: "second", text: "My other draft" };
+  const expected = { error: "changed", detail: "not_sent" };
+  assert.deepEqual(await post(second), expected);
+  const response = await receipt({ attempt: second.attempt });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), expected);
+  assert.equal(f.calls.length, 1);
+});
+
 test("Claude requires the original session receipt and keeps print replies in the interactive conversation", async t => {
   for (const result of [{ code: 0, stdout: JSON.stringify({ type: "result", session_id: next, subtype: "success", is_error: false }) },
     { code: 1, stdout: "" }, { code: 0, stdout: "{}", timedOut: true }]) {
@@ -169,6 +198,17 @@ test("Claude requires the original session receipt and keeps print replies in th
       f.claudeRow("assistant", { entrypoint: "sdk-cli", uuid: next, message: { content: "OK", stop_reason: "end_turn" } }));
     assert.equal((await claude.list(f.env))[0].lastText, "OK");
   }
+});
+
+test("Codex waits beyond setup time only after the new turn has started", async t => {
+  const options = {}, f = fixture(t, codex, options);
+  const [target] = await codex.list(f.env);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  options.duringTurn = () => t.mock.timers.tick(180_000);
+  const result = await codex.send({ ...f.env, target }, id, text);
+  assert.equal(result.result, "delivered");
+  options.duringTurn = () => t.mock.timers.tick(30 * 60_000);
+  assert.equal((await codex.send({ ...f.env, target }, id, text)).detail, "check_thread_before_retry");
 });
 
 test("Codex releases no text to another thread, a working turn, unsafe settings or a changed log", async t => {

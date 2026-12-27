@@ -49,16 +49,13 @@ node bin/waitdeck.js
 
 ## Qué te da
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/waitdeck-dark.png">
-  <img alt="Una tarjeta por sesión, por proyectos, con lo que lleva esperando y su línea del tiempo" src="docs/waitdeck.png">
-</picture>
+[Prueba la ronda con datos inventados](https://hugooandreuu.github.io/waitdeck/preview/)
 
 - Una tarjeta por sesión, por proyectos, con la línea del tiempo de lo que pediste y los ayudantes que ha lanzado.
 - La urgencia de cada una y la frase que la explica. «Urgente: te pide que confirmes el nombre del comercio, para hoy».
-- Consejos cuando algo no va bien: dos agentes con el mismo archivo, uno que lleva mucho esperándote, una cuota a punto de acabarse, un cambio grande que nadie ha revisado, una conversación resumida varias veces.
+- Consejos cuando algo no va bien: dos agentes con el mismo archivo, uno que lleva mucho esperándote, una cuota agotada, un cambio grande que nadie ha revisado, una conversación resumida varias veces.
 - No se envía nada hasta que has leído la respuesta y pulsas enviar.
-- En el idioma que tengas puesto en T3 Code o en Claude Code: español, inglés, alemán, francés, japonés, coreano, polaco, portugués, ruso, sueco o chino. En la página puedes cambiarlo. Encuentra las preguntas de los agentes que escriben en cualquiera de ellos, mejor en español y en inglés; en los demás se puede escapar alguna. Claro y oscuro.
+- En el idioma que tengas puesto en T3 Code o en Claude Code: español, inglés, alemán, francés, japonés, coreano, polaco, portugués, ruso, sueco o chino. En la página puedes cambiarlo. Encuentra las preguntas de los agentes que escriben en cualquiera de ellos, mejor en español y en inglés; en los demás se puede escapar alguna. La interfaz usa un fondo oscuro.
 
 ## Qué funciona con cada agente
 
@@ -68,7 +65,9 @@ node bin/waitdeck.js
 | Claude Code | sí | sí, con la sesión abierta | terminal con `--allow-replies --resume-here` |
 | Codex | sí | no | terminal con `--allow-replies --resume-here` |
 
-### Contestar en el mismo chat · 0.3.0 experimental
+### Contestar en el mismo chat · 0.3.1 experimental
+
+Filtra por proyecto, agente o búsqueda antes de pulsar **Contestar** o la tecla **A**. Las pestañas de estado solo cambian las tarjetas. Si copias parte de una respuesta, la siguiente ronda recupera las preguntas que saltaste y sus borradores. La marca «Copiada» solo indica que la respuesta llegó al portapapeles.
 
 Para ensayar sin enviar nada, abre `node bin/waitdeck.js --demo`. En la ronda puedes contestar las tres preguntas de Claude Code sobre los límites y la de Codex sobre el informe semanal.
 
@@ -79,6 +78,8 @@ node /ruta/a/waitdeck/bin/waitdeck.js --allow-replies --resume-here
 ```
 
 La primera opción permite contestar a T3 Code. La segunda añade los chats compatibles de Claude Code y Codex de esa carpeta. Revisa el destino y confirma cada envío. Empieza un turno nuevo, que puede consumir cuota o tener coste. Claude se inicia sin herramientas y Codex con el entorno de ejecución en modo de solo lectura. Para pedir cambios en archivos, continúa en tu terminal.
+
+Mientras Claude Code o Codex responde, puedes seguir con la ronda o volver al tablero. Si recargas la pestaña, Waitdeck consulta el intento pendiente sin reenviar el texto. El límite por turno es de 30 minutos. Si se agota, comprueba el chat original.
 
 Solo se ofrecen sesiones recientes de terminal con un turno terminado y un identificador verificable. Hace falta un ejecutable compatible en el PATH o en `~/.local/bin` (en Windows, un `.exe`). Waitdeck no puede detectar todas las ventanas abiertas de Codex. Si no se confirma la entrega, comprueba el chat original antes de pegar nada. Waitdeck bloquea otro envío al mismo turno, incluso si lo reinicias.
 
@@ -100,7 +101,7 @@ El catálogo local empieza vacío. Importa un JSON v2 más reciente desde la gu�
 
 ![El mapa: proyectos, grupos e hilos en un árbol sobre negro, con cada rama del color de su estado](docs/map.png)
 
-Un extra, aparte de la ronda. Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. Cada rama lleva el color de su estado, con los tonos de T3 Code: ámbar si espera tu permiso, índigo si te pregunta, azul si trabaja, verde si ha terminado y no lo has visto, rojo si se quedó a medias. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
+Un extra, aparte de la ronda. Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. Cada rama lleva el color de su estado, naranja si espera tu permiso, melocotón si te pregunta, azul si trabaja, verde si ha terminado y no lo has visto, rojo si se quedó a medias. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
 
 Necesita una copia en tu ordenador, del zip o de Git:
 

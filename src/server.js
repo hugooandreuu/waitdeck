@@ -77,7 +77,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
     const known = tries.get(attempt), mark = digest(JSON.stringify([id, text])).toString("base64");
     if (known) return known.mark === mark ? known.answer : [409, { error: "attempt_reused" }];
-    const mine = { mark, answer: sendAlone(body) };
+    const mine = { mark, id, rev: body.rev, answer: sendAlone(body) };
     tries.set(attempt, mine);
     try {
       const answer = await mine.answer;
@@ -107,7 +107,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       const answer = await before.answer.catch(() => null);
       if (gone.get(key) !== before) continue;
       if (!answer || !mayHaveGone(answer)) { gone.delete(key); continue; }
-      if (answer[1].detail !== "check_thread_before_retry") return [409, { error: "changed", detail: "not_sent" }];
+      // A CLI turn cannot be repeated after an uncertain delivery. The competing tab's own text never went out.
+      if (answer[1].detail !== "check_thread_before_retry" || (before.text !== body.text && /^(claude|codex):/.test(id))) return [409, { error: "changed", detail: "not_sent" }];
       // The person looked before this request: if the try was still going out then, what they saw proves nothing.
       if (before.settled && before.settled < arrived && typeof over === "string" && (over === before.attempt || before.told.has(over))) { looked = before.at; letGo(before); break; }
       if (attempt !== before.attempt) before.told.add(attempt);
@@ -194,13 +195,21 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     if (!timingSafeEqual(digest(given), digest(token))) return json(401, { error: "token" });
 
     if (req.method === "GET" && path === "/api/state") return json(200, (await read()).state);
-    if (req.method === "POST" && path === "/api/send") {
+    if (req.method === "POST" && (path === "/api/send" || path === "/api/receipt")) {
       if (!allowReplies) return json(403, { error: "replies_off" });
       if (origin === undefined || req.headers["content-type"] !== "application/json") return json(403, { error: "forbidden" });
       const body = await readBody(req);
       if (body === null) return json(413, { error: "too_large" });
       let data;
       try { data = JSON.parse(body); } catch { return json(400, { error: "bad_request" }); }
+      if (path === "/api/receipt") {
+        // A reloaded tab may wait for a known try. Missing receipts must never start a send.
+        const known = tries.get(data?.attempt);
+        if (!known || data.run !== run || data.id !== known.id || data.rev !== known.rev)
+          return json(404, { error: "unknown_attempt" });
+        const [code, { result, detail, error }] = await known.answer;
+        return json(code, { result, detail, error });
+      }
       return json(...(await sendOnce(data)));
     }
     return json(404, { error: "not_found" });

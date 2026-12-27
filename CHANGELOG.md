@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 · Unreleased
+
+- Filter the round, shortcuts, advice and activity bar by project, agent and search. Status tabs still let you start a round within those filters.
+- Copy part of a reply and pick up the skipped questions with their original numbers and drafts. Dismiss false positives in the round. Completed replies stay out of the invitation for that revision.
+- Continue the round while Claude Code or Codex finishes. A reload checks the pending attempt without submitting the answer again. The CLI turn limit is now 30 minutes.
+
 ## 0.3.0 · Unreleased
 
 - Optionally resume completed Claude Code and Codex CLI conversations in the current project from a card or a round. Use `--allow-replies --resume-here` in a trusted directory after closing the chat elsewhere.
