@@ -1,4 +1,5 @@
 // Advice on how the agents are organised: facts only, each with its evidence and an id that stays put so it can be muted.
+import { createHash } from "node:crypto";
 import { readUrgency } from "./urgency.js";
 
 const MIN = 60_000;
@@ -13,12 +14,18 @@ function pathKey(path) {
 
 const advice = (id, code, severity, sessionIds, evidence) => ({ id, code, severity, sessionIds, evidence });
 
+const generated = (path) => /(?:^|[\\/])(?:node_modules|dist|build|out|coverage|\.next|target|vendor|__generated__|generated|gen|docs[\\/]preview)(?:[\\/]|$)|(?:^|[\\/])(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|[^\\/]+\.lock[b]?)$|[.-](?:min|bundle|generated|gen|g|pb|designer)\.|\.(?:map|d\.ts)$/i.test(path);
+const code = (path) => /\.(?:[cm]?[jt]sx?|vue|svelte|astro|css|scss|less|html?|pyi?|rb|php|rs|go|swift|java|kts?|scala|cs|fsx?|vb|[ch](?:pp|xx)?|cc|hh|m|mm|sql|sh|ps1|lua|dart|exs?|erl|clj|r|pl|zig|hs|jl|tf|proto|graphql|sol)$/i.test(path);
+const EDIT_WINDOW = 15 * MIN;
+
 function sameFile(live, now) {
   const files = new Map(); // key -> { path, last: Map(sessionId -> ms) }
   for (const s of live) {
+    if (s.state !== "working") continue;
     for (const { path, at } of s.edits ?? []) {
       const ms = Date.parse(at);
-      if (!path || !(now - ms <= 60 * MIN)) continue;
+      if (typeof path !== "string" || !/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path) || generated(path) || !code(path)
+        || !(ms <= now && now - ms <= EDIT_WINDOW)) continue;
       const key = pathKey(path);
       if (!files.has(key)) files.set(key, { path, last: new Map() });
       const { last } = files.get(key);
@@ -27,7 +34,9 @@ function sameFile(live, now) {
   }
   return [...files].filter(([, f]) => f.last.size > 1).map(([key, f]) => {
     const ids = [...f.last.keys()].sort();
-    return advice(`same_file:${key}:${ids.join(",")}`, "same_file", "act", ids, { path: f.path, at: ids.map((id) => new Date(f.last.get(id)).toISOString()) });
+    // A mute follows this file across reads and participants. No path in browser storage.
+    const file = createHash("sha256").update(key).digest("base64url").slice(0, 22);
+    return advice(`same_file:${file}`, "same_file", "act", ids, { path: f.path, at: ids.map((id) => new Date(f.last.get(id)).toISOString()) });
   });
 }
 
@@ -42,18 +51,11 @@ function waitingLong(live, now) {
 }
 
 function quota(live, now) {
-  const current = (s) => !(Date.parse(s.quota?.resetsAt) <= now); // a window that already reset says nothing
-  return [...new Set(live.map((s) => s.harness))].flatMap((harness) => {
-    const mine = live.filter((s) => s.harness === harness && current(s));
-    const cut = mine.filter((s) => s.state === "error" && s.stateReason === "quota");
-    const hit = cut.length ? cut : mine.filter((s) => s.quota?.usedPercent >= 80);
-    if (!hit.length) return [];
-    const code = cut.length ? "quota_out" : "quota_near";
-    // The fullest reading of the harness, with its reset time.
-    const worst = mine.filter((s) => s.quota).sort((a, b) => (b.quota.usedPercent ?? -1) - (a.quota.usedPercent ?? -1))[0]?.quota;
-    return [advice(`${code}:${harness}`, code, cut.length ? "act" : "watch", hit.map((s) => s.id).sort(),
-      { usedPercent: worst?.usedPercent ?? null, resetsAt: worst?.resetsAt ?? null })];
-  });
+  // A full account elsewhere is not evidence that this thread was interrupted.
+  return live.filter(s => s.state === "error" && s.stateReason === "quota"
+    && (!s.quota?.resetsAt || Date.parse(s.quota.resetsAt) > now))
+    .map(s => advice(`quota_out:${s.id}`, "quota_out", "act", [s.id],
+      { usedPercent: s.quota?.usedPercent ?? null, resetsAt: s.quota?.resetsAt ?? null }));
 }
 
 /** A later child or sibling in the same folder whose title or first request says it reviews. */
@@ -68,10 +70,11 @@ const reviewed = (s, all) => all.some((r) =>
 function noReview(live, all) {
   return live.flatMap((s) => {
     if (s.state !== "done") return [];
-    const lines = (s.edits ?? []).reduce((sum, e) => sum + (e.added ?? 0) + (e.removed ?? 0), 0);
+    const edits = (s.edits ?? []).filter(e => !generated(e.path));
+    const lines = edits.reduce((sum, e) => sum + (e.added ?? 0) + (e.removed ?? 0), 0);
     // A closed reviewer still reviewed, so look for it among all sessions.
     if (lines <= 50 || reviewed(s, all)) return [];
-    return [advice(`no_review:${s.id}`, "no_review", "watch", [s.id], { lines, files: new Set(s.edits.map((e) => pathKey(e.path ?? ""))).size })];
+    return [advice(`no_review:${s.id}`, "no_review", "watch", [s.id], { lines, files: new Set(edits.map((e) => pathKey(e.path ?? ""))).size })];
   });
 }
 

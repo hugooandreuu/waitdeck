@@ -1,7 +1,19 @@
 # Changelog
 
+## 0.3.0 · Unreleased
+
+- Optionally resume completed Claude Code and Codex CLI conversations in the current project from a card or a round. Use `--allow-replies --resume-here` in a trusted directory after closing the chat elsewhere.
+- Confirm each CLI reply and keep the draft if the destination changes. An uncertain delivery blocks another send to the same turn across Waitdeck restarts.
+- Try both agents in the local demo with invented questions. The map's resume action remains exclusive to T3 Code.
+
 ## 0.2.0 · 2026-12-25
 
+- A reply in doubt is not sent twice: saying it had not arrived only counts once the earlier try had ended.
+- "Resume" on the map and "sigue" from the round no longer both reach the same interrupted T3 thread.
+- "Logs from today by Friday" is due on Friday, not today.
+- "I need to know which branch to use" is asked in the round, and "I need a moment to check the logs" no longer counts as a task.
+- A question after a long block of code is answered in its own language, not in the page's.
+- An answer full of brackets or slashes no longer holds up the map for seconds.
 - A list right under its question no longer hides the question, also when the answer opens with it.
 - Text inside a code block no longer turns into questions or urgency, also with one block inside another, and tables written on Windows are read as tables.
 - "My recommendation" in Spanish, "o qué" and "setiembre" are understood, and a date keeps the year it was written with.

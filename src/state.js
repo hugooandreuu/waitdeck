@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { readUrgency } from "./core/urgency.js";
 import { readAsks } from "./core/asks.js";
+import { observed } from "./core/observed.js";
 import { readAdvice } from "./core/advice.js";
 
 const LAST_TEXT = 20_000;
@@ -39,10 +40,11 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
     if (root === s || rootOf(root, byId) !== root) tops.push(s);
     else helpers.set(root.id, [...(helpers.get(root.id) ?? []), s]);
   }
+  const advice = readAdvice(sessions, now);
   return {
     version, run, demo, repliesEnabled, adapters,
     generatedAt: new Date(now).toISOString(),
-    sessions: tops.map(({ edits, moment, place, ...s }) => {
+    sessions: tops.map(({ edits, moment, place, modelId, effort, ...s }) => {
       const mine = (helpers.get(s.id) ?? []).filter((c) => !(c.closed && BLOCKED.has(c.state))); // a closed one waits for nobody
       // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
       const stuck = mine.find((c) => BLOCKED.has(c.state));
@@ -50,6 +52,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
       const helped = Boolean(stuck) && own.level !== 3; // what waits is the helper, not this answer
       return {
         ...s,
+        coach: observed({ ...s, modelId, effort }, advice, now, mine),
         rev: revisionOf({ ...s, moment }, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id } : own,
@@ -57,7 +60,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
         children: mine.map(({ id, title, state, model, since }) => ({ id, title, state, model, since })),
       };
     }),
-    advice: readAdvice(sessions, now),
+    advice,
   };
 }
 

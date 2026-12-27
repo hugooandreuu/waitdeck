@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { enableResume, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
-  openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, unsupported, WEEK } from "./util.js";
+  openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, WEEK } from "./util.js";
 
 const logs = new Map();
 const RELEVANT = /"type"\s*:\s*"(?:session_meta|response_item|event_msg|turn_context|compacted|token_usage_record)"/;
@@ -65,7 +66,8 @@ function parseLog(head, tail, partial) {
         if (p.originator === "T3 Code") return null;
         const { id, timestamp, git, source } = p;
         if (typeof id !== "string" || !id) continue;
-        data.meta = { id, timestamp, branch: git?.branch, parent: source?.subagent?.thread_spawn?.parent_thread_id };
+        data.meta = { id, timestamp, branch: git?.branch, parent: source?.subagent?.thread_spawn?.parent_thread_id,
+          cli: source === "cli" && p.originator === "codex_cli_rs", cwd: p.cwd };
         data.cwd = textOr(p.cwd);
         data.model = modelName(p.model) ?? data.model;
         continue;
@@ -83,9 +85,15 @@ function parseLog(head, tail, partial) {
       if (row.type === "compacted" || event === "context_compacted") data.compactions++;
       if (row.type === "turn_context") {
         data.cwd = textOr(p.cwd) ?? data.cwd;
+        data.modelId = p.model;
+        data.effort = p.effort;
         data.model = modelName(p.model) ?? data.model;
       }
-      if (row.type === "token_usage_record") data.model = modelName(p.model) ?? data.model;
+      if (row.type === "token_usage_record" && modelName(p.model)) {
+        if (p.model !== data.modelId) data.effort = null;
+        data.modelId = p.model;
+        data.model = modelName(p.model);
+      }
       if (event === "token_count") data.quota = quotaWindows(p.rate_limits) ?? data.quota;
       if (historyOnly) continue;
 
@@ -169,6 +177,7 @@ function parseLog(head, tail, partial) {
       }
     }
   }
+  data.pending = Boolean(pending);
   return data.meta?.id ? (talked ? data : null) : undefined;
 }
 
@@ -181,7 +190,7 @@ function readTitles(file) {
     const optional = ["model", "archived"].filter((name) => columns.has(name));
     return new Map(db.prepare("SELECT " + ["id", "title", ...optional].join(", ") + " FROM threads").all()
       .map((row) => [row.id, row]));
-  } catch { return new Map(); }
+  } catch { return null; }
   finally { db?.close(); }
 }
 
@@ -198,6 +207,7 @@ function fromLog(log, titles, now) {
     since: (asking ? latest.questionAt : working ? latest.startedAt : latest?.endedAt) ?? lastActivityAt,
     state: asking ? "waiting_input" : working ? "working" : ENDED[latest?.state] ?? "unknown",
     stateReason: latest?.state === "cut" ? latest.failure ?? "interrupted" : null,
+    modelId: data.modelId, effort: data.effort,
     model: data.model ?? modelName(title?.model), parentId: typeof parent === "string" ? "codex:" + parent : null,
     lastText: data.lastText, closed: Boolean(title?.archived) || (!working && now - mtimeMs > STALE),
     turns: shownTurns(data.turns, { at: lastActivityAt }),
@@ -221,15 +231,22 @@ export default {
   async detect(env) { return detectPath(sessionsPath(env)); },
   async list(env) {
     const root = sessionsPath(env), now = env.now(), found = new Map();
-    const reader = logReader(now - WEEK, logs, parseLog);
+    const reader = logReader(now - WEEK, env.fresh ? new Map() : logs, parseLog);
+    const files = new Map(), duplicates = new Set();
     for (const year of calendarDirectories(root, /^\d{4}$/)) {
       for (const month of calendarDirectories(year, /^(0[1-9]|1[0-2])$/)) {
         for (const day of calendarDirectories(month, /^(0[1-9]|[12]\d|3[01])$/)) {
           for (const entry of entries(day)) {
             if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+            const suffix = /([a-f0-9-]{36})\.jsonl$/i.exec(entry.name)?.[1]?.toLowerCase();
+            if (suffix && files.has(suffix)) duplicates.add(suffix);
+            if (suffix) files.set(suffix, join(day, entry.name));
+            if (env.fresh && suffix !== env.fresh.toLowerCase()) continue;
             const log = reader.read(join(day, entry.name));
             if (!log) continue;
             const id = log.data.meta.id;
+            if (found.has(id)) duplicates.add(id.toLowerCase());
+            if (suffix !== id.toLowerCase()) duplicates.add(id.toLowerCase());
             if (!found.has(id) || found.get(id).mtimeMs < log.mtimeMs) found.set(id, log);
           }
         }
@@ -238,7 +255,13 @@ export default {
     reader.finish();
     if (!found.size) return [];
     const titles = readTitles(join(codexHome(env), "state_5.sqlite"));
-    return eachLog([...found.values()], (log) => fromLog(log, titles, now));
+    return eachLog([...found.values()], (log) => {
+      const s = fromLog(log, titles ?? new Map(), now), { meta, turns, pending } = log.data, key = meta.id.toLowerCase();
+      if (titles && meta.cli && meta.cwd === s.cwd && !pending && !duplicates.has(key) && files.has(key))
+        enableResume(env, s, files.get(key), log, turns.at(-1)?.id);
+      return s;
+    });
   },
-  async send() { return unsupported(); },
+  async read(env, id) { return (await this.list({ ...env, fresh: id })).find(s => s.nativeId === id); },
+  async send(env, id, text) { return resume(env, "codex", id, text); },
 };

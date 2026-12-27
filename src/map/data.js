@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { UUID } from "../adapters/util.js";
 import { readAsks } from "../core/asks.js";
 import { withoutCode } from "../core/urgency.js";
+import { observed } from "../core/observed.js";
+import { readAdvice } from "../core/advice.js";
 import { revisionOf } from "../state.js";
 
 export const SCHEMA = 1;
@@ -20,15 +22,26 @@ const APPS = {
   codex: { name: "Codex", resume: (id) => `codex resume ${id}` },
 };
 
+/** A path as its last name. The whole run is taken at once: looking for its last slash from every one of them took seconds. */
+function lastName(path, rest) {
+  const slash = (i) => rest[i] === "/" || rest[i] === "\\";
+  let end = rest.length;
+  while (end && slash(end - 1)) end--;
+  let at = end - 1;
+  while (at >= 0 && !slash(at)) at--;
+  return at < 0 ? path : rest.slice(at + 1); // a single name stays as written, and slashes after the last one stay after it
+}
+
 /** Prose of a Markdown text on one line, without what cannot be read in one: code, tables, headings, addresses, folders. */
 function prose(markdown) {
   return withoutCode(markdown)
     .replace(/^```$/gm, "")
     .split("\n").filter((line) => !/^\s*(?:\||#{1,6}\s|[-*_]{3,}\s*$|<)/.test(line)).join("\n")
-    .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, "")
-    .replace(/\[([^\]\n]+)\]\((?:<[^>\n]*>|[^)\n]*)\)/g, "$1")
+    // Bounded: a thousand brackets that never close were read to the end of the line from each one.
+    .replace(/!\[[^\]\n]{0,500}\]\([^)\n]{0,2000}\)/g, "")
+    .replace(/\[([^\]\n]{1,500})\]\((?:<[^>\n]{0,2000}>|[^)\n]{0,2000})\)/g, "$1")
     .replace(/\bhttps?:\/\/\S+/g, "…")
-    .replace(/(?:\b[A-Za-z]:[\\/]|(?<![\p{L}\d.])[~.]{0,2}\/)[^\s`"'»),;]*[\\/]([^\s`"'»),;\\/]+)/gu, "$1")
+    .replace(/(?:\b[A-Za-z]:[\\/]|(?<![\p{L}\d.])[~.]{0,2}\/)([^\s`"'»),;]*)/gu, lastName)
     .replace(/[*_]{2}|`/g, "");
 }
 
@@ -136,6 +149,7 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     if (root !== s) helpers.set(root.id, [...(helpers.get(root.id) ?? []), s]);
   }
   const projects = new Map();
+  const advice = readAdvice(sessions, now);
   const limits = quotas(sessions, names, now);
   const quotaByAccount = new Map(limits.map(({ id, account, until }) => [id, { account, until }]));
   const totals = { yours: 0, working: 0, open: 0 };
@@ -146,7 +160,10 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     const mine = helpers.get(s.id) ?? [];
     const at = standing(s, mine.filter((c) => !c.closed), now);
     const app = Object.hasOwn(APPS, s.harness) ? APPS[s.harness] : null;
+    const coach = observed(s, advice, now, mine);
+    if (quotaByAccount.has(s.place?.nextAccount)) coach.near = true;
     const thread = {
+      coach, rev: revisionOf(s),
       id: app ? s.id : s.nativeId, title: short(s.title), ...at, href: app ? null : link(s.place?.environmentId, s.nativeId),
       agents: mine.filter((c) => !c.closed && c.state === "working").length, reviewCut: reviewCut(mine),
       // Sessions left without an end fold too: nothing but time ever closes them.

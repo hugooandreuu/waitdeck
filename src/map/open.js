@@ -2,7 +2,7 @@
 // T3 Code's frame, so the service needs no new way in.
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { toolsLang } from "../lang.js";
@@ -28,7 +28,7 @@ export function writeMapPage(env) {
     writeFileSync(temp, seal(mapPage({ ...config, lang: toolsLang(env) })), { mode: 0o600, flag: "wx" });
     renameSync(temp, file);
   } catch (error) {
-    rmSync(temp, { force: true });
+    if (existsSync(temp)) unlinkSync(temp); // not rmSync: Node 24.0.0 on Windows leaves a file under an accented folder
     throw error;
   }
   return pathToFileURL(file).href;

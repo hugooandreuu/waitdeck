@@ -173,7 +173,7 @@ test("demo sessions", () => {
   const got = Object.fromEntries(sessions.map((s) => [s.nativeId, s.asks.map((a) => a.kind + (a.options.some((o) => o.recommended) ? "*" : "") + (a.due ? "@" : ""))]));
   assert.deepEqual(got, {
     checkout: ["todo@"], "slow-page": [], zoom: [], sessions: [], limits: ["choice*", "yesno", "open"],
-    node26: [], importer: [], talk: ["todo@"], tags: ["choice*"], dark: [], receipts: [],
+    report: ["yesno"], node26: [], importer: [], talk: ["todo@"], tags: ["choice*"], dark: [], receipts: [],
   });
 });
 
@@ -403,4 +403,127 @@ test("questions in one paragraph are the same ones in any order", () => {
   assert.deepEqual(ids("I am ready. Which city? Which country?"), ids("I am ready. Which country? Which city?").reverse());
   assert.equal(new Set(ids("Should I deploy staging? Which [city](https://a.test/a)? Should I deploy production? Which [city](https://a.test/b)?")).size, 4);
   assert.equal(new Set(ids("Should I deploy staging? Is it urgent? Should I deploy production? Is it urgent?")).size, 4);
+});
+
+test("\"I need to know which…\" is a question of the round; a moment is not a thing to hand over", () => {
+  for (const q of ["I need to know which branch to use.", "I need to know whether to keep the table.", "I need to know if the key was rotated.", "I need to know what to do with the logs.",
+    "Before I go on, I need to know how you deploy.", "I also need to know when to run it.", "We need to know who owns it.", "I still need to know where to put it.",
+    "I need to know which branch to use.\n\nThe build passes.\n\nThe tests pass.\n\nThe docs are done.\n\nI will wait."]) {
+    assert.deepEqual(read(q).map(shape), ["open"], q);
+  }
+  for (const text of ["I needed to know which branch to use.", "I don't need to know which branch to use.", "I no longer need to know which branch to use.", "If it fails, I need to know which step.",
+    "He said I need to know which branch.", "Necesito un momento para revisar los logs.", "Necesito un minuto.", "Necesito un segundo para mirarlo.", "Necesito un rato para revisarlo.",
+    "I need a moment to check the logs.", "I need a minute to run the tests.", "I need a moment."]) {
+    assert.deepEqual(read(text), [], text);
+    assert.equal(readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText: text }, NOW).code, "none", text);
+  }
+  for (const text of ["I need to know which branch to use. The answer is main.", "I need to know whether the build passed. Yes, it did.",
+    "I need to know which branch to use. I found the answer: main.", "I need to know which branch to use.\n\nThe answer is main."]) {
+    assert.deepEqual(read(text), [], text);
+    assert.equal(readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText: text }, NOW).code, "none", text);
+  }
+  for (const text of ["I need to know which branch to use. The answer is not in the repo.", "I need to know which branch to use. The answer decides the release."]) {
+    assert.deepEqual(read(text).map(shape), ["open"], text);
+    assert.notEqual(readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText: text }, NOW).code, "none", text);
+  }
+  for (const text of ["Necesito un momento de tu tiempo para que confirmes el precio.", "Necesito un momento para que me pases la clave.", "Necesito un momento para hablar contigo.",
+    "Necesito un segundo monitor.", "Necesito los logs.", "I need a minute of your time.", "I need a moment to talk to you.", "I need a second opinion."]) {
+    assert.deepEqual(read(text).map(shape), ["todo"], text);
+  }
+});
+
+const BRANCH = "I need to know which branch to use.";
+const card = (lastText) => readUrgency({ state: "done", lastActivityAt: WRITTEN, lastText }, NOW).code;
+
+test("only a concrete answer takes back \"I need to know…\"", () => {
+  for (const after of ["The answer is still unclear.", "The answer is unknown.", "The answer is pending.", "The answer is missing.", "The answer is ambiguous.",
+    "The answer is still unknown.", "The answer is required by Friday.", "The answer is needed by Friday.", "The answer is yet to be determined.",
+    "The answer is probably main.", "The answer is either main or dev.", "The answer is a decision only you can make.", "It turns out both branches exist.",
+    "Turns out there are two options.", "No, I cannot decide that for you."]) {
+    for (const gap of [" ", "\n\n"]) {
+      assert.deepEqual(read(BRANCH + gap + after).map(shape), ["open"], after);
+      assert.notEqual(card(BRANCH + gap + after), "none", after);
+    }
+  }
+  for (const after of ["The answer is main.", "The answer was staging.", "The answer is feature/bug-123.", "The answer is `main`.", "It turns out the answer is main.",
+    "We found the answer: staging.", "I have found the answer.", "Yes.", "No.", "Yes, it did.", "No, it did not.", "No, it didn't."]) {
+    assert.deepEqual(read(`${BRANCH} ${after}`), [], after);
+    assert.equal(card(`${BRANCH} ${after}`), "none", after);
+  }
+});
+
+test("an explicit request to confirm stays, whatever follows it", () => {
+  for (const text of ["Please confirm, I need to know which version to use. The answer is main.",
+    "I need to know which branch to use, can you confirm? The answer is main."]) {
+    assert.equal(read(text).length, 1, text);
+    assert.notEqual(card(text), "none", text);
+  }
+});
+
+test("\"the answer is up to you\" does not ask the same thing twice, nor hide another question", () => {
+  assert.deepEqual(read(`${BRANCH} The answer is up to you.`).map((a) => a.text), [BRANCH]);
+  assert.notEqual(card(`${BRANCH} The answer is up to you.`), "none");
+  assert.equal(read(`${BRANCH} The answer is up to you. Can you approve the release?`).length, 2);
+});
+
+test("a concrete answer put as a question is asked instead of the first one", () => {
+  assert.deepEqual(read(`${BRANCH} The answer is main?`).map((a) => a.text), ["The answer is main?"]);
+  assert.notEqual(card(`${BRANCH} The answer is main?`), "none");
+});
+
+const BUILD = "I need to know whether the build passed.";
+const pending = (text) => {
+  assert.equal(read(text).length, 1, text);
+  assert.notEqual(card(text), "none", text);
+};
+const done = (text) => {
+  assert.deepEqual(read(text), [], text);
+  assert.equal(card(text), "none", text);
+};
+
+test("a placeholder or a doubt is not an answer, however it is introduced", () => {
+  for (const value of ["...", "…", "TBD.", "unknown.", "unclear!", "maybe.", "outstanding.", "blocked.", "debatable.", "-", "---", "___"]) {
+    for (const start of ["The answer is ", "I found the answer: "]) pending(`${BRANCH} ${start}${value}`);
+  }
+});
+
+test("a clear answer settles it, with punctuation, a few words or a place", () => {
+  for (const after of ["The answer is main!", "The answer is the main branch.", "The answer is `feature/fix-1`.", "I found the answer: main!",
+    "I found the answer in the README.", "The answer is \"main\"."]) done(`${BRANCH} ${after}`);
+});
+
+test("an affirmation settles \"whether…\" only if it speaks of what was asked", () => {
+  for (const after of ["Yes, the build passed.", "No, the build failed.", "It turns out the build passed.", "No, the build did not pass."]) {
+    done(`${BUILD} ${after}`);
+  }
+  done("I need to know if the key was rotated. No, the key was not rotated.");
+  for (const after of ["It turns out both branches exist.", "Yes, the tests passed.", "It turns out both builds passed muster locally but CI is down."]) pending(`${BUILD} ${after}`);
+  pending(`${BRANCH} Yes, the build passed.`);
+});
+
+test("insisting on the same request does not ask twice; another matter does", () => {
+  for (const after of ["Yes, I still need your input.", "No, I am awaiting your input.", "The answer is up to you."]) {
+    for (const gap of [" ", "\n\n"]) assert.deepEqual(read(BRANCH + gap + after).map((a) => a.text), [BRANCH], after);
+  }
+  for (const after of ["Yes, I still need your input on the billing page.", "I still need your approval to launch."]) {
+    assert.equal(read(`${BRANCH} ${after}`).length, 2, after);
+  }
+});
+
+test("quoting a placeholder does not turn it into an answer", () => {
+  for (const value of ['"still unclear"', '"TBD"', "`unknown`", "`...`", "“pending”"]) {
+    pending(`${BRANCH} The answer is ${value}.`);
+    pending(`${BRANCH}\n\nI found the answer: ${value}.`);
+  }
+  for (const value of ['"main"', "`feature/fix-1`", "“staging”"]) done(`${BRANCH} The answer is ${value}.`);
+});
+
+test("finding a name does not grant approval or duplicate a request for clarification", () => {
+  for (const ask of [" and I need your approval.", ", can you approve?"]) {
+    const text = `I need to know which branch to use${ask} The answer is main.`;
+    pending(text);
+    assert.equal(card(text), "approval");
+  }
+  assert.deepEqual(read(`${BRANCH} The answer is unclear?`).map((a) => a.text), [BRANCH]);
+  assert.equal(read(`${BRANCH} The answer is unclear. Could you send me the docs?`).length, 2);
 });

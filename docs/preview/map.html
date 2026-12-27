@@ -4,23 +4,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Waitdeck map</title>
 <style>
-/* Black, with the colours T3 Code gives to its own threads in the dark, the same in its frame and in a browser. Each state has one,
-   and it runs along the whole branch. A solid plate, on the left, is a thread that waits for you. */
+/* The same dark palette as the inbox. Orange and peach show decisions and input; blue means work, red interruption, green unseen results.
+   The colour runs along the whole branch. A solid plate, on the left, is a thread that waits for you. */
 :root {
   color-scheme: dark;
-  --row: #111; --raise: #1d1d20; --line: #34343a; --text: #f1f3f7; --soft: #a3a3a3;
-  --amber: #ffd230; --indigo: #a3b3ff; --sky: #74d4ff; --emerald: #5ee9b5; --red: #ff6467;
+  --row: #111111; --raise: #1d1d1f; --line: #37373b; --text: #f3f1ed; --soft: #b7b4af;
+  --orange: #ff922b; --peach: #ffc18b; --sky: #79b5d4; --emerald: #5ee9b5; --red: #ff6467;
   --big: Bahnschrift, "DIN Alternate", "DIN Next", var(--font-sans, system-ui), sans-serif;
   --in: 14px; --time: 64px;
-  background: #000; font: 14px/1.4 var(--font-sans, "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif);
+  background: #090909; font: 14px/1.4 var(--font-sans, "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif);
 }
-.permission { --c: var(--amber) } .input, .asks { --c: var(--indigo) } .cut, .quota { --c: var(--red) } .unseen { --c: var(--emerald) } .working { --c: var(--sky) }
+.permission { --c: var(--orange) } .input, .asks { --c: var(--peach) } .cut, .quota { --c: var(--red) } .unseen { --c: var(--emerald) } .working { --c: var(--sky) }
 * { box-sizing: border-box; margin: 0 }
-body { max-width: 1480px; margin: 0 auto; padding: 16px 16px 22px; background: #000; color: var(--text) }
+body { max-width: 1480px; margin: 0 auto; padding: 16px 16px 22px; background: #090909; color: var(--text) }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-bottom: 24px; color: var(--soft); font-size: 15px }
-header b { font: 700 clamp(30px, 4.4vw, 52px)/1.05 var(--big); color: var(--text) }
+header b { font: 700 clamp(30px, 4.4vw, 46px)/1.05 var(--big); color: var(--text) }
 header button { margin-left: auto; padding: 4px 10px; border-radius: 6px; background: var(--row) }
 header button:hover { background: var(--raise); color: var(--text) }
 .all { display: flex; gap: 3px; flex: 0 0 100%; height: 10px; margin-top: 12px } .all i { flex: 1; min-width: 0; background: var(--c, var(--line)) }
@@ -35,14 +35,14 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .label { justify-self: start; font: 700 15px/1.25 var(--big); overflow-wrap: anywhere } .label.none { color: var(--soft); font-weight: 400 }
 .thread-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 4px 0 4px var(--in) } .thread-row.yours { margin-left: 0 }
 .thread { flex: 1 1 300px; min-width: 0; min-height: 54px; display: grid; grid-template-columns: var(--time) minmax(0, 1fr); align-content: center; background: var(--row) }
-.thread.yours { background: color-mix(in srgb, var(--c) 17%, #000) }
-.thread:hover { background: var(--raise) } .thread.yours:hover { background: color-mix(in srgb, var(--c) 28%, #000) }
-.thread.still { cursor: default } .thread.still:hover { background: var(--row) } .thread.still.yours:hover { background: color-mix(in srgb, var(--c) 17%, #000) }
+.thread.yours { background: color-mix(in srgb, var(--c) 17%, #090909) }
+.thread:hover { background: var(--raise) } .thread.yours:hover { background: color-mix(in srgb, var(--c) 28%, #090909) }
+.thread.still { cursor: default } .thread.still:hover { background: var(--row) } .thread.still.yours:hover { background: color-mix(in srgb, var(--c) 17%, #090909) }
 .since { grid-row: 1 / span 2; display: grid; place-items: center; min-height: 54px; background: var(--raise); color: var(--c, var(--soft)); font: 700 17px/1 var(--big); white-space: nowrap }
 .yours > .since { background: var(--c); color: #000 }
 .top { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; align-self: end; min-width: 0; padding: 7px 16px 0 } .top:last-child { grid-row: 1 / span 2; align-self: center; padding: 7px 16px }
 .title { flex: 1 1 11em; font-weight: 600; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.state { flex: none; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
+.state { flex: 0 1 auto; overflow-wrap: anywhere; color: var(--c, var(--soft)); font-size: 13px } .yours .state { font-weight: 600 }
 .said { grid-column: 2; margin: 0 16px 8px; color: var(--soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere } .yours .said { color: var(--text) }
 .flag { color: var(--red) }
 .done .title { color: var(--soft); font-weight: 400 }
@@ -52,7 +52,7 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .more { display: block; margin: 4px 0 4px var(--in); padding: 6px 12px; color: var(--soft) } .more:hover { background: var(--raise); color: var(--text) }
 .resume, .resume-note { flex: 0 1 auto; max-width: 40%; margin-left: 4px; font-size: 13px; overflow-wrap: anywhere }
 .resume-note { padding: 3px 8px; color: var(--soft) } .resume-note.command { user-select: all; max-width: 60% }
-.resume { align-self: stretch; padding: 8px 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
+.resume { min-height: 44px; align-self: stretch; padding: 8px 16px; background: var(--text); color: #000; font-weight: 600 } .resume:not([aria-disabled=true]):hover { background: #fff; text-decoration: underline }
 .resume[aria-disabled=true] { background: none; color: var(--soft); font-weight: 400; cursor: default }
 @media (min-width: 1000px) {
   :root { --in: 28px; --time: 76px } body { padding: 28px 32px 36px }
@@ -62,22 +62,92 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 }
 @media (max-width: 520px) {
   :root { --in: 8px; --time: 54px } body { padding-inline: 12px } .since { font-size: 14px }
-  .groups { padding-left: 16px } .group { grid-template-columns: 1fr } .threads { padding-left: 18px }
+  .groups { padding-left: 16px } .group { grid-template-columns: minmax(0, 1fr) } .threads { padding-left: 18px }
   .top { padding-inline: 12px } .top:last-child { padding-inline: 12px } .title { flex-basis: 100% } .said { margin-inline: 12px }
+}
+.guide-trigger, .guide :is(button, select, summary), .guide-links a {
+  font: inherit; min-height: 44px; min-width: 44px; color: inherit; cursor: pointer;
+}
+.guide-trigger, .guide button {
+  padding: 6px 12px; font-size: 15px; font-weight: 600; border: 1px solid var(--soft); border-radius: 3px;
+  background: transparent; overflow-wrap: anywhere;
+}
+.guide-trigger:hover, .guide button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.guide-slot { grid-column: 1 / -1; min-width: 0; }
+.guide {
+  max-width: 76ch; min-width: 0; margin: 10px 0; padding: 16px; background: var(--strip, var(--row));
+  color: var(--ink, var(--text)); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; scroll-margin-top: 10px;
+}
+.guide-top, .guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.guide-top { justify-content: space-between; flex-wrap: nowrap; }
+.guide .guide-top h2 { margin: 0; font: 700 20px/1.2 var(--din, var(--big)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.guide p { margin: 6px 0; }
+.guide p:empty { display: none; }
+.guide strong { display: block; margin-top: 12px; }
+.guide :is(.guide-facts, .guide-proof), .guide > p { color: var(--soft); font-size: 14px; }
+.guide-fields { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 6px; margin: 4px 0 12px; }
+.guide-fields label { min-width: 0; font-size: 14px; }
+.guide select, .guide textarea {
+  font-family: inherit; display: block; background: var(--bay, var(--raise)); color: inherit; border: 1px solid var(--soft);
+  border-radius: 3px; width: 100%; padding: 6px; margin: 4px 0; font-size: 16px; line-height: 1.4; resize: vertical;
+}
+.guide .guide-mode { margin: 0; font: 700 24px/1.15 var(--din, var(--big)); }
+.guide-result { border-block: 1px solid var(--soft); padding: 12px 0 6px; }
+.guide-step { font-weight: 600; }
+.guide-links a, .guide summary { color: inherit; display: inline-flex; align-items: center; padding-right: 10px; text-decoration: underline; }
+.guide summary { font-size: 14px; }
+.guide button:disabled { color: var(--soft); cursor: default; }
+.guide summary { display: list-item; padding-top: 12px; }
+.guide .guide-warning { color: var(--you, var(--orange)); font-weight: 600; }
+.guide-actions { margin-block: 10px; }
+.guide-actions button:first-child { color: var(--on-you, #111); background: var(--you, var(--orange)); border-color: transparent; }
+.guide :focus-visible, .guide-trigger:focus-visible { outline: 2px solid var(--ink, var(--text)); outline-offset: 2px; }
+@media (max-width: 520px) {
+  .guide { padding: 10px 0; }
+  .guide-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1.26fr) minmax(0, 1fr); gap: 4px; }
+  .guide-fields select { min-width: 0; padding: 2px; font-size: 14px; }
+}
+@media (max-width: 365px) {
+  .guide-fields { grid-template-columns: 1fr; }
+  .guide-fields label { display: grid; grid-template-columns: 36% 64%; align-items: center; }
+}
+
+#workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+#panel:empty { display: none; }
+.thread-row { flex-wrap: nowrap; }
+.thread { flex: 1 1 0; text-align: left; }
+.signal { font-size: 14px; color: var(--soft); }
+.guide-trigger { margin-left: 4px; background: var(--row); align-self: stretch; border: 0; color: var(--soft); }
+.guide-trigger:hover, .guide-trigger[aria-expanded=true] { color: var(--text); background: var(--raise); }
+.thread-row:has(.resume, .resume-note) { flex-wrap: wrap; }
+.thread-row:has(.resume, .resume-note) .thread { flex-basis: 300px; }
+@media (min-width: 1300px) {
+  #workspace:has(.guide) { grid-template-columns: minmax(0, 1fr) 410px; gap: 24px; }
+  #panel { grid-column: 2; grid-row: 1; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+  #tree { grid-column: 1; grid-row: 1; }
+  #workspace:has(.guide) .project { grid-template-columns: 132px minmax(0,1fr); column-gap: 32px; }
+  #workspace:has(.guide) .group { column-gap: 30px; }
+}
+@media (max-width: 520px) {
+  .guide-trigger { padding: 4px; font-size: 14px; }
+  .thread-row { margin-left: 0; }
+  .thread .top, .thread .said { padding-inline: 8px; margin-inline: 0; }
+  .thread .state { font-size: 13px; }
+  .guide { padding-inline: 10px; }
 }
 </style>
 <header id="head"></header>
 <div id="notes" role="status"></div>
-<main id="tree"></main>
+<div id="workspace"><aside id="panel"></aside><main id="tree"></main></div>
 <script>
 const chosen = () => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } };
 globalThis.WAITDECK_LANG = chosen();
 addEventListener("storage", (ev) => { if (ev.key === "waitdeck.lang") { lang = langOf(chosen()); draw(true); } }); // another language chosen in the page around it
 globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => (() => {
-  const shift = Date.now() - 1798293537701, noon = (day) => Date.parse(day + "T12:00:00Z");
-  const days = noon(new Date().toLocaleDateString("en-CA")) - noon("2026-12-26"); // whole days, so "today" stays today
+  const shift = Date.now() - 1798394311952, noon = (day) => Date.parse(day + "T12:00:00Z");
+  const days = noon(new Date().toLocaleDateString("en-CA")) - noon("2026-12-27"); // whole days, so "today" stays today
   const isDate = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/, someDay = /\b\d{4}-\d\d-\d\d\b/g; // a day may be inside a sentence
-  return JSON.parse("{\"schema\":1,\"generatedAt\":\"2026-12-26T13:58:57.701Z\",\"error\":null,\"canResume\":false,\"totals\":{\"yours\":6,\"working\":2,\"open\":9},\"quota\":[],\"projects\":[{\"id\":\"orchard-shop\",\"name\":\"orchard-shop\",\"groups\":[{\"id\":\"Payments\",\"name\":\"Payments\",\"threads\":[{\"id\":\"checkout\",\"title\":\"Checkout: Apple Pay\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-26T12:22:57.701Z\",\"line\":\"I need you to confirm the merchant name that shows on the payment sheet before the release today.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:slow-page\",\"title\":\"Product page loads slowly\",\"state\":\"permission\",\"yours\":true,\"since\":\"2026-12-26T13:46:57.701Z\",\"line\":\"\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000002\",\"app\":\"Claude Code\"},{\"id\":\"codex:zoom\",\"title\":\"Gallery: zoom on double tap\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-26T13:32:57.701Z\",\"line\":\"Add double-tap zoom to the product gallery\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000003\",\"app\":\"Codex\"}]}]},{\"id\":\"field-notes\",\"name\":\"field-notes\",\"groups\":[{\"id\":\"Writing\",\"name\":\"Writing\",\"threads\":[{\"id\":\"talk\",\"title\":\"Conference talk outline\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-25T08:58:57.701Z\",\"line\":\"Send me the two screenshots you want on the opening slide before 2027-01-01.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"},{\"id\":\"tags\",\"title\":\"Tidy up the tags\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-22T16:22:57.701Z\",\"line\":\"Whenever you have a moment, which do you prefer for the empty ones?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:importer\",\"title\":\"Importer for old notebooks\",\"state\":\"done\",\"yours\":false,\"since\":\"2026-12-26T07:52:57.701Z\",\"line\":\"The importer is ready: 1,204 notes in, 3 skipped because they had no date.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000009\",\"app\":\"Claude Code\"}]}]},{\"id\":\"tide-api\",\"name\":\"tide-api\",\"groups\":[{\"id\":\"Database\",\"name\":\"Database\",\"threads\":[{\"id\":\"sessions\",\"title\":\"Move sessions to Postgres\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-26T13:10:57.701Z\",\"line\":\"Go with it, one release at a time\",\"href\":null,\"agents\":2,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"id\":\"claude:limits\",\"title\":\"Rate limits per customer\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-25T12:58:57.701Z\",\"line\":\"Which algorithm do you prefer?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000007\",\"app\":\"Claude Code\"},{\"id\":\"codex:node26\",\"title\":\"Upgrade to Node 26\",\"state\":\"quota\",\"yours\":true,\"since\":\"2026-12-26T13:03:57.701Z\",\"line\":\"Upgrade the service to Node 26 and fix what breaks\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000008\",\"app\":\"Codex\"}]}]}],\"failed\":[]}", (_, v) =>
+  return JSON.parse("{\"schema\":1,\"generatedAt\":\"2026-12-27T17:58:31.952Z\",\"error\":null,\"canResume\":false,\"totals\":{\"yours\":7,\"working\":2,\"open\":10},\"quota\":[],\"projects\":[{\"id\":\"orchard-shop\",\"name\":\"orchard-shop\",\"groups\":[{\"id\":\"Payments\",\"name\":\"Payments\",\"threads\":[{\"coach\":{\"harness\":\"t3\",\"modelId\":\"claude-opus-5-6\",\"effort\":\"medium\",\"collisions\":[],\"review\":0,\"compacted\":0,\"permission\":false,\"blocked\":false,\"near\":false},\"rev\":\"DZBjDLvDjM12QBnh\",\"id\":\"checkout\",\"title\":\"Checkout: Apple Pay\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-27T16:22:31.952Z\",\"line\":\"I need you to confirm the merchant name that shows on the payment sheet before the release today.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"coach\":{\"harness\":\"claude\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":0,\"compacted\":0,\"permission\":true,\"blocked\":false,\"near\":false},\"rev\":\"YSR44_hUh2-ONGka\",\"id\":\"claude:slow-page\",\"title\":\"Product page loads slowly\",\"state\":\"permission\",\"yours\":true,\"since\":\"2026-12-27T17:46:31.952Z\",\"line\":\"\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000002\",\"app\":\"Claude Code\"},{\"coach\":{\"harness\":\"codex\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":0,\"compacted\":0,\"permission\":false,\"blocked\":false,\"near\":true},\"rev\":\"Ly9y7qNQlTuaii8y\",\"id\":\"codex:zoom\",\"title\":\"Gallery: zoom on double tap\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-27T17:32:31.952Z\",\"line\":\"Add double-tap zoom to the product gallery\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000003\",\"app\":\"Codex\"}]}]},{\"id\":\"field-notes\",\"name\":\"field-notes\",\"groups\":[{\"id\":\"Writing\",\"name\":\"Writing\",\"threads\":[{\"coach\":{\"harness\":\"t3\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":0,\"compacted\":0,\"permission\":false,\"blocked\":false,\"near\":false},\"rev\":\"VMzKQSODftPBPlLG\",\"id\":\"talk\",\"title\":\"Conference talk outline\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-26T12:58:31.952Z\",\"line\":\"Send me the two screenshots you want on the opening slide before 2027-01-02.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"},{\"coach\":{\"harness\":\"t3\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":0,\"compacted\":0,\"permission\":false,\"blocked\":false,\"near\":false},\"rev\":\"_wuUVZZRZ_eTEoaX\",\"id\":\"tags\",\"title\":\"Tidy up the tags\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-23T20:22:31.952Z\",\"line\":\"Whenever you have a moment, which do you prefer for the empty ones?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"coach\":{\"harness\":\"claude\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":164,\"compacted\":0,\"permission\":false,\"blocked\":false,\"near\":false},\"rev\":\"_Xjfx6BMhl_d3hmZ\",\"id\":\"claude:importer\",\"title\":\"Importer for old notebooks\",\"state\":\"done\",\"yours\":false,\"since\":\"2026-12-27T11:52:31.952Z\",\"line\":\"The importer is ready: 1,204 notes in, 3 skipped because they had no date.\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000010\",\"app\":\"Claude Code\"}]}]},{\"id\":\"tide-api\",\"name\":\"tide-api\",\"groups\":[{\"id\":\"Database\",\"name\":\"Database\",\"threads\":[{\"coach\":{\"harness\":\"t3\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":0,\"compacted\":2,\"permission\":false,\"blocked\":false,\"near\":false},\"rev\":\"EvKGhVZiE2VB_nVy\",\"id\":\"sessions\",\"title\":\"Move sessions to Postgres\",\"state\":\"working\",\"yours\":false,\"since\":\"2026-12-27T17:10:31.952Z\",\"line\":\"Go with it, one release at a time\",\"href\":null,\"agents\":2,\"reviewCut\":false,\"old\":false,\"app\":\"T3 Code\"}]},{\"id\":\"\",\"name\":null,\"threads\":[{\"coach\":{\"harness\":\"codex\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":0,\"compacted\":0,\"permission\":false,\"blocked\":false,\"near\":false},\"rev\":\"_RNpYgzkGoYpPdGk\",\"id\":\"codex:report\",\"title\":\"Weekly usage report\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-27T17:18:31.952Z\",\"line\":\"Should I include a comparison with the previous week?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000008\",\"app\":\"Codex\"},{\"coach\":{\"harness\":\"claude\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":0,\"compacted\":0,\"permission\":false,\"blocked\":false,\"near\":false},\"rev\":\"CMoKQsLWo-R8aN-q\",\"id\":\"claude:limits\",\"title\":\"Rate limits per customer\",\"state\":\"asks\",\"yours\":true,\"since\":\"2026-12-26T16:58:31.952Z\",\"line\":\"Which algorithm do you prefer?\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"claude --resume 00000000-0000-4000-8000-000000000007\",\"app\":\"Claude Code\"},{\"coach\":{\"harness\":\"codex\",\"modelId\":null,\"effort\":null,\"collisions\":[],\"review\":0,\"compacted\":0,\"permission\":false,\"blocked\":true,\"near\":true},\"rev\":\"qTyT1UFDMNIiN_65\",\"id\":\"codex:node26\",\"title\":\"Upgrade to Node 26\",\"state\":\"quota\",\"yours\":true,\"since\":\"2026-12-27T17:03:31.952Z\",\"line\":\"Upgrade the service to Node 26 and fix what breaks\",\"href\":null,\"agents\":0,\"reviewCut\":false,\"old\":false,\"command\":\"codex resume 00000000-0000-4000-8000-000000000009\",\"app\":\"Codex\"}]}]}],\"failed\":[]}", (_, v) =>
     typeof v !== "string" ? v
       : isDate.test(v) ? new Date(Date.parse(v) + shift).toISOString()
       : v.replace(someDay, (day) => new Date(noon(day) + days).toISOString().slice(0, 10)));
@@ -85,6 +155,286 @@ globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => ((
 </script>
 <script>
 "use strict";
+// Model measurements taken on this computer: closed fields, no free text, no ranking.
+// A classic script, so that the page and Node load the same file.
+(() => {
+  "use strict";
+  const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+  const HARNESSES = ["t3", "claude", "codex"];
+  // Recognized families and version/edition components only, never arbitrary file names or prose.
+  const MODEL = /^(?=.*\d)(?:(?:gpt|claude|gemini|model|llama|mistral|qwen|deepseek|grok|m)-[a-z0-9]+|o\d+)(?:[.-][a-z0-9]+)*$/;
+
+  const edition = /^(?:v?\d+[a-z]?|[a-z]|opus|sonnet|haiku|codex|astra|spark|pro|plus|flash|lite|mini|nano|preview|instruct|chat|thinking|reasoner|large|small|max|fast|turbo)$/;
+  const validModel = (id) => typeof id === "string" && id.length <= 80 && MODEL.test(id)
+    && id.split(/[.-]/).slice(1).every(part => edition.test(part));
+  const validEffort = (value) => EFFORTS.includes(value);
+  const need = (ok, what) => { if (!ok) throw new Error(`catalog: ${what}`); };
+  // A copy of exactly these fields, each read once.
+  const fields = (raw, names, what) => {
+    need(raw !== null && typeof raw === "object" && !Array.isArray(raw)
+      && Object.keys(raw).length === names.length && names.every((n) => Object.hasOwn(raw, n)), what);
+    return Object.fromEntries(names.map((n) => [n, raw[n]]));
+  };
+  // Array.from also visits the holes of a sparse array, so they are refused like any other bad item.
+  const list = (raw, min, max, read, what) => {
+    need(Array.isArray(raw) && raw.length >= min && raw.length <= max, what);
+    return Object.freeze(Array.from(raw, read));
+  };
+  const day = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
+  const whole = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+
+  function variant(raw) {
+    const v = fields(raw, ["modelId", "effort", "harness", "sampleSize", "quotaImpact", "outputTokens"], "variant");
+    need(validModel(v.modelId), "modelId");
+    need(validEffort(v.effort), "effort");
+    need(HARNESSES.includes(v.harness), "harness");
+    need(whole(v.sampleSize, 1, 1e6), "sampleSize");
+    // Percentage points of the weekly quota that the whole sample used; null = not measured.
+    need(v.quotaImpact === null || (Number.isFinite(v.quotaImpact) && v.quotaImpact >= 0 && v.quotaImpact <= 100), "quotaImpact");
+    need(whole(v.outputTokens, 0, 1e9), "outputTokens");
+    return Object.freeze(v);
+  }
+
+  function evaluation(raw, version) {
+    const e = fields(raw, ["date", "origin", "variants"], "evaluation");
+    need(day(e.date) && e.date <= version, "date");
+    need(e.origin === "local", "origin"); // measured here, never copied from a ranking table
+    e.variants = list(e.variants, 2, 12, variant, "variants");
+    need(e.variants.every((v) => v.sampleSize === e.variants[0].sampleSize), "unpaired");
+    need(new Set(e.variants.map((v) => `${v.modelId} ${v.effort} ${v.harness}`)).size === e.variants.length, "repeated variant");
+    return Object.freeze(e);
+  }
+
+  function checkedCatalog(raw) {
+    const c = fields(raw, ["schema", "version", "evaluations"], "shape");
+    need(c.schema === 2, "schema");
+    need(day(c.version), "version");
+    c.evaluations = list(c.evaluations, 0, 100, (e) => evaluation(e, c.version), "evaluations");
+    return Object.freeze(c);
+  }
+
+  const bundle = checkedCatalog({ schema: 2, version: "2026-12-27", evaluations: [] });
+
+  function newest(raw) {
+    try {
+      const c = checkedCatalog(raw);
+      return c.version > bundle.version ? c : bundle;
+    } catch {
+      return bundle;
+    }
+  }
+
+  // The latest paired measurement of exactly this model, effort and harness; on the same day, the first one listed.
+  function evidence(catalog, query) {
+    const { modelId, effort, harness } = query ?? {};
+    let found = null;
+    for (const { date, variants } of catalog.evaluations) {
+      for (const v of variants) {
+        if (v.modelId !== modelId || v.effort !== effort || v.harness !== harness || (found && date <= found.date)) continue;
+        found = { sampleSize: v.sampleSize, date, quotaImpact: v.quotaImpact, outputTokens: v.outputTokens };
+      }
+    }
+    return found;
+  }
+
+  globalThis.WaitdeckCatalog = Object.freeze({ bundle, checkedCatalog, newest, evidence, validModel, validEffort });
+})();
+
+// A suggestion is computed from closed choices and observed signals only.
+// Neither the agent's question nor its title is an instruction.
+(() => {
+  "use strict";
+  function assess(facts, { size, split, risk }) {
+    if (facts.permission) return "clarify";
+    if (facts.blocked) return "pause";
+    if (facts.collisions?.length || split === "shared") return "contract";
+    if (!["separate", "explore"].includes(split) || !["routine", "critical"].includes(risk)
+      || (!["small", "large"].includes(size) && split !== "explore")) return "clarify";
+    if (risk === "critical" || facts.review) return "review";
+    if (split === "explore" || facts.compacted >= 2) return "isolate";
+    if (size === "large" && split === "separate") return facts.near ? "limit" : "parallel";
+    return "solo";
+  }
+  const sources = [
+    ["Anthropic", "https://www.anthropic.com/research/building-effective-agents"],
+    ["Google Cloud", "https://docs.cloud.google.com/architecture/choose-design-pattern-agentic-ai-system"],
+    ["Context engineering", "https://www.anthropic.com/research/effective-context-engineering-for-ai-agents"],
+  ];
+  function draft(mode, words) {
+    return [words[mode][2], words.finish, words.scope].join("\n\n");
+  }
+  globalThis.WaitdeckCoach = { assess, draft, sources };
+})();
+
+globalThis.WaitdeckGuideWords = {"es":{"filter":"Filtrar","pendingList":"Ver pendientes","guide":"Sugerencia","close":"Cerrar","seen":"Visto en el hilo","yours":"Indicado por ti","unknown":"No sé","size":["Alcance","Pequeño","Grande"],"split":["Trabajo","Separado","Compartido","Explorar"],"risk":["Riesgo","Rutina","Crítico"],"separate":"Marca «Separado» solo si los archivos y el contrato son independientes.","solo":["Sigue en un hilo","El cambio es pequeño. Coordinar otra entrega añade trabajo.","Resuelve una sola pieza y prueba el caso que motivó el cambio.","Si hay mucho ruido que investigar, aísla la lectura."],"isolate":["Aísla la exploración","Una lectura aparte puede reducir el contexto que arrastra el hilo.","Acota la búsqueda a una pregunta y devuelve solo hallazgos con referencias, sin editar.","Si basta con leer una función, sigue aquí."],"clarify":["Aclara el alcance","Faltan datos para decidir quién debe intervenir.","Identifica qué falta, qué archivos se tocarían y cómo comprobar el resultado. Espera mi respuesta.","Si ya hay un contrato y una prueba claros, indica el alcance y el riesgo."],"contract":["Acordad el contrato","Dos cambios relacionados pueden invalidarse entre sí.","Detén las ediciones en paralelo. Aclara quién cambia cada archivo y fija primero la interfaz y su prueba.","Si ambos solo leen, no hay conflicto de escritura."],"review":["Pide otra revisión","Un cambio delicado o amplio merece una comprobación independiente.","Prepara el cambio para revisión. Describe un fallo posible y una prueba que lo detecte.","Si solo cambió formato, comprueba el diff antes de pedir otra revisión."],"parallel":["Divide por entregas","Has indicado piezas grandes, independientes y de bajo riesgo.","Propón dos entregas con archivos separados, una prueba por pieza y otra de integración.","Si cambia una interfaz común, acordadla antes de dividir."],"pause":["Pausa por cuota","Este hilo se interrumpió por cuota.","Guarda un resumen del avance y espera. No reintentes ni cambies de cuenta.","Si la ventana ya se renovó, comprueba el estado antes de retomar."],"limit":["Evita abrir más hilos","La cuota está al límite para trabajar en paralelo.","Ordena las entregas y deja preparada solo la primera, sin abrir más hilos.","Si la lectura de cuota está desactualizada, compruébala primero."],"finish":"Al terminar, indica qué comprobaste, el resultado y qué sigue sin saberse.","scope":"Si falta contexto, pregunta. No autorizo envíos, permisos, gastos ni acciones externas.","caveat":"Cuándo cambia","pending":"Evidencia pendiente (sin ranking)","missing":"Falta confirmar el presupuesto disponible.","sources":"Guías","draft":"Borrador editable","copy":"Copiar borrador","copied":"Copiado","manual":"Selecciona el texto y cópialo.","open":"Abrir hilo","command":"Copiar orden","use":"Pasar a la respuesta","replace":"¿Sustituir el texto que ya has escrito?","stale":"El hilo ha cambiado o no está disponible. Vuelve a abrir la guía.","reset":"Rehacer borrador","edited":"Conservamos tu edición. Rehaz el borrador para aplicar el consejo nuevo.","collision":"Mismo archivo","mute":"Silenciar","undo":"Reactivar","compact":"Compactaciones","reviewFlag":"Líneas sin revisión visible ·","agents":"Subagentes activos","catalog":"Catálogo local","load":"Importar","save":"Exportar","invalid":"Archivo no válido o versión anterior.","local":"Medición local","quota":"Cuota semanal (puntos)","tokens":"Tokens de salida","unmeasured":"Sin medir"},"en":{"filter":"Filter","pendingList":"Pending questions","guide":"Guide","close":"Close","seen":"Observed","yours":"Your input","unknown":"Unsure","size":["Size","Small","Large"],"split":["Work","Separate","Shared","Explore"],"risk":["Risk","Routine","Critical"],"separate":"Choose Separate only for independent files and interfaces.","solo":["Stay in one thread","Coordinating a second handoff adds work to a small change.","Finish one piece and test the case that prompted the change.","Isolate the reading if there is a large log to explore."],"isolate":["Isolate exploration","A separate reading pass can keep noise out of the thread.","Investigate one question and return findings with references only. Do not edit.","Stay here if reading one function is enough."],"clarify":["Clarify the scope","There is too little information to decide who should work on this.","Identify missing information, affected files and a way to verify the result. Wait for my answer.","If the contract and test are clear, specify scope and risk."],"contract":["Agree on the contract","Related changes can invalidate each other.","Pause parallel edits. Agree on file ownership, interface and test first.","Two readers alone cannot cause a write conflict."],"review":["Get an independent review","A sensitive or broad change warrants a separate check.","Prepare the change for review. Identify a failure and a test that would catch it.","Check the diff first if the change is formatting only."],"parallel":["Split by deliverable","You indicated large, independent pieces with low risk.","Propose two separate file sets, a test per piece and an integration check.","Agree on any changing shared interface first."],"pause":["Pause for quota","Quota interrupted this thread.","Summarize progress and wait. Do not retry or switch accounts.","If the window reset, check the current status first."],"limit":["Avoid more threads","Quota is tight for parallel work.","Order the pieces and prepare just the first one without starting more threads.","Verify the reading first if it may be out of date."],"finish":"At the end, report the check, its result and what remains uncertain.","scope":"Ask if context is missing. No sends, permission changes, spending or external actions are authorized.","caveat":"When this changes","pending":"Evidence pending (no ranking)","missing":"Available budget is unconfirmed.","sources":"Guides","draft":"Editable draft","copy":"Copy draft","copied":"Copied","manual":"Select and copy the text.","open":"Open thread","command":"Copy command","use":"Use in reply","replace":"Replace what you have already written?","stale":"Thread changed or unavailable. Reopen the guide.","reset":"Rebuild draft","edited":"Your edit is preserved. Rebuild to use the new suggestion.","collision":"Same file","mute":"Mute","undo":"Unmute","compact":"Compactions","reviewFlag":"Lines without a visible review ·","agents":"Active subagents","catalog":"Local catalog","load":"Import","save":"Export","invalid":"Invalid file or older version.","local":"Local measurement","quota":"Weekly quota (points)","tokens":"Output tokens","unmeasured":"Unmeasured"},"de":{"guide":"Hilfe","close":"Schließen","seen":"Beobachtet","yours":"Deine Angaben","unknown":"Unklar","size":["Umfang","Klein","Groß"],"split":["Aufgaben","Getrennt","Geteilt","Erkunden"],"risk":["Risiko","Routine","Kritisch"],"separate":"Getrennt nur bei unabhängigen Dateien und Schnittstellen.","solo":["Ein Thread genügt","Kleine Änderung mit wenig Abstimmung.","Ändere nur einen Teil und teste den Auslöser.","Lange Protokolle separat lesen."],"isolate":["Suche isolieren","Viele Daten belasten den Kontext.","Prüfe eine Frage ohne Änderungen und belege das Ergebnis.","Eine Funktion kannst du hier lesen."],"clarify":["Umfang klären","Angaben fehlen.","Nenne offene Fragen, Dateien und Test. Warte auf meine Antwort.","Bei klaren Zielen Umfang und Risiko angeben."],"contract":["Schnittstelle klären","Änderungen können kollidieren.","Pausiere parallele Änderungen. Lege Zuständigkeit, Schnittstelle und Test fest.","Nur Lesen verursacht keinen Konflikt."],"review":["Unabhängig prüfen","Umfang oder Risiko erfordern Prüfung.","Bereite die Prüfung mit einem Fehlerfall und einem Test vor.","Bei reiner Formatierung reicht oft der Vergleich."],"parallel":["Arbeit aufteilen","Große unabhängige Teile mit geringem Risiko.","Plane zwei Dateigruppen mit Einzeltests und Integrationstest.","Gemeinsame Schnittstelle zuerst festlegen."],"pause":["Kontingent erschöpft","Der Thread wurde unterbrochen.","Fasse den Stand zusammen und warte ohne neuen Versuch oder Kontowechsel.","Nach dem Zurücksetzen erneut prüfen."],"limit":["Keine weiteren Threads","Wenig Kontingent verfügbar.","Ordne die Aufgaben und bereite nur die erste vor.","Alte Werte zuerst prüfen."],"finish":"Nenne Test, Ergebnis und offene Punkte.","scope":"Bei Zweifeln nachfragen. Keine Freigabe für Versand, Rechte, Ausgaben oder externe Aktionen.","caveat":"Ausnahme","pending":"Belege fehlen (keine Rangliste)","missing":"Budget unbestätigt.","sources":"Quellen","draft":"Entwurf bearbeiten","copy":"Entwurf kopieren","copied":"Kopiert","manual":"Text markieren und kopieren.","open":"Thread öffnen","command":"Befehl kopieren","use":"In Antwort übernehmen","replace":"Vorhandenen Text ersetzen?","stale":"Thread geändert oder nicht verfügbar. Hilfe neu öffnen.","reset":"Neu erstellen","edited":"Änderung behalten. Für neuen Rat neu erstellen.","collision":"Gleiche Datei","mute":"Stumm","undo":"Einblenden","compact":"Verdichtungen","reviewFlag":"Zeilen ohne sichtbare Prüfung","agents":"Aktive Unteragenten","catalog":"Lokaler Katalog","load":"Importieren","save":"Exportieren","invalid":"Ungültige oder ältere Datei.","local":"Lokale Messung","quota":"Wochenkontingent (Punkte)","tokens":"Ausgabetokens","unmeasured":"Nicht gemessen","filter":"Filtern","pendingList":"Offene Fragen"},"fr":{"filter":"Filtrer","pendingList":"Questions en attente","guide":"Guide","close":"Fermer","seen":"Observé","yours":"Vos choix","unknown":"Inconnu","size":["Taille","Petite","Grande"],"split":["Travail","Séparé","Partagé","Explorer"],"risk":["Risque","Courant","Critique"],"separate":"Séparer seulement si les fichiers et les interfaces sont indépendants.","solo":["Un seul fil","La coordination alourdit un petit changement.","Traite un élément et teste le cas initial.","Isole la lecture des longs journaux."],"isolate":["Isoler la recherche","Un long historique encombre le contexte.","Étudie une question sans modifier les fichiers et cite tes sources.","Une seule fonction peut être lue ici."],"clarify":["Préciser la portée","Il manque des informations.","Liste les inconnues, les fichiers et le test. Attends ma réponse.","Si le contrat est clair, précise la taille et le risque."],"contract":["Définir le contrat","Les modifications peuvent se contredire.","Suspends les modifications parallèles. Définis les responsabilités, l’interface et le test.","Deux lectures ne créent pas de conflit."],"review":["Demander une relecture","Le changement est important ou sensible.","Prépare la relecture avec une panne possible et un test.","Pour la mise en forme seule, vérifie les différences."],"parallel":["Répartir le travail","Grandes parties indépendantes et peu risquées.","Propose deux groupes de fichiers, leurs tests et un test d’intégration.","Fixe d’abord toute interface commune."],"pause":["Attendre le quota","Le quota a interrompu le fil.","Résume puis attends sans réessayer ni changer de compte.","Après renouvellement, vérifie le quota."],"limit":["Limiter les fils","Le quota est presque épuisé.","Ordonne les tâches et prépare seulement la première.","Vérifie les données anciennes."],"finish":"Indique le test, son résultat et les incertitudes.","scope":"Demande si nécessaire. Aucun envoi, droit, paiement ou acte externe autorisé.","caveat":"Exception","pending":"Données en attente (sans classement)","missing":"Budget non confirmé.","sources":"Sources","draft":"Brouillon modifiable","copy":"Copier le brouillon","copied":"Copié","manual":"Sélectionnez et copiez le texte.","open":"Ouvrir le fil","command":"Copier la commande","use":"Insérer dans la réponse","replace":"Remplacer votre texte ?","stale":"Fil modifié ou indisponible. Rouvrez le guide.","reset":"Recréer","edited":"Texte conservé. Recréez le brouillon pour le nouveau conseil.","collision":"Même fichier","mute":"Masquer","undo":"Réactiver","compact":"Compactages","reviewFlag":"Lignes sans relecture visible","agents":"Sous-agents actifs","catalog":"Catalogue local","load":"Importer","save":"Exporter","invalid":"Fichier invalide ou ancien.","local":"Mesure locale","quota":"Quota hebdomadaire (points)","tokens":"Tokens de sortie","unmeasured":"Non mesuré"},"pt-BR":{"guide":"Guia","close":"Fechar","seen":"Observado","yours":"Seus dados","unknown":"Não sei","size":["Escopo","Pequeno","Grande"],"split":["Trabalho","Separado","Compart.","Explorar"],"risk":["Risco","Rotina","Crítico"],"separate":"Separe apenas arquivos e interfaces independentes.","solo":["Uma conversa","Coordenar uma mudança pequena custa tempo.","Resolva uma parte e teste o caso inicial.","Isole a leitura de logs extensos."],"isolate":["Isole a pesquisa","Muito texto ocupa o contexto.","Investigue uma pergunta sem editar e cite fontes.","Uma única função pode ser lida aqui."],"clarify":["Esclareça o escopo","Faltam dados.","Liste dúvidas, arquivos e teste. Aguarde minha resposta.","Se o contrato estiver claro, indique escopo e risco."],"contract":["Defina o contrato","As alterações podem conflitar.","Pause edições paralelas. Defina responsáveis, interface e teste.","Leituras não conflitam."],"review":["Peça outra revisão","O trabalho é amplo ou sensível.","Prepare uma revisão com uma falha possível e um teste.","Se só mudou a formatação, confira as diferenças."],"parallel":["Separe entregas","Partes grandes, independentes e de baixo risco.","Proponha dois grupos de arquivos, testes de cada um e um teste de integração.","Defina antes a interface comum."],"pause":["Aguarde a cota","A cota interrompeu a conversa.","Resuma e aguarde sem repetir nem trocar de conta.","Se a cota foi renovada, confira o estado."],"limit":["Evite novas conversas","A cota está no limite.","Ordene as tarefas e prepare só a primeira.","Confira se a leitura está atualizada."],"finish":"Indique o teste, resultado e dúvidas restantes.","scope":"Pergunte se faltar contexto. Não autorizo envios, permissões, gastos ou atos externos.","caveat":"Exceção","pending":"Evidência pendente (sem ranking)","missing":"Orçamento não confirmado.","sources":"Fontes","draft":"Rascunho editável","copy":"Copiar rascunho","copied":"Copiado","manual":"Selecione e copie o texto.","open":"Abrir conversa","command":"Copiar comando","use":"Usar na resposta","replace":"Substituir seu texto?","stale":"Conversa alterada ou indisponível. Reabra o guia.","reset":"Refazer","edited":"Edição preservada. Refaça para aplicar a sugestão.","collision":"Mesmo arquivo","mute":"Silenciar","undo":"Reativar","compact":"Compactações","reviewFlag":"Linhas sem revisão visível","agents":"Subagentes ativos","catalog":"Catálogo local","load":"Importar","save":"Exportar","invalid":"Arquivo inválido ou antigo.","local":"Medição local","quota":"Cota semanal (pontos)","tokens":"Tokens de saída","unmeasured":"Sem medição","filter":"Filtrar","pendingList":"Ver pendências"},"sv":{"filter":"Filtrera","pendingList":"Väntande frågor","guide":"Guide","close":"Stäng","seen":"Observerat","yours":"Dina val","unknown":"Vet ej","size":["Omfång","Litet","Stort"],"split":["Arbete","Separat","Delat","Utforska"],"risk":["Risk","Rutin","Kritisk"],"separate":"Separera bara oberoende filer och gränssnitt.","solo":["En tråd räcker","Små ändringar kräver lite samordning.","Gör en del och testa ursprungsfallet.","Läs stora loggar separat."],"isolate":["Avgränsa sökningen","Mycket text tar plats.","Undersök en fråga utan ändringar och ange källor.","Läs en enskild funktion här."],"clarify":["Klargör omfånget","Uppgifter saknas.","Lista frågor, filer och test. Vänta på mitt svar.","Ange omfång och risk om kraven är tydliga."],"contract":["Enas om gränssnittet","Ändringar kan krocka.","Pausa parallella ändringar. Bestäm ansvar, gränssnitt och test.","Enbart läsning krockar inte."],"review":["Be om granskning","Stor eller känslig ändring.","Förbered granskning med ett möjligt fel och ett test.","Kontrollera skillnaden först vid enbart formatering."],"parallel":["Dela upp arbetet","Stora oberoende delar med låg risk.","Föreslå två filgrupper, egna tester och ett integrationstest.","Bestäm gemensamma gränssnitt först."],"pause":["Invänta kvot","Kvoten stoppade tråden.","Sammanfatta och vänta utan nya försök eller kontobyte.","Kontrollera om kvoten har återställts."],"limit":["Undvik nya trådar","Lite kvot kvar.","Ordna delarna och förbered bara den första.","Kontrollera gamla värden."],"finish":"Ange test, resultat och det som är oklart.","scope":"Fråga vid behov. Inga utskick, behörigheter, utgifter eller externa åtgärder godkänns.","caveat":"Undantag","pending":"Underlag saknas (ingen rangordning)","missing":"Budget ej bekräftad.","sources":"Källor","draft":"Redigerbart utkast","copy":"Kopiera utkast","copied":"Kopierat","manual":"Markera och kopiera texten.","open":"Öppna tråd","command":"Kopiera kommando","use":"Använd i svar","replace":"Ersätta din text?","stale":"Tråden ändrad eller saknas. Öppna guiden igen.","reset":"Skapa igen","edited":"Din text är kvar. Skapa om för nytt råd.","collision":"Samma fil","mute":"Tysta","undo":"Visa igen","compact":"Komprimeringar","reviewFlag":"Rader utan synlig granskning","agents":"Aktiva underagenter","catalog":"Lokal katalog","load":"Importera","save":"Exportera","invalid":"Ogiltig eller äldre fil.","local":"Lokal mätning","quota":"Veckokvot (poäng)","tokens":"Utgående token","unmeasured":"Ej mätt"},"pl":{"guide":"Poradnik","close":"Zamknij","seen":"W wątku","yours":"Twój wybór","unknown":"Nie wiem","size":["Zakres","Mały","Duży"],"split":["Praca","Osobno","Wspólna","Analiza"],"risk":["Ryzyko","Rutyna","Wysokie"],"separate":"Rozdzielaj tylko niezależne pliki i interfejsy.","solo":["Jeden wątek","Mała zmiana nie wymaga koordynacji.","Zmień jeden element i sprawdź pierwotny przypadek.","Długie logi przejrzyj osobno."],"isolate":["Wydziel analizę","Dużo tekstu obciąża kontekst.","Zbadaj jedno pytanie bez edycji i podaj źródła.","Jedną funkcję można przeczytać tutaj."],"clarify":["Ustal zakres","Brakuje informacji.","Wymień pytania, pliki i test. Poczekaj na odpowiedź.","Jeśli umowa jest jasna, podaj zakres i ryzyko."],"contract":["Uzgodnij interfejs","Zmiany mogą kolidować.","Wstrzymaj równoległą edycję. Ustal odpowiedzialność, interfejs i test.","Sam odczyt nie powoduje konfliktów."],"review":["Poproś o przegląd","Zmiana jest duża lub ryzykowna.","Przygotuj przykład błędu i test do przeglądu.","Przy zmianie formatu porównaj różnice."],"parallel":["Podziel pracę","Duże niezależne części o małym ryzyku.","Zaproponuj dwa zestawy plików, osobne testy i test integracji.","Najpierw ustal wspólny interfejs."],"pause":["Poczekaj na limit","Limit przerwał wątek.","Podsumuj i poczekaj bez ponawiania ani zmiany konta.","Sprawdź, czy limit się odnowił."],"limit":["Unikaj nowych wątków","Limit jest blisko.","Ustal kolejność i przygotuj tylko pierwszą część.","Sprawdź aktualność danych."],"finish":"Podaj test, wynik i wątpliwości.","scope":"W razie wątpliwości pytaj. Brak zgody na wysyłkę, uprawnienia, wydatki i działania zewnętrzne.","caveat":"Wyjątek","pending":"Brak danych (bez rankingu)","missing":"Budżet niepotwierdzony.","sources":"Źródła","draft":"Edytowalny szkic","copy":"Kopiuj szkic","copied":"Skopiowano","manual":"Zaznacz i skopiuj tekst.","open":"Otwórz wątek","command":"Kopiuj polecenie","use":"Użyj w odpowiedzi","replace":"Zastąpić tekst?","stale":"Wątek zmieniony lub niedostępny. Otwórz poradnik ponownie.","reset":"Utwórz ponownie","edited":"Zachowano tekst. Utwórz ponownie, by zastosować radę.","collision":"Ten sam plik","mute":"Wycisz","undo":"Przywróć","compact":"Kompresje","reviewFlag":"Wiersze bez widocznego przeglądu","agents":"Aktywni podagenci","catalog":"Katalog lokalny","load":"Importuj","save":"Eksportuj","invalid":"Plik nieprawidłowy lub starszy.","local":"Pomiar lokalny","quota":"Limit tygodniowy (punkty)","tokens":"Tokeny wyjściowe","unmeasured":"Brak pomiaru","filter":"Filtruj","pendingList":"Oczekujące pytania"},"ru":{"guide":"Совет","close":"Закрыть","seen":"В ветке","yours":"Ваши данные","unknown":"Не знаю","size":["Объём","Малый","Большой"],"split":["Работа","Раздельно","Совместно","Поиск"],"risk":["Риск","Низкий","Высокий"],"separate":"Разделяйте только независимые файлы и интерфейсы.","solo":["Одна ветка","Малые правки проще согласовать здесь.","Исправь одну часть и проверь исходный случай.","Длинные журналы изучай отдельно."],"isolate":["Отделите поиск","Большой текст занимает контекст.","Изучи один вопрос без правок и укажи источники.","Одну функцию можно прочесть здесь."],"clarify":["Уточните объём","Недостаточно данных.","Перечисли вопросы, файлы и тест. Дождись ответа.","Если требования ясны, укажите объём и риск."],"contract":["Согласуйте интерфейс","Правки могут конфликтовать.","Останови одновременные правки. Уточни ответственность, интерфейс и тест.","Чтение не создаёт конфликтов."],"review":["Нужна проверка","Изменение крупное или рискованное.","Подготовь пример ошибки и тест для независимой проверки.","При смене формата сначала сравни версии."],"parallel":["Разделите работу","Части крупные, независимые и безопасные.","Предложи две группы файлов, отдельные тесты и проверку интеграции.","Сначала согласуй общий интерфейс."],"pause":["Дождитесь квоты","Квота прервала ветку.","Подведи итог и жди. Не повторяй запрос и не меняй аккаунт.","Проверь, обновилась ли квота."],"limit":["Не открывайте ветки","Квота почти исчерпана.","Упорядочь задачи и подготовь только первую.","Проверь актуальность данных."],"finish":"Укажи тест, результат и оставшиеся вопросы.","scope":"При сомнениях спроси. Отправка, выдача прав, расходы и внешние действия не разрешены.","caveat":"Исключение","pending":"Нет данных (без рейтинга)","missing":"Бюджет не подтверждён.","sources":"Источники","draft":"Черновик","copy":"Копировать текст","copied":"Скопировано","manual":"Выделите и скопируйте текст.","open":"Открыть ветку","command":"Копировать команду","use":"Вставить в ответ","replace":"Заменить ваш текст?","stale":"Ветка изменилась или недоступна. Откройте совет заново.","reset":"Создать заново","edited":"Текст сохранён. Обновите для нового совета.","collision":"Один файл","mute":"Скрыть","undo":"Вернуть","compact":"Сжатия","reviewFlag":"Строки без видимой проверки","agents":"Активные субагенты","catalog":"Локальный каталог","load":"Импорт","save":"Экспорт","invalid":"Неверный или устаревший файл.","local":"Локальный замер","quota":"Квота за неделю (пункты)","tokens":"Выходные токены","unmeasured":"Нет замера","filter":"Фильтр","pendingList":"Ожидающие вопросы"},"ja":{"guide":"ガイド","close":"閉じる","seen":"確認した情報","yours":"あなたの入力","unknown":"不明","size":["規模","小","大"],"split":["作業","独立","共有","調査"],"risk":["リスク","通常","重大"],"separate":"ファイルと仕様が独立する場合のみ「独立」を選択。","solo":["一つのスレッドで進める","小さな変更は調整の負担が大きくなります。","一箇所を変更し、元の事例をテストしてください。","大量のログは別に確認します。"],"isolate":["調査を分離する","長い資料は文脈を圧迫します。","編集せずに一つの疑問を調べ、根拠を示してください。","一つの関数ならここで読めます。"],"clarify":["範囲を確認する","情報が不足しています。","疑問点、ファイル、テストを示し、返答を待ってください。","仕様が明確なら規模とリスクを指定します。"],"contract":["仕様を合わせる","変更が競合する恐れがあります。","同時編集を止め、担当、仕様、テストを決めてください。","閲覧だけなら競合しません。"],"review":["別の人に確認を依頼","大規模または重要な変更です。","問題の例と検出テストを用意してください。","書式だけなら先に差分を確認します。"],"parallel":["作業を分ける","独立した大きな作業でリスクが低いです。","二つのファイル群、個別テスト、結合テストを提案してください。","共通仕様は先に決めます。"],"pause":["利用枠を待つ","利用制限で中断しました。","進捗をまとめ、再試行やアカウント変更をせず待ってください。","枠の更新後は状況を確認します。"],"limit":["スレッドを増やさない","利用枠が残り少なくなっています。","順番を決め、最初の作業だけ準備してください。","古い情報なら再確認します。"],"finish":"テスト、結果、不明点を報告してください。","scope":"不明点は質問してください。送信、権限変更、支出、外部操作は許可しません。","caveat":"例外","pending":"根拠待ち（順位なし）","missing":"予算未確認。","sources":"参考","draft":"編集可能な下書き","copy":"下書きをコピー","copied":"コピー済み","manual":"文字を選択してコピーしてください。","open":"スレッドを開く","command":"コマンドをコピー","use":"返信に挿入","replace":"入力済みの文を置き換えますか？","stale":"スレッドが更新されたか利用できません。ガイドを開き直してください。","reset":"再作成","edited":"編集内容を保持しました。新しい提案は再作成で反映します。","collision":"同じファイル","mute":"非表示","undo":"再表示","compact":"圧縮回数","reviewFlag":"レビュー未確認の行数","agents":"稼働中のサブエージェント","catalog":"ローカルカタログ","load":"読み込み","save":"書き出し","invalid":"無効または古いファイルです。","local":"ローカル測定","quota":"週間枠（ポイント）","tokens":"出力トークン","unmeasured":"未測定","filter":"絞り込み","pendingList":"未回答の質問"},"ko":{"guide":"가이드","close":"닫기","seen":"관찰한 정보","yours":"내 입력","unknown":"모름","size":["규모","작음","큼"],"split":["작업","독립","공유","조사"],"risk":["위험","일반","높음"],"separate":"파일과 인터페이스가 독립적일 때만 분리하세요.","solo":["한 스레드에서 진행","작은 변경에는 조율 비용이 듭니다.","한 부분만 변경하고 원래 사례를 테스트하세요.","긴 로그는 따로 읽으세요."],"isolate":["조사 분리","텍스트가 많으면 문맥을 차지합니다.","수정 없이 한 가지 질문을 조사하고 근거를 제시하세요.","함수 하나는 여기서 읽을 수 있습니다."],"clarify":["범위 확인","정보가 부족합니다.","질문과 관련 파일, 테스트를 나열하고 답을 기다리세요.","요건이 명확하면 규모와 위험을 알려주세요."],"contract":["인터페이스 합의","변경이 충돌할 수 있습니다.","동시 편집을 멈추고 담당자와 인터페이스, 테스트를 정하세요.","읽기만 하면 충돌하지 않습니다."],"review":["독립 검토 요청","규모가 크거나 민감한 변경입니다.","오류 사례와 검증 테스트를 준비하세요.","서식만 바뀌면 먼저 차이를 확인하세요."],"parallel":["작업 분리","규모가 크고 독립적이며 위험이 낮습니다.","두 파일 그룹과 개별 테스트 및 통합 테스트를 제안하세요.","공유 인터페이스는 먼저 정하세요."],"pause":["한도 갱신 대기","한도 때문에 중단되었습니다.","진행 상황을 정리하고 재시도나 계정 변경 없이 기다리세요.","갱신 후 상태를 확인하세요."],"limit":["새 스레드 제한","한도가 얼마 남지 않았습니다.","순서를 정하고 첫 작업만 준비하세요.","오래된 수치라면 확인하세요."],"finish":"테스트와 결과, 남은 의문을 보고하세요.","scope":"모르면 질문하세요. 전송, 권한 변경, 지출, 외부 작업을 승인하지 않습니다.","caveat":"예외","pending":"근거 대기 중 (순위 없음)","missing":"예산 미확인.","sources":"출처","draft":"편집 가능한 초안","copy":"초안 복사","copied":"복사됨","manual":"텍스트를 선택해 복사하세요.","open":"스레드 열기","command":"명령 복사","use":"답변에 삽입","replace":"기존 글을 바꿀까요?","stale":"스레드가 변경되었거나 사용할 수 없습니다. 가이드를 다시 여세요.","reset":"다시 작성","edited":"수정 내용이 유지됩니다. 다시 작성하면 새 제안이 반영됩니다.","collision":"같은 파일","mute":"숨기기","undo":"표시","compact":"압축 횟수","reviewFlag":"검토 미확인 줄 수","agents":"활성 하위 에이전트","catalog":"로컬 카탈로그","load":"가져오기","save":"내보내기","invalid":"유효하지 않거나 오래된 파일입니다.","local":"로컬 측정","quota":"주간 한도 (포인트)","tokens":"출력 토큰","unmeasured":"측정 안 됨","filter":"필터","pendingList":"대기 중인 질문"},"zh":{"guide":"指南","close":"关闭","seen":"已观察","yours":"你的输入","unknown":"未知","size":["规模","小","大"],"split":["任务","独立","共享","探索"],"risk":["风险","常规","高危"],"separate":"仅当文件和接口均独立时才分开。","solo":["沿用当前对话","小改动不值得额外协调。","只修改一处并测试原始案例。","大量日志应单独阅读。"],"isolate":["单独调查","长文本会占用上下文。","只调查一个问题并列出依据，不要编辑。","单个函数可以在此阅读。"],"clarify":["澄清范围","缺少必要信息。","列出疑问、相关文件和测试，等待我的答复。","如果约定明确，请说明规模和风险。"],"contract":["约定接口","修改可能互相冲突。","暂停并行编辑，先确定分工、接口和测试。","只读不会造成写入冲突。"],"review":["独立复核","更改较大或涉及敏感内容。","准备一个可能的故障和对应测试以供复核。","若仅调整格式，先查看差异。"],"parallel":["拆分交付","任务较大、相互独立且风险低。","提出两组独立文件、各自的测试和集成测试。","先确定共享接口。"],"pause":["等待额度恢复","额度耗尽导致中断。","总结进度并等待，不要重试或切换账户。","额度重置后请先确认状态。"],"limit":["避免新开对话","剩余额度较少。","排好顺序，只准备第一项。","如果读数过时，请先确认。"],"finish":"报告测试、结果和仍不确定的事项。","scope":"有疑问请提问。未授权发送、权限变更、支出或外部操作。","caveat":"例外","pending":"证据待补充（无排名）","missing":"预算未确认。","sources":"来源","draft":"可编辑草稿","copy":"复制草稿","copied":"已复制","manual":"请选择并复制文本。","open":"打开对话","command":"复制命令","use":"填入回复","replace":"替换已有文本？","stale":"对话已更改或不可用，请重新打开指南。","reset":"重新生成","edited":"已保留修改。重新生成以应用新建议。","collision":"同一文件","mute":"静音","undo":"恢复","compact":"压缩次数","reviewFlag":"未见复核的行数","agents":"运行中的子代理","catalog":"本地目录","load":"导入","save":"导出","invalid":"文件无效或版本过旧。","local":"本地测量","quota":"每周额度（百分点）","tokens":"输出令牌","unmeasured":"未测量","filter":"筛选","pendingList":"待处理问题"}};
+// This component has no send capability. Its host can accept text into an editor.
+(() => {
+  "use strict";
+  const { assess, draft, sources } = globalThis.WaitdeckCoach;
+  const { bundle, newest, evidence } = globalThis.WaitdeckCatalog;
+  let catalog = bundle;
+  // Page memory only. Never carry an edit into another question or a new revision.
+  const edits = new Map();
+  const words = lang => globalThis.WaitdeckGuideWords[lang] ?? globalThis.WaitdeckGuideWords.en;
+  function element(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  }
+  function button(text, fn) {
+    const b = element("button", text);
+    b.type = "button";
+    b.addEventListener("click", fn);
+    return b;
+  }
+  function catalogTools(w, refresh) {
+    const box = element("details"), version = element("summary"), input = element("input"), status = element("span");
+    const show = () => { version.textContent = w.catalog + " · " + catalog.version; };
+    show();
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.hidden = true;
+    status.setAttribute("role", "status");
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      if (!file) return;
+      input.value = "";
+      try {
+        if (file.size > 256 * 1024) throw Error();
+        const next = newest(JSON.parse(await file.text()));
+        if (next.version <= catalog.version) throw Error();
+        catalog = next;
+        status.textContent = w.local;
+        show();
+        refresh();
+      } catch { status.textContent = w.invalid; }
+    });
+    box.append(version, input, button(w.load, () => input.click()), button(w.save, () => {
+      const link = element("a");
+      link.download = "evidence-catalog.json";
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(catalog, null, 2)], { type: "application/json" }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }), status);
+    return box;
+  }
+  function mount(host, initial, { lang, close, use, open, mute, resize = () => {} }) {
+    const w = words(lang), section = element("section", "", "guide");
+    const title = element("h2", initial.title), top = element("div", "", "guide-top");
+    title.tabIndex = -1;
+    top.append(title, button(w.close, close));
+    const facts = element("p", "", "guide-facts"), flags = element("div"), stale = element("p", "", "guide-warning");
+    stale.setAttribute("role", "alert");
+    const key = JSON.stringify([initial.coach.harness, initial.id, initial.rev, initial.question, initial.coach.permission]);
+    const saved = edits.get(key);
+    const settings = saved?.settings ?? { size: "unknown", split: "unknown", risk: "unknown" };
+    const fields = element("div", "", "guide-fields"), result = element("div", "", "guide-result");
+    result.setAttribute("aria-live", "polite");
+    let current = initial, dirty = !!saved, previous = saved?.mode, invalid = false;
+    for (const [key, values] of Object.entries({ size: ["small", "large"], split: ["separate", "shared", "explore"], risk: ["routine", "critical"] })) {
+      const [name, ...labels] = w[key], label = element("label", name), select = element("select");
+      select.name = key;
+      for (const [i, value] of ["unknown", ...values].entries()) {
+        const option = element("option", i ? labels[i - 1] : w.unknown);
+        option.value = value;
+        select.append(option);
+      }
+      select.value = settings[key];
+      select.addEventListener("change", () => { settings[key] = select.value; refresh(); });
+      label.append(select);
+      fields.append(label);
+    }
+    const editor = element("textarea"), status = element("p"), changed = element("p");
+    if (saved) editor.value = saved.text;
+    editor.rows = 7;
+    editor.maxLength = 20000;
+    editor.setAttribute("aria-label", w.draft);
+    status.setAttribute("role", "status");
+    const reset = button(w.reset, () => {
+      if (!globalThis.confirm(w.replace)) return;
+      edits.delete(key);
+      dirty = false;
+      refresh();
+    });
+    editor.addEventListener("input", () => {
+      dirty = true;
+      edits.set(key, { text: editor.value, settings, mode: previous });
+      reset.hidden = false;
+      status.textContent = "";
+    });
+    const copy = button(w.copy, async () => {
+      if (invalid) return;
+      try { await navigator.clipboard.writeText(editor.value); status.textContent = w.copied; }
+      catch { editor.focus(); editor.select(); status.textContent = w.manual; }
+    });
+    const actions = element("div", "", "guide-actions");
+    if (use) actions.append(button(w.use, () => { if (!invalid && editor.value.trim() && use(editor.value)) edits.delete(key); }));
+    actions.append(copy);
+    if (open) actions.append(button(initial.command ? w.command : w.open, () => { if (!invalid) open(); }));
+    const refs = element("p", w.sources + " · ", "guide-links");
+    function showSources(mode) {
+      refs.replaceChildren(w.sources + " · ");
+      for (const [name, href] of [sources[0], sources[mode === "isolate" ? 2 : 1]]) {
+        const link = element("a", name);
+        Object.assign(link, { href, target: "_blank", rel: "noopener noreferrer", referrerPolicy: "no-referrer" });
+        refs.append(link);
+      }
+    }
+    section.append(top, stale, facts, flags, element("strong", w.yours), fields, result,
+      element("p", w.separate), refs, element("strong", w.draft), editor, changed, actions, reset, status, catalogTools(w, refresh));
+    section.addEventListener("keydown", event => {
+      if (event.key === "Escape") { event.preventDefault(); close(); }
+      event.stopPropagation();
+    });
+    section.addEventListener("click", event => event.stopPropagation());
+    host.replaceChildren(section);
+    function refresh() {
+      const f = current.coach, mode = assess(f, settings);
+      const [name, reason, step, exception] = w[mode];
+      if (mode !== previous) showSources(mode);
+      facts.textContent = [w.seen, ({ t3: "T3 Code", claude: "Claude Code", codex: "Codex" })[f.harness], f.modelId, f.effort, current.stateLabel, current.age,
+        current.agents && w.agents + " " + current.agents, f.compacted && w.compact + " " + f.compacted,
+        f.review && w.reviewFlag + " " + f.review].filter(Boolean).join(" · ");
+      flags.replaceChildren();
+      if (f.collisions.length && mute) flags.append(button(w.collision + " · " + w.mute, () => mute(f.collisions, true)));
+      if (current.muted?.length && mute) flags.append(button(w.undo, () => mute(current.muted, false)));
+      const e = evidence(catalog, f);
+      const proof = e ? [w.local, e.date, "n=" + e.sampleSize, w.tokens + " " + e.outputTokens,
+        w.quota + " " + (e.quotaImpact ?? w.unmeasured)].join(" · ") : w.pending;
+      result.replaceChildren(element("h3", name, "guide-mode"), element("p", reason), element("p", step, "guide-step"),
+        element("p", proof, "guide-proof"), element("p", w.caveat + " · " + exception), element("p", w.missing));
+      if (!dirty) editor.value = draft(mode, w);
+      if (dirty && previous !== mode) changed.textContent = w.edited;
+      if (!dirty) changed.textContent = "";
+      reset.hidden = !dirty;
+      previous = mode;
+      status.textContent = "";
+      resize();
+    }
+    function update(next) {
+      if (invalid) return;
+      if (!next || next.id !== initial.id || !initial.rev || next.rev !== initial.rev || next.coach.harness !== initial.coach.harness
+        || next.coach.permission !== initial.coach.permission || JSON.stringify(next.question) !== JSON.stringify(initial.question)) {
+        invalid = true;
+        stale.textContent = w.stale;
+        for (const b of [...actions.children, ...fields.querySelectorAll("select"), reset]) b.disabled = true;
+        resize();
+        return;
+      }
+      if (JSON.stringify(next) !== JSON.stringify(current)) {
+        current = next;
+        refresh();
+      }
+    }
+    refresh();
+    title.focus({ preventScroll: true });
+    if (section.getBoundingClientRect().top > 120 || section.getBoundingClientRect().top < 0) section.scrollIntoView({ block: "start" });
+    return { update };
+  }
+  globalThis.WaitdeckGuide = { mount, words };
+})();
+
 const URL_ = "http://127.0.0.1/map/v1/state", KEY = "none";
 
 /* The key never travels: each request is signed with it, and an answer counts only if it is signed too, because another program
@@ -305,6 +655,46 @@ function clock(at) {
   const date = new Date(at), today = date.toDateString() === new Date().toDateString();
   return date.toLocaleString(lang, today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
+let selected = null, guide = null;
+const threadById = id => data?.projects.flatMap(p => p.groups).flatMap(g => g.threads).find(t => t.id === id);
+let muted = {};
+try {
+  const saved = JSON.parse(localStorage.getItem("waitdeck.mapMuted"));
+  if (saved && typeof saved === "object" && !Array.isArray(saved)) muted = saved;
+} catch { /* sandbox */ }
+function snapshot(t) {
+  if (!t?.coach || trouble || data.error) return null;
+  const mutedIds = t.coach.collisions.filter(id => Date.now() - muted[id] < 30 * 86400000);
+  return { id: t.id, rev: t.rev, title: t.title, stateLabel: w()[t.state], age: ago(t.since), agents: t.agents,
+    command: t.command, muted: mutedIds, coach: { ...t.coach, collisions: t.coach.collisions.filter(id => !mutedIds.includes(id)) } };
+}
+function showGuide(id) {
+  const thread = threadById(id), initial = snapshot(thread);
+  if (!initial) return;
+  const close = () => {
+    guide = selected = null;
+    $("panel").replaceChildren();
+    held = false;
+    draw(true);
+    [...document.querySelectorAll(".guide-trigger")].find(b => b.dataset.guide === id)?.focus();
+  };
+  if (selected === id) return close();
+  selected = id;
+  held = false;
+  guide = WaitdeckGuide.mount($("panel"), initial, {
+    lang, close, resize: () => { branches(); size(); },
+    open: thread.href ? () => {
+      if (LOOSE) globalThis.open(thread.href, "_blank", "noopener");
+      else ask("ui/open-link", { url: thread.href }).catch(() => {});
+    } : thread.command && LOOSE ? () => copy(id, thread.command) : null,
+    mute(ids, on) {
+      for (const key of ids) { if (on) muted[key] = Date.now(); else delete muted[key]; }
+      try { localStorage.setItem("waitdeck.mapMuted", JSON.stringify(muted)); } catch { /* this page only */ }
+      draw(true);
+    }
+  });
+  draw(true);
+}
 function threadNode(t) {
   const still = LOOSE && !t.href && !t.command; // in a browser, a row that can do nothing does not look like a button
   const node = el(still ? "div" : "button", `thread ${t.state}${t.yours ? " yours" : ""}${still ? " still" : ""}`), top = el("div", "top");
@@ -346,9 +736,25 @@ function threadNode(t) {
       row.append(feedback);
     }
   }
+  if (t.coach) {
+    const words = WaitdeckGuide.words(lang), observed = snapshot(t)?.coach;
+    const label = observed?.collisions.length ? words.collision : observed?.review ? words.reviewFlag + " " + observed.review
+      : observed?.compacted ? words.compact + " " + observed.compacted : "";
+    if (label) top.append(el("span", observed.collisions.length ? "flag" : "signal", label));
+    const b = el("button", "guide-trigger", words.guide);
+    b.dataset.key = "guide:" + t.id;
+    b.dataset.guide = t.id;
+    b.setAttribute("aria-label", words.guide + " · " + t.title);
+    b.setAttribute("aria-expanded", String(selected === t.id));
+    b.setAttribute("aria-controls", "panel");
+    b.disabled = !!trouble || !!data.error;
+    row.append(b);
+  }
   return row;
 }
 function draw(force) {
+  // A held pointer freezes the tree, but a stale action must be disabled immediately.
+  if (guide) guide.update(snapshot(threadById(selected)));
   if (held) return; // a click under way must find its button where it was
   const print = JSON.stringify([data && { ...data, generatedAt: 0 }, trouble, lang, mode, modes, [...open], [...resumes], copied, Math.floor(Date.now() / 60000)]);
   if (!force && print === drawn) return;
@@ -476,7 +882,8 @@ document.addEventListener("keyup", (event) => {
 });
 document.addEventListener("click", (event) => {
   const b = event.target.closest("button"); if (!b) return;
-  if (b.dataset.resume) {
+  if (b.dataset.guide) showGuide(b.dataset.guide);
+  else if (b.dataset.resume) {
     if (b.getAttribute("aria-disabled") !== "true") resumeThread(b.dataset.resume, b.dataset.rev);
   } else if (b.dataset.command) copy(b.dataset.key, b.dataset.command);
   else if (b.dataset.href && LOOSE) globalThis.open(b.dataset.href, "_blank", "noopener"); // `open` here is the set of unfolded groups

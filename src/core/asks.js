@@ -3,7 +3,7 @@
 // Detection runs on a masked, lowercased, accent-free copy. Every repetition is bounded: text can be hostile.
 import { createHash } from "node:crypto";
 import {
-  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, proseLines, withoutCode,
+  readUrgency, REQUESTS, CONDITIONAL, AGREEMENT, POLITE, NEGATED, RHETORICAL, SELF_TOLD, PICKS, ITEM, listAnswers, CLOSER, TO_READER, KNOW, settled, SPANS, answerSpan, proseLines, withoutCode,
   fold, clean, cut, dayNumber, isoDay, isSpanish, deadline,
 } from "./urgency.js";
 import { elsewhere, SINGLE } from "./ask-words.js";
@@ -15,11 +15,13 @@ const MAX_OPTION = 400; // a cut option would lose its condition, and it is what
 const ASKED = new Set(["confirm", "approval", "decide", "your_step", "needs_something", "tell", "question", "overdue", "due_today", "due_tomorrow", "due_on"]);
 
 const OPTION_LINE = /^([ \t]{0,20})(?=(?:\*\*)?(?:option|opción|opcion) [a-h1-9](?![\p{L}\d]))/iu;
-const SPANS = /`[^`\n]{0,500}`|«[^»\n]{0,300}»|“[^”\n]{0,300}”|„[^“”\n]{0,300}[“”]|"[^"\n]{0,300}"|「[^」\n]{0,300}」|『[^』\n]{0,300}』/g;
 const URL_TEXT = /\b(?:https?:\/\/|www\.)[^\s)\]]{1,2000}/g;
 const INLINE_NUMBER = /([.?!:;] )\d{1,2}[.)] (?=[¿*\p{Lu}])/gu;
 
 const ANSWER = /^(?:(?:yes|no|sí)[,.:;]|(?:because|porque|pues|turns out|it turns out|resulta que|the answer|la respuesta)(?![\p{L}]))/u;
+
+// Nothing but the same request again: "…on the billing page" or "your approval" is another matter.
+const ECHO = /^(?:the answer is (?:up to you|(?:still )?(?:unclear|unknown|uncertain)\?)|(?:(?:yes|no), )?i(?: still need| am (?:still )?(?:waiting for|waiting on|awaiting)|'m (?:still )?(?:waiting for|waiting on|awaiting)) your (?:input|answer|decision|reply))[.!]{0,6}$/;
 
 const WH = /^¿?(?:(?:y|and|so|entonces|pero|but) )?(?:(?:a|de|en|con|para|por) )?(?:what|which|how|when|where|who|why|que|cual|cuales|como|cuando|donde|quien|cuanto|cuanta|cuantos|cuantas)\b/;
 const YESNO = new RegExp("^¿?(?:(?:y|and|so|entonces|pero|but|also) )?(?:" +
@@ -153,6 +155,7 @@ function kindOfSentence(s) {
   if (CONDITIONAL.test(s.seen.toLowerCase()) && !AGREEMENT.test(s.low) && !s.other.agreed(s.seen)) return null;
   const wanted = (NEGATED.test(s.low) ? (s.low.split(/, (?:but|pero) /)[1] ?? "") : s.low).replace(DESCRIBES, "");
   const code = REQUESTS.find(([, pattern]) => pattern.test(wanted))?.[0];
+  if (KNOW.test(wanted)) return "question";
   if (!code || code === "offer" || code === "question") return s.other.request(s.seen) ? "todo" : null;
   return /^(?:let me know|tell me|dime|dimelo|avisame)[.!]?$/.test(s.low) ? null : "todo";
 }
@@ -253,7 +256,7 @@ function extract(text, written) {
   const all = blocks(text, other), flat = plainLinks(withoutCode(text)).replace(/\s+/g, " ");
   const found = [];
   const seenText = new Map(); // what was asked -> where: { [context]: ask }
-  let dismissed = false;
+  let dismissed = false, last = ""; // the sentence read before this one, in whatever paragraph
 
   const add = (kind, s, options = [], { number = null, context = "" } = {}) => {
     // Told apart by the whole text and its options, not by the part that is shown.
@@ -262,7 +265,7 @@ function extract(text, written) {
     const places = seenText.get(whole) ?? new Map();
     // The same words again are the same question, unless each one is about something else: then both say about what.
     if (places.size && (!context || places.has(context))) return;
-    const due = other.due(s.seen, written) ?? (other.sure ? null : deadline(s.low, written, spanish));
+    const due = other.due(s.seen, written) ?? (other.sure ? null : deadline(s.low, written, spanish, s.seen));
     // Its place is part of what it is: the "yes" to staging must not turn up later under production.
     const id = createHash("sha1").update(context ? `${whole}\n${context}` : whole).digest("hex").slice(0, 8);
     const ask = { id, kind, text: cut(clean(s.raw)), number, options: options.map(({ text, recommended }) => ({ text, recommended })), due: due === null ? null : isoDay(due) };
@@ -283,13 +286,17 @@ function extract(text, written) {
     };
     list.forEach((s, position) => {
       if (found.length >= ROOM) return;
-      const said = told;
+      const said = told, previous = last;
+      last = s.low;
       if (!isQuestion(s)) told = s;
       const kind = kindOfSentence(s);
       if (!kind) return;
+      const following = list[position + 1] ?? around.next?.[0];
+      if (following && KNOW.test(s.low) && settled(s.low, fold(clean(following.raw.replace(SPANS, answerSpan))))) return void (dismissed = true);
+      // Insisting right after "I need to know…", even in a new paragraph, is that same question.
+      if (ECHO.test(s.low) && KNOW.test(previous)) return;
       // "Let me know which." right after a choice is the same question again.
       if (kind === "todo" && found.at(-1)?.kind === "choice" && /^(?:let me know|tell me|dime|avisame)(?: \S+){0,3}[.!]?$/.test(s.low)) return;
-      const following = list[position + 1] ?? around.next?.[0];
       if (kind === "question") {
         const offer = /^¿?(?:want me|should i|shall i|do you want|quieres|lo hago)/.test(s.low) || s.other.offer(s.seen);
         const reader = TO_READER.test(s.low) || s.other.you(s.seen), picks = PICKS.test(s.low) || s.other.pick(s.seen);
@@ -303,7 +310,7 @@ function extract(text, written) {
           && !around.kids && !RECOMMENDS.test(following.low) && !/^(?:si me|if you)\b/.test(following.low) && kindOfSentence(following) === null;
         // Early questions in running text are usually resolved by the rest of the answer.
         const early = around.fromEnd > 3 && !offer && !reader && !picks && !around.listed;
-        if (answered || title || early) { dismissed = true; return; }
+        if (!KNOW.test(s.low) && (answered || title || early)) { dismissed = true; return; }
       }
       // Options: the list right below (or above) the question.
       let options = null;

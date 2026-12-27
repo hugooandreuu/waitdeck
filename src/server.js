@@ -3,12 +3,18 @@ import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { LANGS, toolsLang } from "./lang.js";
+import { claimSending } from "./sent-marks.js";
 import { buildState, collect, revisionOf, within } from "./state.js";
 
 const UI = new URL("../ui/", import.meta.url);
 const FILES = {
   "/": ["index.html", "text/html"],
   "/style.css": ["style.css", "text/css"],
+  "/catalog.js": ["../src/core/catalog.js", "text/javascript"],
+  "/coach.js": ["../src/core/coach.js", "text/javascript"],
+  "/guide.js": ["guide.js", "text/javascript"],
+  "/guide-words.js": ["guide-words.js", "text/javascript"],
+  "/guide.css": ["guide.css", "text/css"],
   "/app.js": ["app.js", "text/javascript"],
   "/i18n.js": ["i18n.js", "text/javascript"],
   "/reply.js": ["reply.js", "text/javascript"],
@@ -95,17 +101,19 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   async function sendAlone(body) {
     const { id, rev, attempt, over } = body ?? {};
     if (demo || typeof id !== "string" || typeof rev !== "string") return send(body);
-    const key = JSON.stringify([id, rev]);
+    const key = JSON.stringify([id, rev]), arrived = ++clock;
+    let looked; // when the person was told of the try that they now say did not arrive
     for (let before; (before = gone.get(key));) {
       const answer = await before.answer.catch(() => null);
       if (gone.get(key) !== before) continue;
       if (!answer || !mayHaveGone(answer)) { gone.delete(key); continue; }
       if (answer[1].detail !== "check_thread_before_retry") return [409, { error: "changed", detail: "not_sent" }];
-      if (typeof over === "string" && (over === before.attempt || before.told.has(over))) { letGo(before); break; }
+      // The person looked before this request: if the try was still going out then, what they saw proves nothing.
+      if (before.settled && before.settled < arrived && typeof over === "string" && (over === before.attempt || before.told.has(over))) { looked = before.at; letGo(before); break; }
       if (attempt !== before.attempt) before.told.add(attempt);
       return [answer[0], { ...answer[1], text: before.text }];
     }
-    const mine = { id, rev, attempt, text: body.text, told: new Set(), settled: 0, answer: send(body) };
+    const mine = { id, rev, attempt, text: body.text, told: new Set(), settled: 0, at: 0, answer: send(body, looked) };
     gone.set(key, mine);
     try {
       const answer = await mine.answer;
@@ -114,7 +122,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     } catch (e) {
       if (gone.get(key) === mine) gone.delete(key);
       throw e;
-    } finally { mine.settled = ++clock; }
+    } finally { mine.settled = ++clock; mine.at = env.now(); }
   }
 
   /** One session as it is on the disk right now, without waiting for the other tools or trusting anything read before. */
@@ -125,7 +133,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     return (await within(adapter.list(env), LOOK_MS)).find((s) => s.id === session.id);
   }
 
-  async function send(body) {
+  async function send(body, looked) {
     const { id, text, rev } = body ?? {};
     if (typeof id !== "string" || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT || (rev !== undefined && typeof rev !== "string")) return [400, { error: "bad_request" }];
     // Only sessions the page is showing: an id made up by the caller never reaches an adapter.
@@ -139,8 +147,20 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     if (session.reply === "none") return [200, { result: "unsupported", detail: null }];
     if (demo) return [200, { result: "delivered", detail: null }];
     const adapter = adapters.find((a) => a.id === session.harness);
+    const local = session.harness === "claude" || session.harness === "codex";
+    if (local && (!env.local?.[session.harness] || session.id !== id || shown.reply !== "now" ||
+        !rev || !body.attempt || body.run !== run)) return [409, { error: "changed", detail: "not_sent" }];
+    // An interrupted T3 thread can also be resumed from the map, in another process: whoever notes it first is the one that sends.
+    let noted;
+    if (local || (session.harness === "t3" && session.state === "error")) {
+      // A CLI can outlive the page. Never start another process for the same turn after an ambiguous result.
+      try { noted = claimSending(env, session, local ? undefined : looked); }
+      catch { return [200, { result: "failed", detail: "send_failed" }]; } // what cannot be noted is not sent
+      if (!noted) return [200, { result: "failed", detail: "check_thread_before_retry" }];
+    }
     // An adapter that breaks halfway may have delivered it: that is not a sure failure.
-    const answer = await adapter.send(env, session.nativeId, text).catch(() => ({ result: "failed", detail: "check_thread_before_retry" }));
+    const answer = await adapter.send(local ? { ...env, target: session } : env, session.nativeId, text).catch(() => ({ result: "failed", detail: "check_thread_before_retry" }));
+    noted?.(answer);
     if (cache) cache.at = -Infinity;
     return [200, { result: answer.result, detail: answer.detail ?? null }];
   }

@@ -1,6 +1,7 @@
 // The connector T3 Code starts with each agent session. One tool: it puts the map in the thread. The page then lives on its own.
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import "../../ui/guide-words.js";
 import { LANGS } from "../lang.js";
 
 const URI = "ui://waitdeck/map.html";
@@ -14,10 +15,20 @@ const TOOL = {
   _meta: { ui: { resourceUri: URI } },
 };
 
+// The installed map and the static demo are self-contained, including file:// and offline frames.
+export function withGuide(page, lang) {
+  const all = globalThis.WaitdeckGuideWords;
+  const words = lang && Object.hasOwn(all, lang) ? { [lang]: all[lang] } : all;
+  const dictionary = "globalThis.WaitdeckGuideWords = " + JSON.stringify(words).replaceAll("<", "\\u003c") + ";";
+  const source = file => readFileSync(new URL(file, import.meta.url), "utf8");
+  return page.replace("/*__GUIDE_CSS__*/", () => source("../../ui/guide.css"))
+    .replace("/*__GUIDE_JS__*/", () => [source("../core/catalog.js"), source("../core/coach.js"), dictionary, source("../../ui/guide.js")].join("\n"));
+}
+
 /** `lang` is the one chosen in the person's tools; without it the page follows T3 Code or the browser, so it carries every language. */
 export function mapPage({ port, token, lang }) {
   const words = (lang ? [lang] : LANGS).filter((l) => l !== "en" && l !== "es"); // those two are in the page
-  return readFileSync(new URL("../../ui/map.html", import.meta.url), "utf8")
+  return withGuide(readFileSync(new URL("../../ui/map.html", import.meta.url), "utf8"), lang)
     .replace("__WAITDECK_URL__", `http://127.0.0.1:${port}/map/v1/state`).replace("__WAITDECK_KEY__", token).replace("__WAITDECK_LANG__", lang ?? "")
     .replace("/*__WAITDECK_WORDS__*/", () => words.map((l) => readFileSync(new URL(`../../ui/lang/${l}.map.js`, import.meta.url), "utf8")).join("\n"));
 }

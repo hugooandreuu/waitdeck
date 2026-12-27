@@ -1,5 +1,10 @@
 // The round and the reply box of a card, on the real page scripts. What matters here: nothing goes out twice, nor to
 // another agent, nor on top of something the agent has just said, and what the person wrote is not lost.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { createWaitdeck } from "../src/server.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openPage, settle, storage } from "./helpers/page.js";
@@ -30,6 +35,37 @@ async function toReply(p, id, yes = "yes") {
 }
 const gate = () => { let free; const wait = new Promise((ok) => { free = ok; }); return { wait, free }; };
 const A = () => make("alpha", "Ready. Should I deploy alpha?"), B = () => make("beta", "Ready. Should I deploy beta?");
+
+test("resuming a CLI chat requires a separate confirmation from a card and from a round", async () => {
+  for (const harness of ["claude", "codex"]) for (const round of [false, true]) {
+    const id = harness + ":alpha", s = { ...A(), id, harness, cwd: "/work/trusted" };
+    const w = world(s), prompts = [];
+    const p = await w.open({ confirm: message => { prompts.push(message); return prompts.length > 1; } });
+    if (round) await toReply(p, id);
+    else { p.press("toggle", id); p.type(".reply textarea", "Yes"); }
+    const send = () => round ? p.press("deliver") : p.submit(".reply");
+    send(); await settle();
+    assert.equal(p.sent().length, 0);
+    assert.match(prompts[0], /quota.*\n[\s\S]*\/work\/trusted\nalpha/);
+    p.wait(1000);
+    send(); await settle();
+    assert.equal(p.sent().length, 1);
+    assert.equal(p.sent()[0].id, id);
+    assert.equal(p.sent()[0].text, "Yes");
+  }
+});
+
+test("a draft stays visible when a CLI chat opens elsewhere and is no longer writable", async () => {
+  const s = { ...A(), id: "claude:alpha", harness: "claude" }, w = world(s), p = await w.open();
+  p.press("toggle", s.id);
+  p.type(".reply textarea", "Keep this");
+  w.sessions = [{ ...s, reply: "none", state: "working" }];
+  await p.poll();
+  assert.equal(p.find(".reply textarea").value, "Keep this");
+  assert.equal(p.find(".reply .send"), null);
+  p.submit(".reply"); await settle();
+  assert.deepEqual(p.sent(), []);
+});
 
 test("copying and sending never overlap", async () => {
   const w = world(A(), B()), g = gate(), p = await w.open({ clipboard: () => g.wait });
@@ -502,6 +538,49 @@ test("the person who says it did not arrive tells the server which try it was", 
   assert.equal(p.sent()[1].over, p.sent()[0].attempt);
 });
 
+// The real server: the page reloads while the first send is still going out, and its answer is lost with the old page.
+test("absence declared while the first try is still going out does not let it be sent twice", async (t) => {
+  for (const from of ["round", "card"]) {
+    const home = mkdtempSync(join(tmpdir(), "wd-lost-")), sent = [], held = gate(), session = storage();
+    const s = { ...A(), reply: "now" };
+    const adapter = { id: s.harness, name: "T3 Code", detect: async () => ({ found: true }), list: async () => [s],
+      send: async (_, id, text) => { sent.push(text); if (sent.length > 1) return { result: "delivered" }; await held.wait; return { result: "failed", detail: "check_thread_before_retry" }; } };
+    const deck = createWaitdeck({ adapters: [adapter], env: { home, now: Date.now }, allowReplies: true }), url = await deck.listen(0);
+    t.after(() => { held.free(); deck.server.close(); deck.server.closeAllConnections(); rmSync(home, { recursive: true, force: true }); });
+    let posts = 0, answered = 0;
+    const server = async (path, data) => {
+      const first = data && !posts++;
+      const r = await fetch(url + path, { method: data ? "POST" : "GET", headers: { Origin: url.slice(0, -1), Authorization: `Bearer ${deck.token}`, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+      const json = await r.json();
+      if (data) answered++;
+      return first ? new Promise(() => {}) : { status: r.status, json };
+    };
+    const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await delay(5); assert.ok(ok(), from); };
+    const open = async () => { const p = openPage({ server, session }); await until(() => p.act("toggle", s.id)); return p; };
+    const [absent, send] = from === "round" ? ["absent", (p) => p.press("deliver")] : ["cardAbsent", (p) => p.submit("form.reply")];
+    const start = async (p) => {
+      if (from === "round") await toReply(p, s.id);
+      else { if (!p.find("form.reply")) p.press("toggle", s.id); p.type("form.reply textarea", "Yes"); }
+    };
+    const p = await open(); await start(p); send(p); await until(() => sent.length === 1);
+    const q = await open();
+    if (from === "round") { q.press("round", s.id); q.wait(1000); } else if (!q.find("form.reply")) q.press("toggle", s.id);
+    assert.ok(q.press(absent, from === "round" ? undefined : s.id), from);
+    q.wait(1000);
+    if (from === "round" && !q.act("deliver")) { q.press("pick", "yes"); q.press("confirm"); q.wait(1000); }
+    if (from === "card") q.type("form.reply textarea", "Yes");
+    send(q); await until(() => q.sent().length === 1);
+    held.free(); await until(() => answered === 2 && q.act(absent, from === "round" ? undefined : s.id));
+    assert.equal(sent.length, 1, from);
+    assert.equal(q.sent()[0].over, undefined);
+    // Looked again, now that the doubt is the server's last word: this one goes out.
+    q.press(absent, from === "round" ? undefined : s.id); q.wait(1000);
+    send(q); await until(() => sent.length === 2);
+    await until(() => answered === 3);
+    assert.equal(q.sent()[1].over, q.sent()[0].attempt);
+  }
+});
+
 test("saying that the reply of another tab arrived does not spend what was written in this one", async () => {
   const w = world(A()), p = await w.open();
   await toReply(p, "t3:alpha");
@@ -528,4 +607,104 @@ test("what is added after a try in doubt is kept when the card says that one arr
   w.sessions = [make("alpha", "All done.")]; await p.poll();
   if (!p.find(".reply")) p.press("toggle", "t3:alpha");
   assert.match(p.find(".lost").textContent, /only for tests/);
+});
+
+// The state keeps the start of a long answer: here that is all code, which says no language.
+test("a question after a long block of code is answered in its own language, not in the page's", async () => {
+  const w = world(make("alpha", "```\n" + "Build succeeded.\n".repeat(1200) + "```\n\nEl cambio elimina todos los datos. ¿Lo aplico?")), p = await w.open();
+  await toReply(p, "t3:alpha");
+  assert.equal(p.find(".q textarea").value, "Sí");
+  p.press("deliver"); await settle();
+  assert.equal(p.sent()[0].text, "Sí");
+});
+
+test("guide edits cannot submit, inject a question or carry a previous Yes into the answer", async () => {
+  const s = make("alpha", "Ready. Should I deploy alpha?"), w = world(s);
+  const p = await w.open();
+  assert.ok(p.press("round", s.id));
+  p.press("pick", "yes");
+  assert.ok(p.press("guide"));
+  const editor = p.find(".guide textarea");
+  assert.doesNotMatch(editor.value, /deploy alpha/i);
+  editor.value = "Check the logs";
+  editor.listeners.input();
+  editor.focus();
+  p.key("Enter", { ctrlKey: true });
+  await p.poll();
+  assert.equal(p.doc.activeElement, editor);
+  assert.equal(p.find(".guide textarea").value, "Check the logs");
+  p.find(".guide-actions button").click();
+  assert.equal(p.find("#ra").value, "Check the logs");
+  assert.deepEqual(p.sent(), []);
+  p.press("confirm");
+  assert.equal(p.find("[data-act=final]").value, "Check the logs");
+  assert.deepEqual(p.sent(), []);
+  p.wait(1000);
+  p.press("deliver");
+  await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].rev, stateOf([s]).sessions[0].rev);
+});
+
+test("card guide preserves an existing draft on cancel and blocks reuse after revision", async () => {
+  const s = A(), w = world(s), p = await w.open({ confirm: () => false });
+  p.press("toggle", s.id);
+  p.type(".reply textarea", "Mine");
+  assert.ok(p.press("guide", s.id));
+  p.find(".guide-actions button").click();
+  assert.equal(p.find(".reply textarea").value, "Mine");
+  w.sessions = [{ ...s, moment: "moved" }];
+  await p.poll();
+  assert.equal(p.find(".guide-actions button").disabled, true);
+  assert.match(p.find(".guide-warning").textContent, /changed/);
+  assert.equal(p.find(".reply textarea").value, "Mine");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("read-only card has a copy action only, never a hidden send", async () => {
+  const s = A(), p = openPage({ server: () => ({ json: stateOf([s], { repliesEnabled: false }) }) });
+  await settle();
+  p.press("toggle", s.id);
+  p.press("guide", s.id);
+  assert.equal(p.find(".guide-actions").children.length, 1);
+  assert.equal(p.find(".guide-actions button").textContent, "Copy draft");
+  assert.equal(p.find(".reply"), null);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a transferred card draft still needs explicit confirmation after reload", async () => {
+  const s = A(), w = world(s), prompts = [], session = storage();
+  const confirm = message => { prompts.push(message); return prompts.length > 1; };
+  const page = await w.open({ session, confirm });
+  page.press("toggle", s.id);
+  page.press("guide", s.id);
+  page.find(".guide textarea").value = "Check scope";
+  page.find(".guide-actions button").click();
+  assert.deepEqual(page.sent(), []);
+  const p = await w.open({ session, confirm });
+  p.press("toggle", s.id);
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.match(prompts[0], /alpha[\s\S]*Check scope/);
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].text, "Check scope");
+});
+
+test("edited guide survives closing on the same question only", async () => {
+  const s = A(), w = world(s), p = await w.open();
+  p.press("toggle", s.id);
+  p.press("guide", s.id);
+  const edit = p.find(".guide textarea");
+  edit.value = "Keep this only here";
+  edit.listeners.input();
+  p.find(".guide-top button").click();
+  p.press("guide", s.id);
+  assert.equal(p.find(".guide textarea").value, edit.value);
+  p.find(".guide-top button").click();
+  w.sessions = [{ ...s, moment: "moved" }];
+  await p.poll();
+  p.press("guide", s.id);
+  assert.notEqual(p.find(".guide textarea").value, edit.value);
+  assert.deepEqual(p.sent(), []);
 });

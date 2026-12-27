@@ -1,7 +1,8 @@
 // What the installer finds and is not its own: files, folders, ports, locks and processes of someone else.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -126,11 +127,11 @@ test("what someone else left where the map keeps its things is never removed", a
     assert.equal(readFileSync(join(folder, "mine.txt"), "utf8"), "mine");
     assert.deepEqual(state(), before);
     assert.equal(await up(p), true);
-    rmSync(p.work, { recursive: true });
+    await rm(p.work, { recursive: true });
   }
   writeFileSync(p.work, "mine");
   await assert.rejects(install(p), /was not made by waitdeck-map/);
-  rmSync(p.work);
+  unlinkSync(p.work);
   // next to them, and with the names of the other files: all goes but that
   mkdirSync(p.work);
   const mine = [join(p.work, "mine.txt"), p.sent, p.page], said = [];
@@ -140,6 +141,25 @@ test("what someone else left where the map keeps its things is never removed", a
   for (const file of mine) assert.equal(readFileSync(file, "utf8"), '["mine"]');
   assert.equal(said.length, 2);
   assert.deepEqual(readdirSync(p.dir).sort(), ["map-sent.json", "map.html", "waitdeck-map-work"]);
+});
+
+test("--all deletes the notes of what was sent, and leaves a folder with anything else in it", async (t) => {
+  const { p } = await world(t);
+  const note = join(p.marks, "n".repeat(43));
+  mkdirSync(p.marks, { recursive: true });
+  writeFileSync(note, "done 1");
+  writeFileSync(`${note}.1`, "sending 2");
+  assert.deepEqual(await uninstall(p, { all: true }), ["record of what was sent"]);
+  assert.equal(existsSync(p.marks), false);
+  for (const [name, text] of [["mine.txt", "mine"], ["m".repeat(43), "mine"]]) {
+    mkdirSync(p.marks, { recursive: true });
+    writeFileSync(join(p.marks, name), text);
+    const said = [];
+    assert.deepEqual(await uninstall(p, { all: true, log: (line) => said.push(line) }), []);
+    assert.equal(readFileSync(join(p.marks, name), "utf8"), text);
+    assert.ok(said.some((line) => line.includes(p.marks)));
+    await rm(p.marks, { recursive: true });
+  }
 });
 
 test("a Startup file that starts another program with a script of the same name is not ours", windows, async (t) => {
@@ -180,7 +200,7 @@ test("files and folders of someone else with our names do not stop --all, and st
   assert.deepEqual(readdirSync(p.dir).sort(), ["map-sent.json", "map.pid"]);
   assert.equal(readFileSync(p.pid, "utf8"), "mine");
   assert.ok(said.some((line) => line.includes(p.sent)) && said.some((line) => line.includes(p.pid)));
-  rmSync(p.sent, { recursive: true });
+  await rm(p.sent, { recursive: true });
   writeFileSync(p.sent, "[]");
   await uninstall(p, { all: true });
   assert.equal(readFileSync(p.sent, "utf8"), "[]");
@@ -228,13 +248,13 @@ test("a file of someone else where the lock goes is left alone", { skip: process
   const file = lockFile(p);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, "mine, and long enough not to pass for an empty database");
-  t.after(() => rmSync(file, { force: true }));
+  t.after(() => rm(file, { force: true }));
   await assert.rejects(install(p, { port }));
   assert.match(readFileSync(file, "utf8"), /^mine/);
   assert.equal(existsSync(p.app), false);
   // nor what SQLite would take for its own beside it
-  rmSync(file);
-  t.after(() => rmSync(`${file}-journal`, { force: true }));
+  unlinkSync(file);
+  t.after(() => rm(`${file}-journal`, { force: true }));
   writeFileSync(`${file}-journal`, "mine");
   await assert.rejects(install(p, { port }), /was not made by waitdeck-map/);
   assert.equal(readFileSync(`${file}-journal`, "utf8"), "mine");

@@ -224,6 +224,7 @@
       if (fresh.dataset.act === "final" && old.value !== fresh._value) old.value = fresh._value;
       return;
     }
+    if (fresh.dataset.k === "guide-slot") return; // the editor owns its children across refreshes
     const keyed = new Map();
     for (const c of old.children) if (c.dataset.k) keyed.set(c.dataset.k, c);
     let at = old.firstChild;
@@ -264,13 +265,15 @@
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
     absent: new Map(), // session -> the try that the person says did not arrive
+    guided: new Set(),
     draftRevs: {}, // the moment of the session each draft was started on
     round: null, said: temp.read("round"), // the round in progress, and what has been answered in it
+    filters: false, queueOpen: false, notesOpen: false, barOpen: false,
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
   };
   // Kept together: a draft without its moment would pass for one written to whatever the session says now.
-  for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) { S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev; }
-  const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, { text, rev: S.draftRevs[id] }])));
+  for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) { S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev; if (d.guided) S.guided.add(id); }
+  const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, { text, rev: S.draftRevs[id], guided: S.guided.has(id) || undefined }])));
   let T = globalThis.WAITDECK_I18N[S.lang] ?? globalThis.WAITDECK_I18N.en;
   const use = LANGS.latest(), speak = (lang) => use(lang, (l) => { S.lang = l; T = globalThis.WAITDECK_I18N[l]; render(); });
 
@@ -320,7 +323,9 @@
       h("h1", null, T.appTitle),
       h("div.tabs", { role: "group", "aria-label": T.filterBy }, tabs.map(([id, c, label]) =>
         button("filter", { "data-v": id, "aria-pressed": String(S.filter === id), k: id }, h("b", null, c), typeof label === "function" ? label(c) : label))),
-      h("div.find", null,
+      button("filters", { class: "only-narrow fold", "aria-expanded": String(S.filters) },
+        WaitdeckGuide.words(S.lang).filter, (S.q || S.agent || S.project) && " •"),
+      h("div.find", { class: S.filters ? "expanded" : "" },
         h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search, "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }),
         (projects.length > 1 || S.project) && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
         (agents.length > 1 || S.agent) && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
@@ -377,13 +382,14 @@
     // The longest wait is already on the sign and in the cards, so it goes last; and it goes away if you marked it as done.
     const L = arr(S.data?.advice).filter((a) => a && T.adv[a.code] && (a.code !== "waiting_long" || waiting.has(a.sessionIds?.[0])))
       .sort((a, b) => (a.code === "waiting_long") - (b.code === "waiting_long") || (b.severity === "act") - (a.severity === "act"));
-    return { live: L.filter((a) => !S.muted[a.id]), muted: L.filter((a) => S.muted[a.id]).length };
+    return { live: L.filter((a) => !isMuted(a.id)), muted: L.filter((a) => isMuted(a.id)).length };
   }
   function adviceBlock(A) {
     if (!A.live.length && !A.muted) return null;
     const some = S.allAdvice ? A.live : A.live.slice(0, 2), more = A.live.length - some.length;
-    return h("section.advice", { k: "advice", "aria-labelledby": "adv" },
-      h("h2", { id: "adv" }, T.advice),
+    return h("section.advice", { k: "advice", class: S.notesOpen ? "expanded" : "", "aria-labelledby": "adv" },
+      h("h2", { id: "adv" }, h("span.only-wide", null, T.advice),
+        button("notesOpen", { class: "only-narrow fold", "aria-expanded": String(S.notesOpen) }, T.advice, " · ", A.live.length)),
       h("ul", null, some.map((a) => adviceRow(a))),
       h("p.more", null,
         A.live.length > 2 && button("advice", { "aria-expanded": String(S.allAdvice), k: "more" }, S.allAdvice ? T.lessAdvice : T.moreAdvice(more)),
@@ -478,7 +484,7 @@
     const so = [...facts(s), s.compactions > 0 && T.compactions(s.compactions)].filter(Boolean);
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
     const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed";
-    return h("div.detail", { k: "detail" }, h("div.inner", null, asksOfCard(x),
+    return h("div.detail", { k: "detail" }, h("div.inner", null, guideSlot(s), asksOfCard(x),
       h("section.convo", null, h("h4", null, T.conversation), convo.length ? h("ol", null, convo) : h("p", null, T.noTurns)),
       h("aside", null,
         mine.length > 0 && h("section.advice.in", { k: "adv" }, h("ul", null, mine.map((a) => adviceRow(a, true)))),
@@ -493,18 +499,21 @@
   const MAX_REPLY = 20_000; // what the server takes
   // In the demo you can write to it too: it is only pretended, and it says so.
   const canReply = (s) => (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
+  const native = (s) => s?.harness === "claude" || s?.harness === "codex";
+  const checkResume = (s) => !native(s) || globalThis.confirm([T.resumeHere, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
+  const unknown = (s) => native(s) ? T.resumeCheck : T.sendUnknown(appName(s.harness));
   function replyBox({ s, r }) {
     const app = appName(s.harness);
-    if (!canReply(s)) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
     // A try in doubt, from here or from a round, takes the place of the draft until it is settled.
     const own = str(S.drafts.get(s.id)), t = S.attempts[s.id], text = t?.doubt ? t.text : own, busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id), note = S.notes.get(s.id);
-    const hint = note ? note.text : doubt ? T.sendUnknown(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? (s.state === "working" ? T.queuedWaiting : T.queuedUnsent) : "";
+    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
+    const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? (s.state === "working" ? T.queuedWaiting : T.queuedUnsent) : "";
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
       h("div", null, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), button("cardAbsent", { "data-id": s.id }, T.round.absent)],
-        doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : T.send)));
+        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)));
   }
 
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
@@ -538,7 +547,8 @@
 
   function bottom(v) {
     const W = v.all.filter((x) => x.b === "working");
-    return W.length > 0 && h("nav.bar", { k: "bar", "aria-label": T.workingNow(W.length) }, h("b", null, T.workingNow(W.length)), h("ul", null, W.map(({ s }) => h("li", { k: s.id }, button("reveal", { "data-id": s.id }, h("span.name", null, s.title), h("span", null, [ago(s.since), s.activity && T.activity[s.activity.code]?.(s.activity.detail)].filter(Boolean).join(", ")))))));
+    return W.length > 0 && h("nav.bar", { k: "bar", class: S.barOpen ? "expanded" : "", "aria-label": T.workingNow(W.length) },
+      h("b", null, h("span.only-wide", null, T.workingNow(W.length)), button("barOpen", { class: "only-narrow fold", "aria-expanded": String(S.barOpen) }, T.workingNow(W.length))), h("ul", null, W.map(({ s }) => h("li", { k: s.id }, button("reveal", { "data-id": s.id }, h("span.name", null, s.title), h("span", null, [ago(s.since), s.activity && T.activity[s.activity.code]?.(s.activity.detail)].filter(Boolean).join(", ")))))));
   }
 
   function message(k, title, ...body) { return h("section.message", { k, role: k === "loading" ? null : "alert" }, h("h2", null, title), body); }
@@ -570,8 +580,10 @@
   const pending = (v, first) => roundOf(v.all, { first, skip: (s) => s.id !== first && !!recordOf(s)?.how });
   const countAsks = (list) => list.reduce((n, x) => n + (x.s ?? x).asks.length, 0);
 
+  // The language to answer in. A long answer reaches the page cut to its start, which may be all code: its questions were read whole.
+  const spokenIn = (s) => langOf(s.lastText) ?? langOf(arr(s.asks).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]).join("\n"));
   function strip({ s, r }) {
-    return { id: s.id, sig: sigOf(s), asks: s.asks, text: s.lastText, lang: langOf(s.lastText), title: s.title, project: s.project, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
+    return { id: s.id, sig: sigOf(s), asks: s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: s.project, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
   }
   const liveOf = (e) => view().all.find((x) => x.s.id === e.id);
   // null | "gone" | "working" | "new" | "moved"
@@ -738,6 +750,7 @@
     if (!text.trim()) return say(T.round.emptyReply);
     if (text.length > MAX_REPLY) return say(T.tooLong);
     if (demoMode()) return finish(e, "demo", T.round.demoSent);
+    if (!checkResume(s)) return;
     R.busy = "send"; R.hint = ""; keepSaid(); render();
     await load(); // a last look, so that it does not go out on top of something the agent has just said
     let got = "";
@@ -745,7 +758,7 @@
     if (got === "changed") await load(); // so that the page shows what it says now
     R.busy = null;
     if (got === "sent" || got === "queued") { settled(e, got, other, t); load(); return; }
-    say(doubtOf(e.id) && got !== "token" && got !== "forbidden" ? T.sendUnknown(app) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
+    say(doubtOf(e.id) && got !== "token" && got !== "forbidden" ? unknown(e) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
     document.getElementById("rq")?.focus({ preventScroll: true }); // never back on the button: an Enter still held down would press it
   }
   async function copyReply(open) {
@@ -777,9 +790,11 @@
   function invitation(v, Q) {
     const inRound = new Set(Q.map((x) => x.s.id)), rest = v.all.filter((x) => x.b === "waiting" && (x.r.blocked || (!inRound.has(x.s.id) && !recordOf(x.s)?.how))); // answering its questions does not free a stuck helper
     const n = countAsks(Q), some = Q.slice(0, 4), begun = Q.some(({ s }) => Object.values(recordOf(s)?.a ?? {}).some((a) => a.ok));
-    return h("section.sign.asks", { k: "sign", class: rest.length ? "" : "solo", "aria-label": T.first },
+    return h("section.sign.asks", { k: "sign", class: [rest.length ? "" : "solo", S.queueOpen && "expanded"].filter(Boolean).join(" "), "aria-label": T.first },
       h("div.first", null,
         h("div.lead", null, h("h2", null, T.round.count(n, Q.length)), button("round", { class: "go-round" }, begun ? T.round.resume : T.round.start(n)), h("p", null, T.round.pitch)),
+        button("queueOpen", { class: "only-narrow fold", "aria-expanded": String(S.queueOpen) },
+          WaitdeckGuide.words(S.lang).pendingList),
         h("ol", null, some.map(({ s, r }) => {
           const [ask] = s.asks, due = dueText({ due: ask.due ?? r.due });
           return h("li", { k: s.id }, ticksOf(s.asks.length), h("button", { type: "button", "data-act": "round", "data-id": s.id }, h("b", null, s.title), h("span.sr", null, `, ${T.round.asks(s.asks.length)}`)),
@@ -841,6 +856,7 @@
         rows && h("div.picks", { role: "group", "aria-labelledby": "rq", class: ask.kind }, rows),
         h("div.ans", null, h("label", { for: "ra" }, T.round.label[ask.kind]),
           h("textarea", { id: "ra", "data-act": "answer", rows: "2", maxlength: String(MAX_REPLY), "aria-labelledby": ask.kind === "open" ? "rq" : null, value: str(a.text) })),
+        guideSlot(liveOf(e)?.s),
         h("p.hint", { k: "hint" }, R.hint), lostAnswers(e),
         tools(R, [button("confirm", { class: "send" }, R.pos + 1 < e.asks.length ? T.round.next : T.round.toReply), button("skip", null, T.round.skip)])),
       R.full && fullAnswer(e));
@@ -849,7 +865,7 @@
   function replyCard(e) {
     const { R } = here(), s = liveOf(e)?.s, app = appName(e.harness), c = R.busy ? null : changed(e), can = !!s && canReply(s), text = finalText(e), n = e.asks.filter((ask) => answered(e, ask)).length, rec = record(e), doubt = doubtIn(e);
     const remade = !doubt && !R.busy && rec.text != null && rec.base !== baseOf(e) && rec.text !== text; // an answer changed after editing by hand
-    const hint = R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${T.sendUnknown(app)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
+    const hint = R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${unknown(e)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
       : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
     const main = onlyTold(e) ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
@@ -858,6 +874,7 @@
       h("div.body", null, whoLine(e), changeNotice(e),
         h("h2", { id: "rq", tabindex: "-1" }, T.round.yourReply),
         h("div.ans", null, h("textarea", { "data-act": "final", rows: "4", "aria-labelledby": "rq", readonly: !!R.busy || !!doubt, value: text })),
+        guideSlot(s),
         h("p.hint", { k: "hint" }, hint), lostAnswers(e),
         tools(R, [main, doubt && [button("arrived", null, T.round.arrived), button("absent", null, T.round.absent)], remade && button("mine", null, T.round.useMine),
           can && !c && !doubt && button("copy", { disabled: !!R.busy }, T.round.copyInstead), button("later", { disabled: !!R.busy }, T.round.later)])),
@@ -948,6 +965,10 @@
     const a = document.activeElement, held = scrollY > 8 ? (a?.closest?.(".card") ?? [...root.querySelectorAll(".card")].find((c) => c.getBoundingClientRect().bottom > 60)) : null;
     const inSight = held && held.getBoundingClientRect().bottom > 0 && held.getBoundingClientRect().top < innerHeight ? held : null, top = inSight?.getBoundingClientRect().top;
     morph(root, page);
+    if (activeGuide) {
+      if (!activeGuide.host.isConnected) activeGuide = null;
+      else activeGuide.panel.update(guideSnapshot(activeGuide.id));
+    }
     if (inSight?.isConnected) { const d = inSight.getBoundingClientRect().top - top; if (Math.abs(d) > 0.5) scrollBy({ top: d, behavior: "instant" }); }
     if (a && a !== document.body && a !== document.activeElement && a.isConnected) a.focus({ preventScroll: true });
   }
@@ -982,7 +1003,12 @@
     return (t.run ?? null) === (S.data?.run ?? null) ? t.doubt : "check";
   }
   function forgetAttempt(id) { delete S.attempts[id]; temp.keep("attempts", S.attempts); }
-  function didNotArrive(id) { S.absent.set(id, S.attempts[id]?.n); forgetAttempt(id); }
+  // Only a doubt that this server had already answered when they looked can be written over: a try still on its way proves nothing.
+  function didNotArrive(id) {
+    const t = S.attempts[id];
+    t?.doubt === "check" && (t.run ?? null) === (S.data?.run ?? null) ? S.absent.set(id, t.n) : S.absent.delete(id);
+    forgetAttempt(id);
+  }
   // The draft that has gone out is done with; one that says something else stays.
   function clearDraft(id, t) { if (t && !t.round && str(S.drafts.get(id)) === t.text) writeBox(id, ""); }
   // From the card: what a round had sent is not left there as if it were still to be sent.
@@ -993,13 +1019,13 @@
     if (t.round && rec?.sig === t.rev && ownText({ id, sig: rec.sig, asks: arr(rec.asks), lang: rec.lang }) === t.text) { rec.how = "sent"; keepSaid(); }
   }
   function setDraft(id, text) {
-    if (!text) delete S.draftRevs[id];
+    if (!text) { delete S.draftRevs[id]; S.guided.delete(id); }
     else if (!S.drafts.get(id)) S.draftRevs[id] = sigOf(sessionOf(id) ?? {});
     text ? S.drafts.set(id, text) : S.drafts.delete(id);
     keepDrafts();
   }
   const sessionOf = (id) => arr(S.data?.sessions).find((x) => x.id === id);
-  const box = (id) => cardEl(id)?.querySelector("textarea");
+  const box = (id) => cardEl(id)?.querySelector("[data-act=draft]");
   function writeBox(id, text) { setDraft(id, text); const t = box(id); if (t) t.value = text; }
 
   // Sends one text to one session. There is one try per session, from the card or from a round, and until it is settled
@@ -1017,7 +1043,7 @@
     }
     let res = null, code = 0;
     try {
-      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over }), signal: AbortSignal.timeout(60_000) });
+      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over }), signal: AbortSignal.timeout(native(sessionOf(id)) ? 140_000 : 60_000) });
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     if (!code || (code === 200 && !res?.result)) return "unknown";
@@ -1041,13 +1067,15 @@
     if (last?.look && Date.now() - last.t < 1000) return; // the second half of a double click
     const lookFirst = () => { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); note(T.sendChanged, true, true); render(); };
     if (rev !== sigOf(s) && !t) return lookFirst(); // it was written to an answer that is no longer the last one
+    if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n"))) return;
+    if (!checkResume(s)) return;
     S.sending.add(id); S.notes.delete(id); render();
     const got = await post(id, text, rev), ok = got === "sent" || got === "queued";
     S.sending.delete(id);
     if (ok) {
       arrivedFromCard(id, t ?? { text });
       note(got === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
-    } else note(sendTrouble(got, appName(s.harness)), true);
+    } else note(got === "unknown" ? unknown(s) : sendTrouble(got, appName(s.harness)), true);
     render();
     if (ok) load();
     // The next press answers what the page shows by then, so it has to be showing it.
@@ -1064,7 +1092,78 @@
   }
 
   const ONCE = new Set(["deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine"]); // a double click is still one
+  const isMuted = key => Date.now() - S.muted[key] < 30 * DAY;
+  let activeGuide = null;
+  function guideSlot(s) {
+    if (!s?.coach || s.closed) return null;
+    return h("div.guide-slot", { k: "guide" },
+      button("guide", { class: "guide-trigger", disabled: !!S.problem || S.sending.has(s.id) || !!doubtOf(s.id) || !!(S.round && (S.round.busy || changed(here().e))), "data-id": s.id, "aria-expanded": String(activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide),
+      h("div", { k: "guide-slot" }));
+  }
+  function guideSnapshot(id) {
+    const s = sessionOf(id), { R, e, ask } = here();
+    if (!s?.coach || S.problem || s.closed || S.sending.has(id) || doubtOf(id) || (R && (R.busy || e?.id !== id || changed(e)))) return null;
+    const muted = s.coach.collisions.filter(isMuted);
+    return { id, question: R ? ["round", ask?.id ?? null] : null, title: s.title, rev: s.rev, stateLabel: T.childState[s.state]?.(ago(s.since)),
+      agents: arr(s.children).filter(c => c.state === "working").length, muted,
+      coach: { ...s.coach, collisions: s.coach.collisions.filter(key => !isMuted(key)), review: isMuted("no_review:" + id) ? 0 : s.coach.review,
+        compacted: isMuted("compacted:" + id) ? 0 : s.coach.compacted } };
+  }
+  function openGuide(id, trigger) {
+    const host = trigger.nextElementSibling;
+    if (activeGuide) {
+      const same = activeGuide.host === host;
+      activeGuide.close();
+      if (same) return;
+    }
+    const initial = guideSnapshot(id);
+    if (!initial) return;
+    function close() {
+      activeGuide = null;
+      host.replaceChildren();
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.focus();
+    }
+    function use(text) {
+      const { R, e, ask } = here();
+      if (guideSnapshot(id)?.rev !== initial.rev || text.length > MAX_REPLY) return false;
+      const area = R ? root.querySelector(ask ? "#ra" : "[data-act=final]") : box(id);
+      if (!area || area.readOnly || (area.value && !globalThis.confirm(WaitdeckGuide.words(S.lang).replace))) return false;
+      if (R) {
+        if (ask) {
+          // A proposal never carries an earlier yes, done or option along with it.
+          record(e).a[ask.id] = { text };
+        } else {
+          const rec = record(e);
+          rec.base = baseOf(e);
+          rec.text = text;
+        }
+        R.hint = "";
+        keepSaid();
+      } else {
+        S.guided.add(id);
+        S.draftRevs[id] = initial.rev;
+        writeBox(id, text);
+      }
+      area.value = text;
+      close();
+      render();
+      area.focus();
+      return true;
+    }
+    trigger.setAttribute("aria-expanded", "true");
+    const panel = WaitdeckGuide.mount(host, initial, {
+      lang: S.lang, close, use: S.round || canReply(sessionOf(id)) ? use : null,
+      mute(ids, on) {
+        for (const key of ids) { if (on) S.muted[key] = Date.now(); else delete S.muted[key]; }
+        store.set("muted", S.muted);
+        render();
+      },
+    });
+    activeGuide = { id, host, panel, close };
+  }
   const ACT = {
+    guide: (d, ev) => openGuide(d.id, ev.target.closest("button")),
     toggle: (d, ev) => {
       const i = ev.target.closest(".bar")?.dataset.turn, s = i != null && arr(S.data.sessions).find((x) => x.id === d.id);
       if (s) S.turns.set(d.id, (S.turns.get(d.id) ?? new Set()).add(withKeys(arr(s.turns))[i]?.key)); // pressing a bar opens that turn
@@ -1073,6 +1172,10 @@
       if (s) cardEl(d.id)?.querySelector(`li[data-turn="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: glide() });
     },
     reveal: (d) => reveal(d.id),
+    filters: () => { S.filters = !S.filters; render(); },
+    queueOpen: () => { S.queueOpen = !S.queueOpen; render(); },
+    notesOpen: () => { S.notesOpen = !S.notesOpen; render(); },
+    barOpen: () => { S.barOpen = !S.barOpen; render(); },
     filter: (d) => { setFilter({ filter: d.v }); if (d.go) root.querySelector(".deck")?.scrollIntoView({ block: "start", behavior: glide() }); },
     clear: () => setFilter({ filter: "all", project: "", agent: "", q: "" }),
     turn: (d) => {
@@ -1138,6 +1241,7 @@
     else if (act === "lang") { store.set("lang", ev.target.value); speak(ev.target.value); }
   });
   document.addEventListener("keydown", (ev) => {
+    if (ev.target.closest?.(".guide")) return;
     if (S.round && S.data) return roundKey(ev);
     if (ev.ctrlKey || ev.metaKey || ev.altKey || composing(ev)) return;
     const t = ev.target, area = t.nodeName === "TEXTAREA", id = t.closest?.(".card")?.dataset.id;
@@ -1155,7 +1259,7 @@
     if (ev.key === "Enter" && ev.repeat) return ev.preventDefault();
     if (ev.key === "j") step(1);
     else if (ev.key === "k") step(-1);
-    else if (ev.key === "/") { const q = document.getElementById("q"); q?.focus(); q?.select(); }
+    else if (ev.key === "/") { S.filters = true; render(); const q = document.getElementById("q"); q?.focus(); q?.select(); }
     else if (ev.key === "a") startRound();
     else if (ev.key === "r" && id) { if (!S.open.has(id)) toggle(id, true); box(id)?.focus(); }
     else if (ev.key === "Escape") { const x = id && S.open.has(id) ? id : S.lastOpen; if (!x || !S.open.has(x)) return; toggle(x, false); headOf(x)?.focus({ preventScroll: true }); headOf(x)?.scrollIntoView({ block: "nearest" }); }

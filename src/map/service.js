@@ -2,11 +2,12 @@
 // It only listens on this computer and only answers what is signed with the key, which never travels. Sending a continuation is opt-in.
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import t3 from "../adapters/t3.js";
 import claude from "../adapters/claude.js";
 import codex from "../adapters/codex.js";
+import { claimSending } from "../sent-marks.js";
 import { collect, within } from "../state.js";
 import { buildMap, SCHEMA } from "./data.js";
 import { createGate, PROOF, signAnswer } from "./sign.js";
@@ -67,39 +68,10 @@ async function smallBody(req) {
   return Buffer.concat(chunks);
 }
 
-/** Whether this is what `sentMarks` keeps: a list of digests, under the name of the program, so that no other file passes for it. */
-export const areMarks = (data) => data?.app === "waitdeck-map" && Array.isArray(data.sent) && data.sent.every((m) => typeof m === "string" && /^[\w-]{43}$/.test(m));
-
-/**
- * The cut turns that already got their message, on disk so that a restart does not forget them. It is noted before sending and
- * only taken back after a sure failure: whatever is in doubt is never sent twice. None is dropped for being old, because a
- * thread can stay cut for months; each one is 46 bytes and takes a press of the button.
- */
-function sentMarks(env) {
-  const file = join(folder(env), "map-sent.json");
-  const load = () => {
-    let text;
-    try { text = readFileSync(file, "utf8"); } catch (error) { if (error.code === "ENOENT") return []; throw error; }
-    const data = JSON.parse(text);
-    if (!areMarks(data)) throw new Error("damaged");
-    return data.sent;
-  };
-  const save = (sent) => {
-    mkdirSync(folder(env), { recursive: true, mode: 0o700 });
-    writeFileSync(`${file}.tmp`, JSON.stringify({ app: "waitdeck-map", sent }), { mode: 0o600 });
-    renameSync(`${file}.tmp`, file);
-  };
-  return {
-    has: (mark) => load().includes(mark),
-    add: (mark) => save([...load(), mark]),
-    remove: (mark) => save(load().filter((m) => m !== mark)),
-  };
-}
-
 /** The key and permission to resume are read on every request. */
 export function createMapService({ env, key, resume = () => false, adapter = t3, others = [claude, codex] }) {
   let cache = null, pending = null, rest = null, asking = null;
-  const tries = new Map(), marks = sentMarks(env), gate = createGate(() => env.now());
+  const tries = new Map(), gate = createGate(() => env.now());
   const canResume = () => resume() === true;
   const read = () => {
     if (cache && Math.abs(env.now() - cache.at) < FRESH_MS) return cache;
@@ -148,18 +120,17 @@ export function createMapService({ env, key, resume = () => false, adapter = t3,
     if (target.resume.quota) return [409, { error: "quota" }];
     // The turn that was cut, whatever the account is now or the message that T3 Code has not turned into a turn yet.
     const source = sessions.find((s) => s.nativeId === id);
-    const mark = digest(JSON.stringify([id, source.place?.lastRun ?? rev])).toString("base64url");
-    try {
-      if (marks.has(mark)) return [200, { result: "failed", detail: "check_thread_before_retry" }];
-      marks.add(mark);
-    } catch { return [200, { result: "failed", detail: "send_failed" }]; } // what cannot be noted is not sent
+    let noted;
+    try { noted = claimSending(env, source); }
+    catch { return [200, { result: "failed", detail: "send_failed" }]; } // what cannot be noted is not sent
+    if (!noted) return [200, { result: "failed", detail: "check_thread_before_retry" }];
     let result, detail;
     try { ({ result, detail } = await adapter.send(env, id, lang === "es" ? "sigue" : "continue")); }
-    catch { return [200, { result: "failed", detail: "check_thread_before_retry" }]; }
+    catch { [result, detail] = ["failed", "check_thread_before_retry"]; }
     finally { cache = null; }
+    noted({ result, detail });
     if (result === "delivered" || result === "queued") return [200, { result, detail: null }];
     if (!["send_failed", "invalid_reply"].includes(detail)) return [200, { result: "failed", detail: "check_thread_before_retry" }];
-    try { marks.remove(mark); } catch { /* it stays as sent: the user is told to look */ }
     return [200, { result: "failed", detail }];
   }
 

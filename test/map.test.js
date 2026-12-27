@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -167,7 +167,8 @@ test("a cut turn whose message is in doubt gets no second one after a restart, a
   await f.start();
   assert.equal((await press()).result, "delivered");
   assert.equal(f.sent.length, 2);
-  assert.doesNotMatch(readFileSync(join(f.home, ".waitdeck", "map-sent.json"), "utf8"), /cut|run-/);
+  const folder = join(f.home, ".waitdeck", "map-sent");
+  for (const name of readdirSync(folder)) assert.doesNotMatch(name + readFileSync(join(folder, name), "utf8"), /cut|run-/);
 });
 
 test("nothing is sent when it cannot be noted, and a sure failure leaves no note", async (t) => {
@@ -181,7 +182,7 @@ test("nothing is sent when it cannot be noted, and a sure failure leaves no note
   assert.equal(f.sent.length, 0);
   rmSync(file);
   assert.deepEqual(await (await f.call(await f.body())).json(), outcome);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).sent, []);
+  assert.deepEqual(readdirSync(join(f.home, ".waitdeck", "map-sent")), []);
   await f.start();
   outcome = { result: "queued" };
   assert.equal((await (await f.call(await f.body())).json()).result, "queued");
@@ -215,6 +216,21 @@ test("the line of a thread is how its answer opens, without code, tables, folder
   assert.equal(lineOf(""), "");
   const long = lineOf("word ".repeat(100));
   assert.ok(long.length <= 140 && long.endsWith("word…"));
+});
+
+test("the line of a thread takes time in step with its text, however odd the text is", () => {
+  const took = (text) => { const at = performance.now(); lineOf(text); return performance.now() - at; };
+  for (const unit of ["[", "![", "[a](", "[a](<", "![a](", "](", "`", "```\n", "/", "a/", "C:/", "~/", "https://", "*_", " ", "\n", "a.", "("]) {
+    const small = took(unit.repeat(10_000 / unit.length)), large = took(unit.repeat(40_000 / unit.length));
+    // Four times the text: in step it is about four times as long, squared it is sixteen. The margin is for a slow computer.
+    assert.ok(large < 9 * small + 250 && large < 5000, `${JSON.stringify(unit)}: ${small.toFixed()} ms, then ${large.toFixed()} ms`);
+  }
+});
+
+test("links, pictures and paths read as their words", () => {
+  assert.equal(lineOf("Read [the page](https://en.wikipedia.org/wiki/Set_(maths)) before you go on."), "Read the page) before you go on.");
+  assert.equal(lineOf("![a chart](chart.png)Done: [notes](<my notes (1).md>) and /srv/app/log/ are ready."), "Done: notes and log/ are ready.");
+  assert.equal(lineOf("Look in /tmp and in ~/work//app//main.js for the rest of it."), "Look in /tmp and in main.js for the rest of it.");
 });
 
 test("each state, and which ones are for the user", () => {
@@ -463,7 +479,7 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   const action = () => row().children[1];
   const click = () => handlers.click({ target: action() });
   const settle = async (res) => { finish(res); await new Promise(setImmediate); };
-  assert.deepEqual(row().children.map((n) => n.tag), ["button", "button"]);
+  assert.deepEqual(row().children.map((n) => n.tag), ["button", "button", "button"]);
   assert.equal(action().attrs["aria-label"], "Retomar · Test thread");
   const first = action();
   handlers.pointerdown();
@@ -512,13 +528,17 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   await settle({ ok: true, json: () => ({ result: "delivered" }) });
   assert.equal(action().textContent, "Sent");
   run("data = { ...fixture, canResume: false }; draw(true);");
-  assert.equal(action(), undefined);
+  assert.equal(action().className, "guide-trigger");
+  assert.equal(action().dataset.resume, undefined);
 
   const arrive = (sessions) => {
     world.fixture = buildMap({ sessions, now: NOW, canResume: true });
     run("data = fixture; forget(); draw(true);");
   };
-  const text = () => row().children.slice(1).map((n) => n.textContent);
+  const text = () => {
+    assert.equal(row().children.at(-1).className, "guide-trigger");
+    return row().children.slice(1, -1).map((n) => n.textContent);
+  };
   arrive([interrupted({ moment: 3 })]);
   assert.deepEqual(text(), ["Resume"]); // "Sent" was about an earlier moment
   click();
@@ -746,10 +766,7 @@ test("a turn that got its message is remembered however many came after it", asy
   f.enabled = true;
   const press = async () => (await (await f.call(await f.body())).json());
   assert.equal((await press()).result, "delivered");
-  const file = join(f.home, ".waitdeck", "map-sent.json");
-  const noted = JSON.parse(readFileSync(file, "utf8"));
-  noted.sent.push(...Array.from({ length: 600 }, (_, i) => String(i).padStart(43, "x")));
-  writeFileSync(file, JSON.stringify(noted));
+  for (let i = 0; i < 600; i++) writeFileSync(join(f.home, ".waitdeck", "map-sent", String(i).padStart(43, "x")), "done 0");
   f.sessions = [interrupted({ moment: "next" }, { lastRun: "run-2" })];
   await f.start();
   assert.equal((await press()).result, "delivered");
