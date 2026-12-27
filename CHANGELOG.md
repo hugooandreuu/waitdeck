@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 · Unreleased
+
+- Optionally resume completed Claude Code and Codex CLI conversations in the current project from a card or a round. Use `--allow-replies --resume-here` in a trusted directory after closing the chat elsewhere.
+- Confirm each CLI reply and keep the draft if the destination changes. An uncertain delivery blocks another send to the same turn across Waitdeck restarts.
+- Try both agents in the local demo with invented questions. The map's resume action remains exclusive to T3 Code.
+
 ## 0.2.0 · 2026-12-25
 
 - A reply in doubt is not sent twice: saying it had not arrived only counts once the earlier try had ended.

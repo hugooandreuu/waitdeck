@@ -61,9 +61,14 @@ export function demoSessions(now = Date.now()) {
     s("t3", "tide-api", "Backfill script", { nativeId: "backfill", parentId: "t3:sessions", model: "Sonnet 5.6", state: "working", since: at(17 * MIN), activity: { code: "command", detail: null }, turns: [t("Write the backfill script with resume", 17 * MIN, null, "")] }),
     s("t3", "tide-api", "Load test", { nativeId: "load", parentId: "t3:sessions", model: "Sol 6.2", state: "working", since: at(15 * MIN), activity: { code: "command", detail: null }, turns: [t("Load test at twice the usual traffic", 15 * MIN, null, "")] }),
     s("claude", "tide-api", "Rate limits per customer", {
-      nativeId: "limits", model: "Opus 5.6",
+      nativeId: "limits", model: "Opus 5.6", reply: "now",
       turns: [t("Design rate limits per customer", 26 * H, 25 * H, "Three things before I build it, because they change what customers see.\n\n1. Which algorithm do you prefer? I would go with the token bucket.\n   - Fixed window: simpler, but allows bursts at the edge\n   - Token bucket: fairer, costs one more query\n2. Should I send the remaining quota in a response header?\n3. What limit should the free plan get?")],
       counts: { commands: 3, files: 0, searches: 4, subagents: 0 },
+    }),
+    s("codex", "tide-api", "Weekly usage report", {
+      nativeId: "report", reply: "now",
+      turns: [t("Prepare a weekly report for each customer", 50 * MIN, 40 * MIN,
+        "The report is ready. Should I include a comparison with the previous week?")],
     }),
     s("codex", "tide-api", "Upgrade to Node 26", {
       nativeId: "node26", model: "Sol 6.2", state: "error", stateReason: "quota", since: at(55 * MIN), lastActivityAt: at(55 * MIN),

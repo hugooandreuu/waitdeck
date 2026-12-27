@@ -64,7 +64,7 @@ export const tick = () => new Promise((ok) => setImmediate(ok));
 export const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 
 /** server(path, body) -> { status, json } or a promise of it; throwing is a dropped connection. */
-export function openPage({ server, demo, session = storage(), local = storage(), clipboard = async () => {}, lang }) {
+export function openPage({ server, demo, session = storage(), local = storage(), clipboard = async () => {}, lang, confirm }) {
   const heard = {}, around = {}, scriptsAsked = [], doc = { nodeName: "#document", hidden: false, title: "", currentScript: { src: "http://127.0.0.1/i18n.js" }, execCommand: () => false };
   const el = (tag) => new Element(tag, doc);
   doc.createElement = el;
@@ -79,6 +79,7 @@ export function openPage({ server, demo, session = storage(), local = storage(),
   class Clock extends Date { constructor(...a) { a.length ? super(...a) : super(clock); } static now() { return clock; } }
   const calls = [];
   const world = {
+    confirm,
     document: doc, sessionStorage: session, localStorage: local, WAITDECK_DEMO: demo, console, URL, URLSearchParams, AbortSignal, Date: Clock,
     navigator: { language: lang ?? "en", clipboard: { writeText: (t) => clipboard(t) } }, location: { hash: "#t=k", pathname: "/", search: "" }, history: { replaceState() {} },
     crypto: { randomUUID: () => crypto.randomUUID() }, scrollY: 0, innerHeight: 900, scrollTo() {}, scrollBy() {}, getSelection: () => "", matchMedia: () => ({ matches: false }),

@@ -36,6 +36,37 @@ async function toReply(p, id, yes = "yes") {
 const gate = () => { let free; const wait = new Promise((ok) => { free = ok; }); return { wait, free }; };
 const A = () => make("alpha", "Ready. Should I deploy alpha?"), B = () => make("beta", "Ready. Should I deploy beta?");
 
+test("resuming a CLI chat requires a separate confirmation from a card and from a round", async () => {
+  for (const harness of ["claude", "codex"]) for (const round of [false, true]) {
+    const id = harness + ":alpha", s = { ...A(), id, harness, cwd: "/work/trusted" };
+    const w = world(s), prompts = [];
+    const p = await w.open({ confirm: message => { prompts.push(message); return prompts.length > 1; } });
+    if (round) await toReply(p, id);
+    else { p.press("toggle", id); p.type(".reply textarea", "Yes"); }
+    const send = () => round ? p.press("deliver") : p.submit(".reply");
+    send(); await settle();
+    assert.equal(p.sent().length, 0);
+    assert.match(prompts[0], /quota.*\n[\s\S]*\/work\/trusted\nalpha/);
+    p.wait(1000);
+    send(); await settle();
+    assert.equal(p.sent().length, 1);
+    assert.equal(p.sent()[0].id, id);
+    assert.equal(p.sent()[0].text, "Yes");
+  }
+});
+
+test("a draft stays visible when a CLI chat opens elsewhere and is no longer writable", async () => {
+  const s = { ...A(), id: "claude:alpha", harness: "claude" }, w = world(s), p = await w.open();
+  p.press("toggle", s.id);
+  p.type(".reply textarea", "Keep this");
+  w.sessions = [{ ...s, reply: "none", state: "working" }];
+  await p.poll();
+  assert.equal(p.find(".reply textarea").value, "Keep this");
+  assert.equal(p.find(".reply .send"), null);
+  p.submit(".reply"); await settle();
+  assert.deepEqual(p.sent(), []);
+});
+
 test("copying and sending never overlap", async () => {
   const w = world(A(), B()), g = gate(), p = await w.open({ clipboard: () => g.wait });
   await toReply(p, "t3:alpha");

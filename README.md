@@ -65,8 +65,22 @@ node bin/waitdeck.js
 | | See sessions | Knows when it waits for a permission | Answer from Waitdeck |
 |---|---|---|---|
 | T3 Code | yes | yes | yes, with `--allow-replies` |
-| Claude Code | yes | yes, while the session is open | no, there is no official way yet |
-| Codex | yes | no | not yet |
+| Claude Code | yes | yes, while the session is open | CLI with `--allow-replies --resume-here` |
+| Codex | yes | no | CLI with `--allow-replies --resume-here` |
+
+### Reply in the same chat · 0.3.0 experimental
+
+Try `node bin/waitdeck.js --demo` first. Answer Claude Code's three questions about rate limits and Codex's question about the weekly report. Nothing is sent.
+
+To use your own account, close the conversation in other windows first. In **the trusted directory where you started the chat**, run your local copy of Waitdeck.
+
+```sh
+node /path/to/waitdeck/bin/waitdeck.js --allow-replies --resume-here
+```
+
+The first flag enables T3 Code replies. The second adds supported Claude Code and Codex chats in that directory. Check the destination and confirm each send. This starts a new turn and may use quota or incur charges. Claude runs without tools and Codex uses a read-only sandbox. Continue in your terminal to request file changes.
+
+Only recent CLI chats with an identifiable completed turn qualify. A compatible executable must be on PATH or in `~/.local/bin` (a native `.exe` on Windows). Waitdeck cannot detect every open Codex window. If delivery is uncertain, check the original chat before pasting anything. Waitdeck blocks a second send to that turn even after restarting.
 
 When Waitdeck cannot know the state of a session it says "unknown". It does not guess.
 
@@ -109,7 +123,7 @@ Several good tools show which agent is waiting, and some let you launch and cont
 
 ## Privacy
 
-Everything stays on your computer: no account, no telemetry, no internet. It is read-only unless you pass `--allow-replies` or let the map resume threads with `node bin/waitdeck-map.js allow-resume`. Details in [SECURITY.md](SECURITY.md).
+Waitdeck reads locally, without a Waitdeck account or telemetry. When you enable and send a reply or resume a thread from the map, your agent can contact its provider. Details in [SECURITY.md](SECURITY.md).
 
 ## Contribute
 

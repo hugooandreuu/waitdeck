@@ -2,12 +2,20 @@
 
 Waitdeck reads the conversations you have with your coding agents, so it is built to keep them on your computer.
 
-- It listens on `127.0.0.1` only and makes no requests to the internet. There is no telemetry and no update check.
+- Waitdeck listens on `127.0.0.1` only. It has no telemetry or update check. Agent programs can contact their providers using their existing accounts, settings and quota.
 - Every start creates a new random key. Reading the data needs it, not just writing. Requests that come from another website or under another host name are refused.
 - It is read-only by default. With `--allow-replies` the page can send the text you type to agents that accept it. It never approves permissions for you and never sends anything by itself. It looks at the session again right before sending, and stops if it has moved on. T3 Code's command takes a thread and a text, not the message it answers, so if the agent writes in the instant between that look and the sending, the reply lands under the new message. When it answers an interrupted T3 thread it also leaves a digest of that turn, never the text, in `~/.waitdeck/map-sent/`, so that the map does not send to it a second time.
 - It opens the agents' databases in read-only mode. It does not read credentials, tokens or `.env` files. To know your language it opens the settings of T3 Code and Claude Code (`client-settings.json`, `settings.json`) on this computer and uses only their `language` field. Nothing else in them is kept, shown or given to the page.
 - It shows the name of the file or tool an agent is using, never the command it runs, because commands can carry secrets. What an agent writes in its answers is shown as it is.
 - It has no runtime dependencies.
+
+Experimental CLI replies
+
+- Adding `--resume-here` to `--allow-replies` permits requests with the page key to start a turn in eligible local CLI chats. Use a trusted folder, PATH, agent installation and agent configuration. The confirmation dialog is a UI safeguard. Anyone with the key can call the local API.
+- Close the original chat in other windows before replying. A completed log entry cannot prove exclusive ownership. Another client can still write between the checks and the send. Waitdeck does not inject input into a running terminal or answer permission prompts.
+- Claude Code must report a valid list of active sessions without this ID. Print mode skips the workspace trust prompt. Waitdeck requests safe mode, no tools, no slash commands and no extra MCP configuration. It checks the session ID on the result, after sending. Managed policies may still apply.
+- Codex runs a local app server over stdio. Waitdeck checks the resumed thread, path, directory, sandbox and last completed turn before passing the reply. A read-only shell sandbox does not isolate a provider, its hooks or external integrations.
+- Replies travel through stdin. The native tools may save them in their own history. Waitdeck writes a digest of the session and turn under `~/.waitdeck/map-sent/`. An interrupted send can leave that turn blocked. Check the original conversation before continuing there. Removing those marks also removes duplicate protection.
 
 The map (`waitdeck-map`) is a separate program and differs in this:
 

@@ -65,8 +65,22 @@ node bin/waitdeck.js
 | | Ver las sesiones | Sabe si espera un permiso | Contestar desde Waitdeck |
 |---|---|---|---|
 | T3 Code | sí | sí | sí, con `--allow-replies` |
-| Claude Code | sí | sí, con la sesión abierta | no, aún no hay vía oficial |
-| Codex | sí | no | todavía no |
+| Claude Code | sí | sí, con la sesión abierta | terminal con `--allow-replies --resume-here` |
+| Codex | sí | no | terminal con `--allow-replies --resume-here` |
+
+### Contestar en el mismo chat · 0.3.0 experimental
+
+Para ensayar sin enviar nada, abre `node bin/waitdeck.js --demo`. En la ronda puedes contestar las tres preguntas de Claude Code sobre los límites y la de Codex sobre el informe semanal.
+
+Para usarlo con tu cuenta, cierra la conversación en las demás ventanas. Abre una terminal en **la carpeta de confianza donde iniciaste el chat** y ejecuta tu copia local.
+
+```sh
+node /ruta/a/waitdeck/bin/waitdeck.js --allow-replies --resume-here
+```
+
+La primera opción permite contestar a T3 Code. La segunda añade los chats compatibles de Claude Code y Codex de esa carpeta. Revisa el destino y confirma cada envío. Empieza un turno nuevo, que puede consumir cuota o tener coste. Claude se inicia sin herramientas y Codex con el entorno de ejecución en modo de solo lectura. Para pedir cambios en archivos, continúa en tu terminal.
+
+Solo se ofrecen sesiones recientes de terminal con un turno terminado y un identificador verificable. Hace falta un ejecutable compatible en el PATH o en `~/.local/bin` (en Windows, un `.exe`). Waitdeck no puede detectar todas las ventanas abiertas de Codex. Si no se confirma la entrega, comprueba el chat original antes de pegar nada. Waitdeck bloquea otro envío al mismo turno, incluso si lo reinicias.
 
 Si Waitdeck no puede saber el estado de una sesión, pone «no se sabe». No adivina.
 
@@ -109,7 +123,7 @@ Hay varias herramientas buenas que enseñan qué agente espera, y algunas permit
 
 ## Privacidad
 
-Todo se queda en tu ordenador: sin cuenta, sin telemetría y sin internet. Solo lee, salvo que lo abras con `--allow-replies` o dejes que el mapa retome hilos con `node bin/waitdeck-map.js allow-resume`. Más en [SECURITY.md](SECURITY.md).
+Waitdeck lee en tu equipo, sin cuenta propia ni telemetría. Cuando autorizas y envías una respuesta o retomas un hilo desde el mapa, tu agente puede conectarse a su proveedor. Más en [SECURITY.md](SECURITY.md).
 
 ## Colaborar
 

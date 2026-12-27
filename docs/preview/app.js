@@ -493,18 +493,21 @@
   const MAX_REPLY = 20_000; // what the server takes
   // In the demo you can write to it too: it is only pretended, and it says so.
   const canReply = (s) => (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
+  const native = (s) => s?.harness === "claude" || s?.harness === "codex";
+  const checkResume = (s) => !native(s) || globalThis.confirm([T.resumeHere, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
+  const unknown = (s) => native(s) ? T.resumeCheck : T.sendUnknown(appName(s.harness));
   function replyBox({ s, r }) {
     const app = appName(s.harness);
-    if (!canReply(s)) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
     // A try in doubt, from here or from a round, takes the place of the draft until it is settled.
     const own = str(S.drafts.get(s.id)), t = S.attempts[s.id], text = t?.doubt ? t.text : own, busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id), note = S.notes.get(s.id);
-    const hint = note ? note.text : doubt ? T.sendUnknown(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? (s.state === "working" ? T.queuedWaiting : T.queuedUnsent) : "";
+    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
+    const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? (s.state === "working" ? T.queuedWaiting : T.queuedUnsent) : "";
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
       h("div", null, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), button("cardAbsent", { "data-id": s.id }, T.round.absent)],
-        doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : T.send)));
+        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)));
   }
 
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
@@ -740,6 +743,7 @@
     if (!text.trim()) return say(T.round.emptyReply);
     if (text.length > MAX_REPLY) return say(T.tooLong);
     if (demoMode()) return finish(e, "demo", T.round.demoSent);
+    if (!checkResume(s)) return;
     R.busy = "send"; R.hint = ""; keepSaid(); render();
     await load(); // a last look, so that it does not go out on top of something the agent has just said
     let got = "";
@@ -747,7 +751,7 @@
     if (got === "changed") await load(); // so that the page shows what it says now
     R.busy = null;
     if (got === "sent" || got === "queued") { settled(e, got, other, t); load(); return; }
-    say(doubtOf(e.id) && got !== "token" && got !== "forbidden" ? T.sendUnknown(app) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
+    say(doubtOf(e.id) && got !== "token" && got !== "forbidden" ? unknown(e) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
     document.getElementById("rq")?.focus({ preventScroll: true }); // never back on the button: an Enter still held down would press it
   }
   async function copyReply(open) {
@@ -851,7 +855,7 @@
   function replyCard(e) {
     const { R } = here(), s = liveOf(e)?.s, app = appName(e.harness), c = R.busy ? null : changed(e), can = !!s && canReply(s), text = finalText(e), n = e.asks.filter((ask) => answered(e, ask)).length, rec = record(e), doubt = doubtIn(e);
     const remade = !doubt && !R.busy && rec.text != null && rec.base !== baseOf(e) && rec.text !== text; // an answer changed after editing by hand
-    const hint = R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${T.sendUnknown(app)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
+    const hint = R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${unknown(e)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
       : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
     const main = onlyTold(e) ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
@@ -1024,7 +1028,7 @@
     }
     let res = null, code = 0;
     try {
-      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over }), signal: AbortSignal.timeout(60_000) });
+      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over }), signal: AbortSignal.timeout(native(sessionOf(id)) ? 140_000 : 60_000) });
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     if (!code || (code === 200 && !res?.result)) return "unknown";
@@ -1048,13 +1052,14 @@
     if (last?.look && Date.now() - last.t < 1000) return; // the second half of a double click
     const lookFirst = () => { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); note(T.sendChanged, true, true); render(); };
     if (rev !== sigOf(s) && !t) return lookFirst(); // it was written to an answer that is no longer the last one
+    if (!checkResume(s)) return;
     S.sending.add(id); S.notes.delete(id); render();
     const got = await post(id, text, rev), ok = got === "sent" || got === "queued";
     S.sending.delete(id);
     if (ok) {
       arrivedFromCard(id, t ?? { text });
       note(got === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
-    } else note(sendTrouble(got, appName(s.harness)), true);
+    } else note(got === "unknown" ? unknown(s) : sendTrouble(got, appName(s.harness)), true);
     render();
     if (ok) load();
     // The next press answers what the page shows by then, so it has to be showing it.

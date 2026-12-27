@@ -173,7 +173,7 @@ test("demo sessions", () => {
   const got = Object.fromEntries(sessions.map((s) => [s.nativeId, s.asks.map((a) => a.kind + (a.options.some((o) => o.recommended) ? "*" : "") + (a.due ? "@" : ""))]));
   assert.deepEqual(got, {
     checkout: ["todo@"], "slow-page": [], zoom: [], sessions: [], limits: ["choice*", "yesno", "open"],
-    node26: [], importer: [], talk: ["todo@"], tags: ["choice*"], dark: [], receipts: [],
+    report: ["yesno"], node26: [], importer: [], talk: ["todo@"], tags: ["choice*"], dark: [], receipts: [],
   });
 });
 
