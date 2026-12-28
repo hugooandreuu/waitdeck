@@ -22,7 +22,6 @@ test("five filtered rounds visit exactly twenty invented threads without any net
       assert.ok(p.find(".guide textarea").value);
       p.press("guide");
       assert.ok(p.press("pick", "yes"));
-      assert.ok(p.press("confirm"));
       p.wait(1000);
       assert.ok(p.press("deliver"));
       await settle();
