@@ -24,6 +24,7 @@ With [Node](https://nodejs.org) 22.15 or newer and Git:
 ```sh
 npx github:hugooandreuu/waitdeck          # your agents
 npx github:hugooandreuu/waitdeck --demo   # invented ones
+npx github:hugooandreuu/waitdeck --t3-only --port 0   # only T3 Code, read-only on a free port
 ```
 
 There is nothing to configure: it finds the agents you already use.

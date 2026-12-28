@@ -2,6 +2,9 @@
 
 ## 0.4.0-beta.1 · Private candidate
 
+- Start with `--t3-only` to limit the deck to T3 Code. The inbox and round show the server's read-only mode.
+- Open a destination from its entire row, expand long queues and review notices beside the inbox on wide screens.
+
 - Count questions by tool and destination within the current filters. Show the project and branch, and label the agent’s suggested choice without selecting it.
 - Identify recent edits to one file by active sessions across tools. Suggest a single writer and a separate reviewer. Try the gallery example in the demo.
 - Respect T3 Stop, paused queues and pending instructions. Other tabs see a confirmed submission or queue entry for the same turn after refreshing. An accepted submission alone cannot establish execution.

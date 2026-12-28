@@ -9,7 +9,8 @@
     oneWriter: "Let one edit and the other review.",
     otherEditors: (n) => n + " outside the filter",
     turnSent: "Reply sent for this turn. Check the original thread for the result.",
-    demo: "Demo: these sessions are invented",
+    readOnly: "Read-only",
+    demo: "Demo · Fictional sessions",
     language: "Language",
 
     // Filters
@@ -181,7 +182,7 @@
     round: {
       name: "Your round",
       count: (n, k) => `${n === 1 ? "1 question" : `${n} questions`} from ${k === 1 ? "1 agent" : `${k} agents`}`,
-      pitch: "One after another, without opening each chat. You read every reply before it goes out.",
+      pitch: "Review each reply before sending.",
       start: (n) => (n === 1 ? "Answer it" : `Answer all ${n}`),
       resume: "Carry on where you left off",
       asks: (n) => (n === 1 ? "1 question" : `${n} questions`),
@@ -248,7 +249,7 @@
     },
 
     // Advice
-    advice: "Worth a look",
+    advice: "Notices",
     moreAdvice: (n) => (n === 1 ? "1 more" : `${n} more`),
     lessAdvice: "Show fewer",
     mute: "Mute",
@@ -355,7 +356,8 @@
     oneWriter: "Deja que uno edite y otro revise.",
     otherEditors: (n) => n + " fuera del filtro",
     turnSent: "Respuesta enviada para este turno. Comprueba el resultado en el hilo original.",
-    demo: "Demo: estas sesiones son inventadas",
+    readOnly: "Solo lectura",
+    demo: "Demo · Sesiones ficticias",
     language: "Idioma",
 
     filterBy: "Ver",
@@ -518,12 +520,12 @@
     round: {
       name: "Tu ronda",
       count: (n, k) => `${n === 1 ? "1 pregunta" : `${n} preguntas`} de ${k === 1 ? "1 agente" : `${k} agentes`}`,
-      pitch: "Una detrás de otra, sin abrir cada chat. Nada sale sin que lo leas antes.",
+      pitch: "Revisa cada respuesta antes de enviarla.",
       start: (n) => (n === 1 ? "Contestarla" : `Contestar las ${n}`),
       resume: "Seguir donde lo dejaste",
       asks: (n) => (n === 1 ? "1 pregunta" : `${n} preguntas`),
       moreAgents: (n) => (n === 1 ? "y 1 agente más" : `y ${n} agentes más`),
-      besides: "Te esperan por otra cosa",
+      besides: "Otros pendientes",
       itAsks: (n) => (n === 1 ? "Te pregunta una cosa" : `Te pregunta ${n} cosas`),
       again: "Contestar otra vez",
       recommended: "la que recomienda el agente",
@@ -584,7 +586,7 @@
       keyStart: "contestar las preguntas", keyPick: "elegir", keyConfirm: "confirmar", keyMove: "atrás y saltar", keyWrite: "escribir", keyLeave: "salir sin perder nada",
     },
 
-    advice: "Échale un ojo",
+    advice: "Avisos",
     moreAdvice: (n) => `${n} más`,
     lessAdvice: "Ver menos",
     mute: "Silenciar",

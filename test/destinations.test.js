@@ -46,3 +46,33 @@ test("the agent's recommendation is labelled as its own and nothing comes select
   assert.match(picks[0].querySelector("em").textContent, /agent/i);
   assert.equal(picks[1].querySelector("em"), null);
 });
+
+test("read-only is visible in the inbox and round, and never claimed in writable mode", async () => {
+  const state = buildState({ sessions, adapters, version: "0", demo: false, repliesEnabled: false, now });
+  const p = openPage({ server: () => ({ json: state }) });
+  await settle();
+  assert.equal(p.find(".top .mode")?.textContent, "Read-only");
+  assert.deepEqual(texts(p, ".asks .qty").sort(), ["1", "1", "2"]);
+  p.press("round", "claude:two");
+  assert.equal(p.find(".rtop .mode")?.textContent, "Read-only");
+  assert.deepEqual(p.sent(), []);
+  assert.ok(!(await open()).find(".mode"));
+});
+
+test("long inboxes can expand and collapse without changing the round or the active filters", async () => {
+  const many = Array.from({ length: 11 }, (_, i) => make("thread-" + i, "t3", i < 8 ? "alpha" : "beta", "Should I deploy?"));
+  const state = buildState({ sessions: many, adapters, version: "0", demo: false, repliesEnabled: false, now });
+  const p = openPage({ server: () => ({ json: state }) });
+  await settle();
+  p.type("[data-act=project]", "alpha");
+  assert.equal(texts(p, ".destination").length, 5);
+  assert.equal(p.act("expandQueue")?.textContent, "+3 destinations");
+  p.press("expandQueue");
+  assert.equal(texts(p, ".destination").length, 8);
+  assert.equal(p.act("expandQueue").getAttribute("aria-expanded"), "true");
+  p.press("expandQueue");
+  assert.equal(texts(p, ".destination").length, 5);
+  p.press("round");
+  assert.match(p.find(".rtop").textContent, /8 destinations/);
+  assert.deepEqual(p.sent(), []);
+});

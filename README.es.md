@@ -24,6 +24,7 @@ Con [Node](https://nodejs.org) 22.15 o posterior y Git:
 ```sh
 npx github:hugooandreuu/waitdeck          # tus agentes
 npx github:hugooandreuu/waitdeck --demo   # unos inventados
+npx github:hugooandreuu/waitdeck --t3-only --port 0   # solo T3 Code, en modo lectura y con puerto libre
 ```
 
 No hay nada que configurar: encuentra los agentes que ya usas.

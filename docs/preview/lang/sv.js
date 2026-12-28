@@ -1,6 +1,7 @@
 // Svenska. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.sv = {
   appTitle: "Waitdeck",
+  readOnly: "Skrivskyddad",
   destinations: (n) => n + " mål",
   agentChoice: "Agentens val",
   oneWriter: "Låt en redigera och den andra granska.",

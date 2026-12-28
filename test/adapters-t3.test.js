@@ -489,13 +489,13 @@ test("T3 late Antigravity steer hides the older question without inferring execu
   assert.deepEqual(calls, []);
 });
 
-test("read-only CLI shows a paused queue using only an isolated home", async t => {
+for (const t3Only of [false, true]) test(`read-only CLI shows a paused queue using only an isolated home (${t3Only ? "T3 only" : "all tools"})`, async t => {
   const { env: { home }, run, insert } = nightly(t);
   run("before", 1, "completed");
   insert(P + "messages", ROOT, "q", "before", "assistant", END, '{"text":"Should I publish now?"}');
   run("next", 2, "queued", { queueHeld: true });
   const cli = fileURLToPath(new URL("../bin/waitdeck.js", import.meta.url));
-  const child = spawn(process.execPath, [cli, "--no-open", "--port", "0"], {
+  const child = spawn(process.execPath, [cli, "--no-open", "--port", "0", ...(t3Only ? ["--t3-only"] : [])], {
     cwd: home, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
     env: { SystemRoot: process.env.SystemRoot, HOME: home, USERPROFILE: home, PATH: join(home, "empty"),
       CODEX_HOME: join(home, "codex"), CLAUDE_CONFIG_DIR: join(home, "claude") },
@@ -511,6 +511,7 @@ test("read-only CLI shows a paused queue using only an isolated home", async t =
       assert.equal(response.status, 200);
       const data = await response.json();
       assert.equal(data.repliesEnabled, false);
+      assert.deepEqual(data.adapters.map(a => a.id).sort(), t3Only ? ["t3"] : ["claude", "codex", "t3"]);
       assert.equal(data.sessions.length, 1);
       const [s] = data.sessions;
       assert.equal(s.id, "t3:" + ROOT);

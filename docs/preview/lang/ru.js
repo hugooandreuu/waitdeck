@@ -6,6 +6,7 @@ globalThis.WAITDECK_I18N.ru = (() => {
   const questions = (n) => `${n} ${p(n, "вопрос", "вопроса", "вопросов")}`, replies = (n) => `${n} ${p(n, "ответ", "ответа", "ответов")}`;
   return {
     appTitle: "Waitdeck",
+    readOnly: "Только чтение",
     destinations: (n) => n + " " + ({one: "адресат", few: "адресата"}[new Intl.PluralRules("ru").select(n)] ?? "адресатов"),
     agentChoice: "Выбор агента",
     oneWriter: "Пусть один редактирует, а другой проверяет.",

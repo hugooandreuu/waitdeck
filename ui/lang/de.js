@@ -1,6 +1,7 @@
 // Deutsch. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.de = {
   appTitle: "Waitdeck",
+  readOnly: "Nur lesen",
   destinations: (n) => n + (n === 1 ? " Ziel" : " Ziele"),
   agentChoice: "Empfehlung des Agenten",
   oneWriter: "Einer bearbeitet die Datei, der andere prüft sie.",

@@ -1,6 +1,7 @@
 // 简体中文. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.zh = {
   appTitle: "Waitdeck",
+  readOnly: "只读",
   destinations: (n) => n + "个目标",
   agentChoice: "代理推荐",
   oneWriter: "让一个代理编辑，另一个负责审查。",
