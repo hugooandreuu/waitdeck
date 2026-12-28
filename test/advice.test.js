@@ -81,7 +81,10 @@ test("demo sessions", () => {
   const now = Date.now();
   const advice = readAdvice(demoSessions(now), now);
   const by = (code) => advice.filter((a) => a.code === code);
-  assert.deepEqual(by("same_file"), []); // slow-page is waiting for permission
+  assert.deepEqual(by("same_file").map((a) => a.sessionIds), [["codex:zoom", "t3:gallery-keys"]]);
+  // Once one writer finishes, the remaining writer and the permission request do not collide.
+  const oneWriter = demoSessions(now).map((s) => s.nativeId === "gallery-keys" ? { ...s, state: "done" } : s);
+  assert.deepEqual(readAdvice(oneWriter, now).filter((a) => a.code === "same_file"), []);
   assert.equal(by("waiting_long").length, 1);
   assert.ok(advice.some((a) => a.code.startsWith("quota_") && a.sessionIds.includes("codex:node26")));
   assert.deepEqual(by("no_review").map((a) => a.sessionIds[0]), ["claude:importer"]);

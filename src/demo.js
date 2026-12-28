@@ -88,6 +88,13 @@ export function demoSessions(now = Date.now()) {
       nativeId: "tags", model: "Sonnet 5.6",
       turns: [t("Merge the duplicate tags", 4 * D, 3.9 * D, "Merged 38 duplicate tags into 12. Whenever you have a moment, which do you prefer for the empty ones?\n\n- Delete them\n- Keep them hidden (recommended)")],
     }),
+    s("t3", "orchard-shop", "Gallery: keyboard navigation", {
+      nativeId: "gallery-keys", state: "working", since: at(9 * MIN), lastActivityAt: at(30_000),
+      queued: true, queueHeld: true, reply: "none",
+      turns: [t("Add arrow key navigation to the gallery", 9 * MIN, null, "Checking focus after closing a photo.")],
+      activity: { code: "edit", detail: "gallery.tsx" }, counts: { commands: 2, files: 1, searches: 0, subagents: 0 },
+      edits: [{ path: "/work/orchard-shop/src/product/gallery.tsx", at: at(2 * MIN), added: 18, removed: 3 }],
+    }),
     s("t3", "field-notes", "Dark mode", { nativeId: "dark", model: "Sonnet 5.6", closed: true, turns: [t("Add dark mode", 6 * D, 5.8 * D, "Dark mode follows the system setting.")] }),
     s("claude", "orchard-shop", "Receipts by email", { nativeId: "receipts", model: "Opus 5.6", closed: true, turns: [t("Send receipts by email", 8 * D, 7.9 * D, "Receipts go out within a minute of the payment.")] }),
   ];

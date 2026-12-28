@@ -53,6 +53,10 @@ async function install(dir) {
     const questions = list => list.reduce((n, s) => n + s.asks.length, 0);
     assert.equal(questions(state.sessions), 7);
     assert.equal(questions(state.sessions.filter(s => s.project === "tide-api")), 4);
+    assert.equal(state.sessions.filter(s => s.asks.length).length, 5);
+    assert.deepEqual(state.advice.filter(a => a.code === "same_file").map(a => a.sessionIds), [["codex:zoom", "t3:gallery-keys"]]);
+    const paused = state.sessions.find(s => s.id === "t3:gallery-keys");
+    assert.ok(paused.queued && paused.queueHeld && paused.reply === "none");
     const html = await (await get("/")).text();
     assert.ok(html.includes('src="app.js"'));
     for (const [, file] of html.matchAll(/(?:src|href)="([a-z-]+\.(?:js|css))"/g)) {

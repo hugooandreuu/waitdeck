@@ -6,6 +6,11 @@ globalThis.WAITDECK_I18N.ru = (() => {
   const questions = (n) => `${n} ${p(n, "вопрос", "вопроса", "вопросов")}`, replies = (n) => `${n} ${p(n, "ответ", "ответа", "ответов")}`;
   return {
     appTitle: "Waitdeck",
+    destinations: (n) => n + " " + ({one: "адресат", few: "адресата"}[new Intl.PluralRules("ru").select(n)] ?? "адресатов"),
+    agentChoice: "Выбор агента",
+    oneWriter: "Пусть один редактирует, а другой проверяет.",
+    otherEditors: (n) => n + " вне фильтра",
+    turnSent: "Ответ отправлен. Проверьте результат в исходной ветке.",
     demo: "Демо: эти сессии вымышлены",
     language: "Язык",
 
@@ -243,7 +248,7 @@ globalThis.WAITDECK_I18N.ru = (() => {
     unmute: (n) => `Вернуть скрытые (${n})`,
     gone: "сессия, которой больше нет в списке",
     adv: {
-      same_file: (e) => [`Две сессии правят ${e.file}`, "Одна может затереть другую."],
+      same_file: (e) => [`Несколько сессий недавно меняли ${e.file}`, "Одна может затереть другую."],
       waiting_long: (e) => [`Ждёт вас уже ${e.wait}`, e.others ? `Ещё ${e.others} дольше пяти минут.` : ""],
       quota_out: (e) => [`${e.app}: квота исчерпана`, e.reset],
       quota_near: (e) => [`${e.app}: использовано ${e.usedPercent}% квоты`, e.reset],

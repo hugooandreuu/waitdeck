@@ -1,6 +1,11 @@
 // 한국어. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.ko = {
   appTitle: "Waitdeck",
+  destinations: (n) => n + "개 대상",
+  agentChoice: "에이전트 추천",
+  oneWriter: "한 명은 편집하고 다른 한 명은 검토하세요.",
+  otherEditors: (n) => n + "개는 필터에서 제외됨",
+  turnSent: "이번 턴의 답변을 보냈습니다. 원래 스레드에서 결과를 확인하세요.",
   demo: "데모: 이 세션들은 가상입니다",
   language: "언어",
 
@@ -238,7 +243,7 @@ globalThis.WAITDECK_I18N.ko = {
   unmute: (n) => `숨긴 ${n}개 되돌리기`,
   gone: "이제 목록에 없는 세션",
   adv: {
-    same_file: (e) => [`두 세션이 같은 파일을 편집 중: ${e.file}`, "한쪽이 다른 쪽의 변경을 덮어쓸 수 있습니다."],
+    same_file: (e) => [`여러 세션이 최근 ${e.file} 파일을 수정했습니다`, "한쪽이 다른 쪽의 변경을 덮어쓸 수 있습니다."],
     waiting_long: (e) => [`${e.wait}째 나를 기다리는 중`, e.others ? `5분 넘은 것이 ${e.others}개 더 있습니다.` : ""],
     quota_out: (e) => [`${e.app}: 사용 한도 소진`, e.reset],
     quota_near: (e) => [`${e.app}: 사용 한도의 ${e.usedPercent}% 사용`, e.reset],

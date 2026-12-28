@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-beta.1 · Private candidate
+
+- Count questions by tool and destination within the current filters. Show the project and branch, and label the agent’s suggested choice without selecting it.
+- Identify recent edits to one file by active sessions across tools. Suggest a single writer and a separate reviewer. Try the gallery example in the demo.
+- Respect T3 Stop, paused queues and pending instructions. Other tabs see a confirmed submission or queue entry for the same turn after refreshing. An accepted submission alone cannot establish execution.
+
 ## 0.3.1 · Unreleased
 
 - Filter the round, shortcuts, advice and activity bar by project, agent and search. Status tabs still let you start a round within those filters.

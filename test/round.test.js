@@ -618,7 +618,7 @@ test("answers without a question stay until the person discards them, whatever h
 
 test("in German the round speaks German, J answers yes, and the reply still speaks the agent's language", async () => {
   const w = world(A()), p = await w.open({ lang: "de" });
-  assert.match(p.text(), /1 Frage von 1 Agenten/);
+  assert.match(p.text(), /1 Frage · 1 Ziel/);
   p.press("round", "t3:alpha"); p.key("j"); p.press("confirm"); p.wait(1000);
   assert.equal(p.find(".q textarea").value, "Yes");
 });

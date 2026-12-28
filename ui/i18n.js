@@ -4,6 +4,11 @@
   "use strict";
   const en = {
     appTitle: "Waitdeck",
+    destinations: (n) => n + (n === 1 ? " destination" : " destinations"),
+    agentChoice: "Agent’s pick",
+    oneWriter: "Let one edit and the other review.",
+    otherEditors: (n) => n + " outside the filter",
+    turnSent: "Reply sent for this turn. Check the original thread for the result.",
     demo: "Demo: these sessions are invented",
     language: "Language",
 
@@ -251,7 +256,7 @@
     unmute: (n) => (n === 1 ? "Bring back 1 muted" : `Bring back ${n} muted`),
     gone: "a session no longer in the list",
     adv: {
-      same_file: (e) => [`Two sessions are editing ${e.file}`, "One can overwrite the other."],
+      same_file: (e) => [`Multiple sessions recently edited ${e.file}`, "Changes could be overwritten."],
       waiting_long: (e) => [`Waiting for you for ${e.wait}`, e.others ? `${e.others} more over five minutes.` : ""],
       quota_out: (e) => [`${e.app} is out of quota`, e.reset],
       quota_near: (e) => [`${e.app} has used ${e.usedPercent}% of its quota`, e.reset],
@@ -345,6 +350,11 @@
 
   const es = {
     appTitle: "Waitdeck",
+    destinations: (n) => n + (n === 1 ? " destino" : " destinos"),
+    agentChoice: "Lo recomienda el agente",
+    oneWriter: "Deja que uno edite y otro revise.",
+    otherEditors: (n) => n + " fuera del filtro",
+    turnSent: "Respuesta enviada para este turno. Comprueba el resultado en el hilo original.",
     demo: "Demo: estas sesiones son inventadas",
     language: "Idioma",
 
@@ -582,7 +592,7 @@
     unmute: (n) => (n === 1 ? "Recuperar 1 silenciado" : `Recuperar ${n} silenciados`),
     gone: "una sesión que ya no está en la lista",
     adv: {
-      same_file: (e) => [`Dos sesiones están editando ${e.file}`, "Una puede pisar a la otra."],
+      same_file: (e) => [`Varios hilos han editado recientemente ${e.file}`, "Podrían sobrescribir cambios."],
       waiting_long: (e) => [`Te espera desde hace ${e.wait}`, e.others ? `Otras ${e.others} llevan más de cinco minutos.` : ""],
       quota_out: (e) => [`${e.app} se ha quedado sin cuota`, e.reset],
       quota_near: (e) => [`${e.app} ha gastado el ${e.usedPercent} % de su cuota`, e.reset],

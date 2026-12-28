@@ -6,6 +6,11 @@ globalThis.WAITDECK_I18N.pl = (() => {
   const questions = (n) => `${n} ${p(n, "pytanie", "pytania", "pytań")}`, replies = (n) => `${n} ${p(n, "odpowiedź", "odpowiedzi", "odpowiedzi")}`;
   return {
     appTitle: "Waitdeck",
+    destinations: (n) => n + " " + ({one: "wątek", few: "wątki"}[new Intl.PluralRules("pl").select(n)] ?? "wątków"),
+    agentChoice: "Wybór agenta",
+    oneWriter: "Niech jeden edytuje, a drugi sprawdza.",
+    otherEditors: (n) => n + " poza filtrem",
+    turnSent: "Wysłano odpowiedź na ten etap. Sprawdź wynik w pierwotnym wątku.",
     demo: "Demo: te sesje są zmyślone",
     language: "Język",
 
@@ -243,7 +248,7 @@ globalThis.WAITDECK_I18N.pl = (() => {
     unmute: (n) => `Przywróć wyciszone (${n})`,
     gone: "sesja, której nie ma już na liście",
     adv: {
-      same_file: (e) => [`Dwie sesje edytują ${e.file}`, "Jedna może nadpisać drugą."],
+      same_file: (e) => [`Kilka sesji ostatnio edytowało ${e.file}`, "Jedna może nadpisać drugą."],
       waiting_long: (e) => [`Czeka na ciebie już ${e.wait}`, e.others ? `Jeszcze ${e.others} ponad pięć minut.` : ""],
       quota_out: (e) => [`${e.app}: limit wyczerpany`, e.reset],
       quota_near: (e) => [`${e.app}: zużyto ${e.usedPercent}% limitu`, e.reset],

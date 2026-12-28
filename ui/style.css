@@ -89,6 +89,30 @@ code, pre { font-family: ui-monospace, Consolas, Menlo, monospace; font-size: .9
 .who button { text-decoration: underline; text-decoration-color: var(--soft); text-underline-offset: 3px; }
 .more { grid-column: 2; display: flex; gap: 18px; color: var(--soft); }
 .advice.in { display: block; margin: 0; padding-left: 12px; border-left: 3px solid var(--ink); }
+.advice.has-collision h2 .fold { color: var(--you); }
+.advice li.collision { align-items: flex-start; justify-content: space-between; gap: 10px 16px; padding: 10px 14px; background: var(--strip); border-left: 4px solid var(--you); border-radius: 2px; }
+.advice li.collision + li, .advice li + li.collision { margin-top: 8px; }
+.advice li.collision > button { min-height: 44px; display: inline-flex; align-items: center; padding: 0 4px; }
+.col-body { flex: 1; min-width: 0; }
+.col-head { color: var(--ink); }
+.col-file { color: var(--you); background: var(--bay); padding: 1px 6px; border: 1px solid var(--you-soft); border-radius: 2px; font-weight: 700; }
+.col-note { color: var(--soft); margin-top: 3px; }
+.editors { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.editors button.ed { min-height: 44px; max-width: 100%; display: inline-flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; padding: 6px 12px; background: var(--bay); border: 1px solid var(--rule); border-left: 3px solid var(--you); border-radius: 2px; }
+.editors button.ed:hover { border-color: var(--you); }
+.ed-name { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.ed-meta { font-size: 12.5px; color: var(--soft); }
+.ed-gone, .ed-out { min-height: 44px; max-width: 100%; display: inline-flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 12px; border: 1px dashed var(--rule); border-radius: 2px; color: var(--soft); font-size: 13px; }
+.advice.in li.collision { flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 12px; background: var(--bay); }
+.advice.in li.collision > button { align-self: flex-start; }
+.advice.in .editors button.ed { background: var(--strip); width: 100%; }
+.advice.in .ed-gone, .advice.in .ed-out { width: 100%; }
+@media (max-width: 800px) {
+  .advice li.collision { flex-direction: column; align-items: stretch; padding: 10px 12px; gap: 6px; }
+  .advice li.collision > button { align-self: flex-start; }
+  .editors { flex-direction: column; }
+  .editors button.ed, .ed-gone, .ed-out { width: 100%; }
+}
 
 /* The board */
 .deck { display: flex; flex-direction: column; gap: 4px; margin-left: var(--out); --push: 0px; container-type: inline-size; }
@@ -266,7 +290,7 @@ nav.bar :focus-visible { outline-offset: -4px; }
 .lead p { flex: 1 1 100%; font-size: 16px; }
 .go-round { padding: 13px 26px; border-radius: 2px; background: var(--on-you); color: var(--you); border: 1px solid var(--you); font: 700 19px/1.2 var(--din); }
 .go-round:hover { text-decoration: underline; text-underline-offset: 4px; }
-.asks .first li { display: grid; grid-template-columns: 44px minmax(0, 24ch) minmax(0, 1fr) auto; gap: 0 16px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--rule); }
+.asks .first > ol > li { display: grid; grid-template-columns: 44px minmax(0, 24ch) minmax(0, 1fr) auto; gap: 0 16px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--rule); }
 .asks .first li button { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asks .first li button:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .asks .first b { font-weight: 600; }
@@ -441,7 +465,7 @@ nav.bar :focus-visible { outline-offset: -4px; }
   .sign.asks .first { padding: 14px 16px 0; }
   .lead h2 { font-size: 28px; }
   .lead { margin-bottom: 0; gap: 10px; } .go-round { width: 100%; text-align: center; }
-  .asks .first li { grid-template-columns: minmax(0, 1fr) auto; padding: 7px 0; }
+  .asks .first > ol > li { grid-template-columns: minmax(0, 1fr) auto; padding: 7px 0; }
   .asks .first .ticks { grid-row: 1; grid-column: 2; justify-self: end; }
   .asks .first li button { grid-row: 1; }
   .asks q { grid-row: 2; grid-column: 1; }
@@ -464,3 +488,18 @@ nav.bar :focus-visible { outline-offset: -4px; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { .bar, .key, .run, .end, .tail, .boxes i, .tasks i, .stem, .convo li::after { forced-color-adjust: none; } }
+
+/* Where the questions wait: the count per tool, and each thread's own tool, project and branch */
+.lead .tools { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; list-style: none; line-height: 1.3; }
+.lead .tools li { display: flex; flex-wrap: wrap; column-gap: 6px; color: var(--soft); }
+.lead .tools b { color: var(--ink); }
+@media (min-width: 801px) {
+  .lead .go-round { order: -1; }
+  .lead h2 { order: -2; }
+}
+.asks .first li .where { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--soft); }
+.rtop h1 small { font-size: 13px; font-weight: 600; }
+.picks button.agent em { border-left: 3px solid var(--you); padding-left: 6px; }
+@media (max-width: 800px) {
+  .asks .first li .where { grid-row: 3; grid-column: 1 / -1; }
+}

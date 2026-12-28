@@ -1,6 +1,11 @@
 // Français. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.fr = {
   appTitle: "Waitdeck",
+  destinations: (n) => n + (n === 1 ? " destination" : " destinations"),
+  agentChoice: "Choix de l’agent",
+  oneWriter: "Laisse l’un modifier le fichier et l’autre le relire.",
+  otherEditors: (n) => n + " hors filtre",
+  turnSent: "Réponse envoyée pour ce tour. Vérifie le résultat dans le fil d’origine.",
   demo: "Démo : ces sessions sont inventées",
   language: "Langue",
 
@@ -238,7 +243,7 @@ globalThis.WAITDECK_I18N.fr = {
   unmute: (n) => (n === 1 ? "Rétablir 1 avis ignoré" : `Rétablir ${n} avis ignorés`),
   gone: "une session qui n'est plus dans la liste",
   adv: {
-    same_file: (e) => [`Deux sessions modifient ${e.file}`, "L'une peut écraser l'autre."],
+    same_file: (e) => [`Plusieurs sessions ont récemment modifié ${e.file}`, "L'une peut écraser l'autre."],
     waiting_long: (e) => [`Vous attend depuis ${e.wait}`, e.others ? `${e.others} de plus au-delà de cinq minutes.` : ""],
     quota_out: (e) => [`${e.app} n'a plus de quota`, e.reset],
     quota_near: (e) => [`${e.app} a utilisé ${e.usedPercent} % de son quota`, e.reset],

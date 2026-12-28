@@ -1,6 +1,11 @@
 // 日本語. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.ja = {
   appTitle: "Waitdeck",
+  destinations: (n) => n + "件の送信先",
+  agentChoice: "エージェントの推奨",
+  oneWriter: "一方が編集し、もう一方がレビューします。",
+  otherEditors: (n) => n + "件がフィルター外",
+  turnSent: "このターンの回答を送信しました。元のスレッドで結果を確認してください。",
   demo: "デモ：これらのセッションは架空です",
   language: "言語",
 
@@ -238,7 +243,7 @@ globalThis.WAITDECK_I18N.ja = {
   unmute: (n) => `非表示の${n}件を戻す`,
   gone: "もう一覧にないセッション",
   adv: {
-    same_file: (e) => [`2つのセッションが${e.file}を編集しています`, "一方がもう一方の変更を上書きするかもしれません。"],
+    same_file: (e) => [`複数のセッションが最近${e.file}を編集しました`, "一方がもう一方の変更を上書きするかもしれません。"],
     waiting_long: (e) => [`${e.wait}あなたを待っています`, e.others ? `ほか${e.others}件も5分を超えています。` : ""],
     quota_out: (e) => [`${e.app}の利用枠がなくなりました`, e.reset],
     quota_near: (e) => [`${e.app}は利用枠の${e.usedPercent}%を使いました`, e.reset],

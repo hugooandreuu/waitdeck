@@ -1,6 +1,11 @@
 // Svenska. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.sv = {
   appTitle: "Waitdeck",
+  destinations: (n) => n + " mål",
+  agentChoice: "Agentens val",
+  oneWriter: "Låt en redigera och den andra granska.",
+  otherEditors: (n) => n + " utanför filtret",
+  turnSent: "Svar skickat för den här turen. Kontrollera resultatet i den ursprungliga tråden.",
   demo: "Demo: de här sessionerna är påhittade",
   language: "Språk",
 
@@ -238,7 +243,7 @@ globalThis.WAITDECK_I18N.sv = {
   unmute: (n) => (n === 1 ? "Ta tillbaka 1 tystad" : `Ta tillbaka ${n} tystade`),
   gone: "en session som inte längre finns i listan",
   adv: {
-    same_file: (e) => [`Två sessioner redigerar ${e.file}`, "Den ena kan skriva över den andra."],
+    same_file: (e) => [`Flera sessioner har nyligen redigerat ${e.file}`, "Den ena kan skriva över den andra."],
     waiting_long: (e) => [`Har väntat på dig i ${e.wait}`, e.others ? `${e.others} till över fem minuter.` : ""],
     quota_out: (e) => [`${e.app} har slut på kvot`, e.reset],
     quota_near: (e) => [`${e.app} har använt ${e.usedPercent} % av sin kvot`, e.reset],

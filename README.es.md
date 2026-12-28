@@ -15,6 +15,8 @@ Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de u
 
 Funciona con las sesiones de T3 Code, Claude Code y Codex que ya tienes. Sin complementos, sin cuenta y sin un modelo que lea tus chats. Los agentes de estas imágenes son inventados.
 
+Para probar la **0.4.0-beta.1** desde esta rama, ejecuta `node bin/waitdeck.js --demo --port 0`. La demo local usa hilos inventados. Filtra por `tide-api` para ver cuatro preguntas en dos destinos o por `orchard-shop` para ver quién ha editado `gallery.tsx`. [Prueba de la beta](docs/BETA-04.md).
+
 ## Cómo se abre
 
 Con [Node](https://nodejs.org) 22.15 o posterior y Git:

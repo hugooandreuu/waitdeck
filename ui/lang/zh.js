@@ -1,6 +1,11 @@
 // 简体中文. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.zh = {
   appTitle: "Waitdeck",
+  destinations: (n) => n + "个目标",
+  agentChoice: "代理推荐",
+  oneWriter: "让一个代理编辑，另一个负责审查。",
+  otherEditors: (n) => n + "个不在筛选范围内",
+  turnSent: "已发送本轮回复。请在原对话中查看结果。",
   demo: "演示：这些会话是虚构的",
   language: "语言",
 
@@ -238,7 +243,7 @@ globalThis.WAITDECK_I18N.zh = {
   unmute: (n) => `恢复 ${n} 条已隐藏的`,
   gone: "已不在列表中的会话",
   adv: {
-    same_file: (e) => [`两个会话正在编辑 ${e.file}`, "其中一个可能覆盖另一个的更改。"],
+    same_file: (e) => [`多个会话最近编辑过 ${e.file}`, "其中一个可能覆盖另一个的更改。"],
     waiting_long: (e) => [`已等你 ${e.wait}`, e.others ? `另有 ${e.others} 个超过五分钟。` : ""],
     quota_out: (e) => [`${e.app} 的额度已用完`, e.reset],
     quota_near: (e) => [`${e.app} 已用 ${e.usedPercent}% 的额度`, e.reset],
