@@ -71,9 +71,11 @@ export function lineOf(text) {
 function standing(s, helpers, now) {
   const stuck = [s, ...helpers].find((x) => x.state === "waiting_permission" || x.state === "waiting_input");
   if (stuck) return { state: stuck.state === "waiting_input" ? "input" : "permission", yours: true, since: stuck.since, line: "" };
+  if (s.stopped || s.pendingSteer) return { state: s.stopped ? "stopped" : "pendingSteer", yours: false, since: s.since, line: "" };
   const [ask] = s.state === "done" ? readAsks(s, now) : [];
   const busy = [s, ...helpers].find((x) => x.state === "working"); // its helpers wake it up when they finish
   if (busy && !ask) return { state: "working", yours: false, since: busy.since, line: lineOf(s.turns.at(-1)?.asked) };
+  if (s.queued) return { state: s.queueHeld ? "queueHeld" : "queued", yours: false, since: s.since, line: "" };
   if (s.state === "error") return { state: s.stateReason === "quota" ? "quota" : "cut", yours: true, since: s.since, line: lineOf(s.turns.at(-1)?.asked) };
   if (ask) return { state: "asks", yours: true, since: s.since, line: short(prose(ask.text)) };
   if (s.state !== "done") return { state: s.turns.length ? "unknown" : "new", yours: false, since: s.since, line: lineOf(s.lastText) };
@@ -102,7 +104,7 @@ function quotas(sessions, names, now) {
 const reviewCut = (helpers) => helpers.some((r) => r.state === "error" && REVIEW.test(r.title)
   && !helpers.some((o) => o !== r && ms(o.createdAt) > ms(r.createdAt) && REVIEW.test(o.title)));
 
-const RANK = ["permission", "input", "asks", "quota", "cut", "unseen", "working", "unknown", "new", "done"];
+const RANK = ["permission", "input", "asks", "quota", "cut", "unseen", "queueHeld", "queued", "pendingSteer", "working", "stopped", "unknown", "new", "done"];
 
 /** T3's own address for a thread. The app answers it itself; outside the app, in a browser, it opens T3's website. It refuses its own `t3-thread:` from a frame. */
 function link(environmentId, threadId) {
@@ -163,7 +165,8 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     const coach = observed(s, advice, now, mine);
     if (quotaByAccount.has(s.place?.nextAccount)) coach.near = true;
     const thread = {
-      coach, rev: revisionOf(s),
+      ...(s.queued || s.stopped || s.pendingSteer ? {} : { coach }), rev: revisionOf(s),
+      ...(s.queued && at.state === "working" ? { queued: true, queueHeld: s.queueHeld } : {}),
       id: app ? s.id : s.nativeId, title: short(s.title), ...at, href: app ? null : link(s.place?.environmentId, s.nativeId),
       agents: mine.filter((c) => !c.closed && c.state === "working").length, reviewCut: reviewCut(mine),
       // Sessions left without an end fold too: nothing but time ever closes them.
@@ -171,9 +174,9 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     };
     shown.set(thread, app?.name ?? "T3 Code");
     if (app && UUID.test(s.nativeId)) thread.command = app.resume(s.nativeId);
-    if (!app && canResume && (at.state === "cut" || at.state === "quota")) {
+    if (!app && canResume && !s.queued && !s.stopped && !s.pendingSteer && (at.state === "cut" || at.state === "quota")) {
       if (s.place?.autoResume) thread.resume = { auto: true };
-      else if (!s.queued && s.reply === "now") {
+      else if (s.reply === "now") {
         const account = s.place?.nextAccount ?? null;
         const rev = revisionOf({ ...s, moment: [s.moment, account] });
         thread.resume = { rev, quota: quotaByAccount.get(account) ?? null };

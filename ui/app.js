@@ -292,6 +292,9 @@
   }
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   function reason(r, s) {
+    if (!r.blocked && s?.pendingSteer) return T.reason.pendingSteer;
+    if (!r.blocked && s?.stopped) return T.t3Stopped;
+    if (!r.blocked && s?.queueHeld) return T.queueHeld;
     const due = dueText(r), back = r.code === "cut_quota" ? s?.quota?.resetsAt : null;
     if (ms(back) > now()) return `${T.reason.cut_quota}, ${T.backAt(clock(back))}`;
     if (/^(overdue|due_)/.test(r.code)) return due ? cap(due) : T.reason[r.code];
@@ -506,7 +509,8 @@
 
   const MAX_REPLY = 20_000; // what the server takes
   // In the demo you can write to it too: it is only pretended, and it says so.
-  const canReply = (s) => (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
+  const t3Notice = (s) => s?.stopped ? T.t3Stopped : s?.pendingSteer ? T.reason.pendingSteer : s?.queueHeld ? T.queueHeld : s?.queued ? T.queuedUnsent : null;
+  const canReply = (s) => !s.stopped && !s.pendingSteer && !s.queueHeld && !(s.queued && S.attempts[s.id]?.doubt) && (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
   const native = (s) => s?.harness === "claude" || s?.harness === "codex";
   const checkResume = (s) => !native(s) || globalThis.confirm([T.resumeHere, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
   const unknown = (s) => native(s) ? T.resumeCheck : T.sendUnknown(appName(s.harness));
@@ -514,12 +518,16 @@
     const app = appName(s.harness);
     // A try in doubt, from here or from a round, takes the place of the draft until it is settled.
     const own = str(S.drafts.get(s.id)), t = S.attempts[s.id], text = t?.doubt ? t.text : own, busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id), note = S.notes.get(s.id);
+    if (t3Notice(s) && !canReply(s)) {
+      return h("div.where", { k: "held" }, h("p", null, t3Notice(s)),
+        text && h("textarea", { readonly: true, "aria-label": T.reply, value: text }));
+    }
     if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
-    const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? (s.state === "working" ? T.queuedWaiting : T.queuedUnsent) : "";
+    const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : "";
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
       h("div", null, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
-        !note && !text && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
+        !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), button("cardAbsent", { "data-id": s.id }, T.round.absent)],
         canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)));
   }
@@ -829,7 +837,7 @@
       S.said[e.id].how = got;
       keepSaid();
     }
-    const message = ok ? T.round.sentTo(e.title) : e.title + " · " + (doubtOf(e.id) ? unknown(s) : sendTrouble(got, appName(s.harness)));
+    const message = ok ? (got === "queued" ? T.round.queuedTo(e.title) : T.round.sentTo(e.title)) : e.title + " · " + (doubtOf(e.id) ? unknown(s) : sendTrouble(got, appName(s.harness)));
     if (R.note === note) R.note = { text: message };
     if (!ok) S.notes.set(e.id, { bad: true, text: message });
     render();
@@ -904,7 +912,7 @@
   }
   function changeNotice(e) {
     const c = !here().R.busy && changed(e); // while it is going out, that it starts working is the good news
-    return c && h("div.changed", { k: "changed", role: "status" }, h("p", null, T.round.changed[c], " ", T.round.notBlind),
+    return c && h("div.changed", { k: "changed", role: "status" }, h("p", null, t3Notice(liveOf(e)?.s) ?? T.round.changed[c], " ", T.round.notBlind),
       c === "new" && !doubtIn(e) && button("resync", null, T.round.seeNew), here().ask && button("later", null, T.round.nextAgent));
   }
   const lostAnswers = (e) => record(e).lost && lostList(record(e).lost);
@@ -960,7 +968,7 @@
   function roundEnd() {
     const { R } = here(), many = (...hows) => R.queue.filter((e) => hows.includes(e.how)).length;
     const skipped = R.queue.filter((e) => e.how !== "gone").flatMap((e) => e.asks.filter((ask) => !answered(e, ask))).length, open = countAsks(pending(view()));
-    const parts = [[many("sent", "queued"), T.round.nSent], [many("demo"), T.round.nDemo], [many("copied"), T.round.nCopied], [many("left"), T.round.nLeft], [skipped, T.round.nSkipped], [many("gone"), T.round.nGone]].filter(([n]) => n).map(([n, f]) => f(n));
+    const parts = [[many("sent"), T.round.nSent], [many("queued"), (n) => T.round.how.queued + " (" + n + ")"], [many("demo"), T.round.nDemo], [many("copied"), T.round.nCopied], [many("left"), T.round.nLeft], [skipped, T.round.nSkipped], [many("gone"), T.round.nGone]].filter(([n]) => n).map(([n, f]) => f(n));
     return h("section.over", { k: "over", "data-dir": R.dir }, h("h2", { id: "rq", tabindex: "-1" }, T.round.over), h("p", null, parts.length ? `${cap(parts.join(", "))}.` : "", many("demo") > 0 && ` ${T.round.demoSent}`),
       h("ol.pile", null, R.queue.map((e) => h("li", { k: e.id, class: `was-${e.how}` }, h("span.stub", null, e.how === "sending" ? T.sending : e.how === "unknown" ? T.unknown : T.round.how[e.how] ?? ""), h("b", null, e.title),
         h("span", null, e.how === "gone" ? "" : T.round.nOf(e.asks.filter((ask) => answered(e, ask)).length, e.asks.length))))),
@@ -1230,14 +1238,14 @@
   const isMuted = key => Date.now() - S.muted[key] < 30 * DAY;
   let activeGuide = null;
   function guideSlot(s) {
-    if (!s?.coach || s.closed) return null;
+    if (!s?.coach || s.closed || s.queued || s.stopped || s.pendingSteer) return null;
     return h("div.guide-slot", { k: "guide" },
       button("guide", { class: "guide-trigger", disabled: !!S.problem || S.sending.has(s.id) || !!doubtOf(s.id) || !!(S.round && (S.round.busy || changed(here().e))), "data-id": s.id, "aria-expanded": String(activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide),
       h("div", { k: "guide-slot" }));
   }
   function guideSnapshot(id) {
     const s = sessionOf(id), { R, e, ask } = here();
-    if (!s?.coach || S.problem || s.closed || S.sending.has(id) || doubtOf(id) || (R && (R.busy || e?.id !== id || changed(e)))) return null;
+    if (!s?.coach || s.queued || s.stopped || s.pendingSteer || S.problem || s.closed || S.sending.has(id) || doubtOf(id) || (R && (R.busy || e?.id !== id || changed(e)))) return null;
     const muted = s.coach.collisions.filter(isMuted);
     return { id, question: R ? ["round", ask?.id ?? null] : null, title: s.title, rev: s.rev, stateLabel: T.childState[s.state]?.(ago(s.since)),
       agents: arr(s.children).filter(c => c.state === "working").length, muted,

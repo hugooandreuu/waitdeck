@@ -78,7 +78,7 @@ function statements(db) {
       P + "threads WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     projects: db.prepare("SELECT project_id, title, workspace_root FROM projection_projects"),
     runs: db.prepare("SELECT run_id, status, requested_at, completed_at, json_extract(payload_json, '$.providerInstanceId') instance, json_extract(payload_json, '$.userMessageId') message_id, " +
-      "json_extract(payload_json, '$.startedAt') started_at FROM " + P + "runs WHERE thread_id = ? ORDER BY ordinal"),
+      "json_extract(payload_json, '$.startedAt') started_at, json_extract(payload_json, '$.queueHeld') queue_held FROM " + P + "runs WHERE thread_id = ? ORDER BY ordinal"),
     messages: db.prepare("SELECT message_id, run_id, role, created_at, json_extract(payload_json, '$.createdBy') author, " +
       "substr(json_extract(payload_json, '$.text'), 1, 20001) text FROM " + P + "messages WHERE thread_id = ? ORDER BY created_at"),
     whole: db.prepare("SELECT json_extract(payload_json, '$.text') text FROM " + P + "messages WHERE thread_id = ? AND message_id = ?"),
@@ -97,6 +97,10 @@ function statements(db) {
       "UNION ALL SELECT max(r.requested_at) FROM " + P + "runs r WHERE r.thread_id = :thread AND r.status = 'completed' AND NOT EXISTS (SELECT 1 FROM " +
       P + "messages m WHERE m.message_id = json_extract(r.payload_json, '$.userMessageId') AND lower(trim(json_extract(m.payload_json, '$.text'))) = '/compact'))"),
     plan: db.prepare("SELECT run_id, json_extract(payload_json, '$.steps') steps FROM " + P + "plans WHERE thread_id = ? ORDER BY rowid DESC"),
+    // Include these in the cache key even when only a turn item changed.
+    signals: db.prepare("SELECT type, run_id FROM " + P + "turn_items WHERE thread_id = ? AND " +
+      "((type = 'run_interrupt_request' AND status = 'completed') OR (type = 'user_message' AND status = 'pending' " +
+      "AND json_extract(payload_json, '$.inputIntent') IN ('steer','promoted_queued_to_steer')))"),
     items: db.prepare("SELECT type, run_id, updated_at, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.fileName') END path, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.diffStr') END diff, " +
@@ -111,7 +115,7 @@ function statements(db) {
 const handedOver = (entry, i, runs) => entry.status === "cancelled" && !entry.started_at && Boolean(entry.completed_at) &&
   runs.slice(0, i).some((r) => r.status !== "queued" && (!r.completed_at || iso(r.completed_at) >= iso(entry.completed_at)));
 
-function readThread(row, p, project, group, { runs, waiting, activeSubs, silent, gone }, queries, environment, canReply) {
+function readThread(row, p, project, group, { runs, signals, waiting, activeSubs, silent, gone }, queries, environment, canReply) {
   const tid = row.thread_id;
   const messages = new Map(), answers = new Map();
   const undone = new Set(runs.filter((entry) => entry.status === "rolled_back").map((entry) => entry.run_id));
@@ -151,14 +155,24 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
   const from = request && order.get(request.run_id), start = request && iso(request.requested_at);
   // The order of the runs decides: one can be asked for while the one before is still talking. The clock is only for what belongs to no run.
   const last = said.findLast((m) => !request || (order.has(m.run_id) ? order.get(m.run_id) >= from : iso(m.created_at) >= start));
-  const lastText = last?.text ?? "";
+  // A late steer may still belong to the old run before T3 gives it its own turn.
+  // Keep the transcript, but don't ask the user to answer the older message again.
+  const overtaken = last && [...messages.values()].some((m) =>
+    m.run_id === last.run_id && m.author === "user" && iso(m.created_at) > iso(last.created_at));
+  const lastText = overtaken ? "" : last?.text ?? "";
 
   const cwd = p.worktreePath || project?.workspace_root || null;
   const closed = Boolean(row.archived_at || p.archivedAt || p.settledOverride === "settled" ||
     (p.settledAt && p.settledOverride !== "active"));
   if (gone) waiting = undefined; // nobody is there to take the answer
   const working = !silent && (ACTIVE.has(latest?.status) || activeSubs.n > 0);
-  const queued = runs.some((entry) => entry.status === "queued");
+  const queue = runs.filter((entry) => entry.status === "queued");
+  const queued = queue.length > 0, queueHeld = queue.some((r) => r.queue_held === 1);
+  const hasSignal = (type) => !!latest && signals.some((item) => item.run_id === latest.run_id && item.type === type);
+  const stopped = hasSignal("run_interrupt_request");
+  // T3 may be waiting for a checkpoint before placing an unread steer in its own run.
+  const pendingSteer = !stopped && hasSignal("user_message");
+  const paused = stopped || pendingSteer || queueHeld || (queued && !working && !waiting);
   const recentTurns = turns.slice(-12), recent = new Set(recentTurns);
   const currentRuns = new Set([...runTurns].filter(([, turn]) => turn === turns.at(-1)).slice(-300).map(([id]) => id));
   const counts = { commands: 0, files: 0, searches: 0, subagents: 0 };
@@ -196,7 +210,8 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     working ? "working" : CUT.has(latest?.status) ? "error" : latest?.status === "completed" ? "done" : "unknown";
   // What a reply is checked against besides what is shown. While it works it goes on writing, and that is not a change.
   const long = lastText.length > 20_000 ? queries.whole.get(tid, last.message_id)?.text : null;
-  const moment = [[...messages.keys()].at(-1), latest?.run_id, runs.filter((r) => r.status === "queued").map((r) => r.run_id),
+  const moment = [[...messages.keys()].at(-1), latest?.run_id, queue.map((r) => r.queue_held === 1 ? [r.run_id, true] : r.run_id),
+    ...(stopped ? ["stop"] : pendingSteer ? ["pendingSteer"] : []),
     waiting?.kind, waiting?.created_at, ...(state === "working" ? [] : [last?.message_id, long && createHash("sha256").update(long).digest("base64url")])];
   const since = waiting ? iso(waiting.created_at) : ACTIVE.has(latest?.status) ? iso(latest.requested_at) :
     working ? iso(latest?.completed_at) ?? iso(activeSubs.since) : iso(latest?.completed_at) ?? iso(latest?.requested_at);
@@ -212,7 +227,8 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
     effort: p.modelSelection?.options?.reasoningEffort ?? p.modelSelection?.options?.effort ?? p.modelSelection?.options?.thought_level,
     parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,
     openUrl: environment ? "t3code://threads/" + encodeURIComponent(environment) + "/" + encodeURIComponent(tid) : null,
-    closed, queued, reply: canReply && !closed && UUID.test(tid) ? (working || waiting ? "queued" : "now") : "none",
+    closed, queued, queueHeld, stopped, pendingSteer,
+    reply: canReply && !closed && !paused && UUID.test(tid) ? (working || waiting ? "queued" : "now") : "none",
     turns: recentTurns, activity: state === "working" ? (latestItem ? activityFor(latestItem) : { code: "starting", detail: null }) : null,
     counts, tasks, edits, compactions,
     // Where T3 Code keeps it. Only the map uses this; the deck does not send it.
@@ -221,7 +237,7 @@ function readThread(row, p, project, group, { runs, waiting, activeSubs, silent,
       groupId: p.group?.id ?? null, groupName: p.group?.name ?? null, accounts,
       nextAccount: p.providerInstanceId ?? null, lastRun: latest?.run_id ?? null,
       // T3 may keep the recovery entry after it has started a newer run.
-      autoResume: recovery?.autoResume === true && latest?.status === "failed" && recovery.runId === latest.run_id,
+      autoResume: !paused && !queued && recovery?.autoResume === true && latest?.status === "failed" && recovery.runId === latest.run_id,
       visitedAt: iso(p.lastVisitedAt), snoozedUntil: iso(p.snoozedUntil), pinned: Boolean(p.pinnedAt), endedAt: iso(latest?.completed_at),
     },
   });
@@ -239,7 +255,7 @@ function cardOf(cards, runs, q, tid) {
   return card && { kind: "user_input", created_at: card.created_at };
 }
 const statusOf = (row, q, now, gone, runs = q.runs.all(row.thread_id)) => ({ runs,
-  waiting: q.pending.get(row.thread_id) ?? cardOf(q.cards.all(row.thread_id), runs, q, row.thread_id), activeSubs: q.activeSubs.get(row.thread_id), silent: gone || now - Date.parse(row.updated_at) > QUIET, gone });
+  signals: q.signals.all(row.thread_id), waiting: q.pending.get(row.thread_id) ?? cardOf(q.cards.all(row.thread_id), runs, q, row.thread_id), activeSubs: q.activeSubs.get(row.thread_id), silent: gone || now - Date.parse(row.updated_at) > QUIET, gone });
 function asAdapterError(error) {
   if (error.code === "not_running") return error;
   const changed = error instanceof SyntaxError || error instanceof TypeError || /no such (?:table|column)|malformed JSON/i.test(error.message);

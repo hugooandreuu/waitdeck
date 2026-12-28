@@ -383,7 +383,7 @@ function extract(text, written) {
 }
 
 export function readAsks(session, now = Date.now()) {
-  if (session.closed || session.queued || session.state === "waiting_permission" || session.state === "waiting_input") return [];
+  if (session.closed || session.queued || session.stopped || session.pendingSteer || session.state === "waiting_permission" || session.state === "waiting_input") return [];
   const urgency = readUrgency(session, now);
   if (!urgency.level) return [];
   const text = session.lastText ?? "";
