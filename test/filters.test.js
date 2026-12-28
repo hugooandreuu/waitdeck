@@ -83,7 +83,6 @@ test("project filter scopes invitation, besides list, round queue, roundEnd, bot
   assert.deepEqual(trackTitles(p), ["Alpha Ask"]);
 
   p.press("pick", "yes");
-  p.press("confirm");
   p.wait(1000);
   p.press("deliver");
   await settle();
@@ -172,7 +171,6 @@ test("starting and reopening a round from a card respects project, agent and sea
   // Finish both alpha asks in demo mode so they become reopenable ("Answer it again") on their cards.
   for (let i = 0; i < 2; i++) {
     p.press("pick", "yes");
-    p.press("confirm");
     p.wait(1000);
     p.press("deliver");
   }
@@ -202,7 +200,7 @@ test("a session moved to another project at preflight cannot receive a filtered 
   const w = world([make("one", { lastText: "Should I deploy the app?" }), make("two", { project: "beta" })]);
   const p = await w.open();
   p.type("[data-act=project]", "alpha");
-  p.press("round", "t3:one"); p.press("pick", "yes"); p.press("confirm"); p.wait(1000);
+  p.press("round", "t3:one"); p.press("pick", "yes"); p.wait(1000);
   w.sessions[0].project = "beta";
   p.press("deliver"); await settle();
   assert.deepEqual(p.sent(), []);
@@ -226,12 +224,13 @@ test("the next question cannot escape the current search during a refresh", asyn
 test("the round identifies the target branch when two sessions have the same title", async () => {
   const title = "Release";
   const p = await world([
-    make("first", { title, branch: "feature/billing", lastText: "Ready. Should I ship?" }),
-    make("second", { title, branch: "hotfix/billing", lastText: "Ready. Should I ship?" }),
+    make("first", { title, branch: "feature/billing", lastText: "1. Ready. Should I ship?\n2. Should I tag?" }),
+    make("second", { title, branch: "hotfix/billing", lastText: "1. Ready. Should I ship?\n2. Should I tag?" }),
   ]).open();
   p.press("round", "t3:second");
   assert.match(p.find(".who2").textContent, /hotfix\/billing/);
   p.press("pick", "yes"); p.press("confirm");
+  p.press("pick", "no"); p.press("confirm");
   assert.match(p.find(".reply2 .who2").textContent, /hotfix\/billing/);
   assert.doesNotMatch(p.find(".reply2 .who2").textContent, /feature\/billing/);
 });

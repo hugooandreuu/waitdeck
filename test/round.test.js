@@ -26,11 +26,12 @@ function world(...sessions) {
   w.open = async (more) => { const p = openPage({ server: w.server, ...more }); await settle(); return p; };
   return w;
 }
-/** Answers the yes/no question on screen and gets to the reply. */
+/** Answers the yes/no question on screen so it is ready to send (direct for 1-question sessions, or .reply2 for multi-question). */
 async function toReply(p, id, yes = "yes") {
   assert.ok(p.press("round", id));
-  p.press("pick", yes); p.press("confirm");
-  assert.ok(p.find(".reply2"), "the reply is on screen");
+  p.press("pick", yes);
+  if (p.act("confirm")) { p.press("confirm"); assert.ok(p.find(".reply2"), "the reply is on screen"); }
+  else assert.ok(p.act("deliver"), "direct send is ready");
   p.wait(1000);
 }
 const gate = () => { let free; const wait = new Promise((ok) => { free = ok; }); return { wait, free }; };
@@ -84,12 +85,15 @@ test("a CLI that becomes read-only at the last look receives nothing", async () 
   w.sessions = [{ ...s, reply: "none" }];
   p.press("deliver"); await settle();
   assert.equal(p.sent().length, 0);
-  assert.equal(p.find(".q textarea").value, "Yes");
+  assert.match(p.find(".preview-out").textContent, /Yes/);
 });
 
 test("a different reply from the card leaves the unsent round draft accessible after reload", async () => {
-  const w = world(A()), p = await w.open();
-  await toReply(p, "t3:alpha");
+  const w = world(make("alpha", "1. Should I deploy alpha?\n2. Should I clear cache?")), p = await w.open();
+  p.press("round", "t3:alpha");
+  p.press("pick", "yes"); p.press("confirm");
+  p.press("skip");
+  assert.ok(p.find(".reply2"));
   p.type(".reply2 textarea", "Keep this private draft");
   p.press("leave"); p.press("toggle", "t3:alpha");
   p.type(".reply textarea", "Just check the build");
@@ -161,7 +165,7 @@ test("a CLI confirmed before a server restart is not sent on the replacement run
   run = "replacement";
   p.press("deliver"); await settle();
   assert.equal(p.sent().length, 0);
-  assert.equal(p.find(".q textarea").value, "Yes");
+  assert.match(p.find(".preview-out").textContent, /Yes/);
 });
 
 test("a dropped CLI request never offers to start another turn automatically", async () => {
@@ -219,7 +223,7 @@ test("two long CLI turns can finish out of order without spending a newer questi
   w.onSend = async ({ id }) => { await (id === a.id ? first : second).wait; return { json: { result: "delivered" } }; };
   await toReply(p, a.id);
   p.press("deliver"); await settle();
-  p.press("pick", "no"); p.press("confirm"); p.wait(1000);
+  p.press("pick", "no"); p.wait(1000);
   p.press("deliver"); await settle();
   assert.deepEqual(p.sent().map(t => t.id), [a.id, b.id]);
   second.free(); await settle();
@@ -350,11 +354,14 @@ test("the box of a card keeps the same promise", async () => {
 
 test("a double click, or a double tap, sends one reply and not the next one too", async () => {
   const w = world(A(), B()), p = await w.open();
-  await toReply(p, "t3:beta");
-  p.press("later"); p.press("pick", "yes"); p.press("confirm"); p.press("leave"); // both agents have a reply ready
+  p.press("round", "t3:beta");
+  p.press("pick", "yes");
+  p.press("jump", "1");
+  p.press("pick", "yes");
+  p.press("leave"); // both agents have a reply ready
   p.press("round", "t3:alpha"); p.wait(1000);
   assert.ok(p.press("deliver")); await settle();
-  assert.match(p.find(".reply2").textContent, /beta/);
+  assert.match(p.find(".q").textContent, /beta/);
   p.press("deliver", undefined, 2); await settle();
   p.press("deliver", undefined, 1); await settle(); // a touch screen may count each tap as the first
   assert.deepEqual(p.sent().map((s) => s.id), ["t3:alpha"]);
@@ -390,20 +397,23 @@ test("broken storage does not blank the page", async () => {
 
 test("a reply edited by hand survives a change of language, of answer and of question", async () => {
   const mine = "Yes, only to staging";
-  const w = world(make("alpha", "Should I deploy?")), p = await w.open();
-  await toReply(p, "t3:alpha");
+  const w = world(make("alpha", "1. Should I deploy?\n2. Should I notify?")), p = await w.open();
+  p.press("round", "t3:alpha");
+  p.press("pick", "yes"); p.press("confirm");
+  p.press("pick", "no"); p.press("confirm");
+  assert.ok(p.find(".reply2"));
   p.type(".q textarea", mine); p.press("leave");
   p.type("[data-act=lang]", "es"); p.press("round", "t3:alpha");
   assert.equal(p.find(".q textarea").value, mine);
-  p.press("back"); p.press("pick", "no"); p.press("confirm"); p.wait(1000);
-  assert.equal(p.find(".q textarea").value, "No");
+  p.press("back"); p.press("back"); p.press("pick", "no"); p.press("confirm"); p.press("confirm"); p.wait(1000);
+  assert.equal(p.find(".q textarea").value, "1. Should I deploy: No\n2. Should I notify: No");
   assert.ok(p.press("mine"));
   assert.equal(p.find(".q textarea").value, mine);
 
-  w.sessions = [make("alpha", "Fixed a typo.\n\nShould I deploy?", { turns: [{ asked: "x", startedAt: iso(3), endedAt: iso(2), state: "done", answer: "" }] })]; await p.poll();
+  w.sessions = [make("alpha", "Fixed a typo.\n\n1. Should I deploy?\n2. Should I notify?", { turns: [{ asked: "x", startedAt: iso(3), endedAt: iso(2), state: "done", answer: "" }] })]; await p.poll();
   assert.ok(p.press("resync"));
   assert.ok(p.find(".q") && !p.find(".reply2"), "the question has to be confirmed again");
-  p.wait(1000); p.press("confirm"); p.wait(1000);
+  p.wait(1000); p.press("confirm"); p.press("confirm"); p.wait(1000);
   assert.ok(p.press("mine"));
   assert.equal(p.find(".q textarea").value, mine);
 });
@@ -411,7 +421,7 @@ test("a reply edited by hand survives a change of language, of answer and of que
 test("the box always shows exactly what would go out", async () => {
   const w = world(A()), p = await w.open();
   await toReply(p, "t3:alpha");
-  const shown = () => p.find(".q textarea").value;
+  const shown = () => p.find(".reply2 textarea")?.value ?? p.find(".preview-out")?.textContent.replace(/^→\s*/, "");
   assert.equal(shown(), "Yes");
   w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
   p.press("deliver"); await settle();
@@ -530,7 +540,7 @@ test("a try in doubt is settled before anything else goes to the same agent, eve
     assert.deepEqual(q.sent().at(-1), p.sent()[0], "the same try, not a second message");
     if (how === "resync") continue;
     assert.match(q.find(".q").textContent, /delete the old alpha/, "and only then, what it asks now");
-    q.press("pick", "no"); q.press("confirm"); q.wait(1000);
+    q.press("pick", "no"); q.wait(1000);
     q.press("deliver"); await settle();
     assert.notEqual(q.sent().at(-1).attempt, p.sent()[0].attempt);
     assert.equal(q.sent().at(-1).rev, stateOf(w.sessions).sessions[0].rev);
@@ -567,7 +577,7 @@ test("the card and the round share one try: what is in doubt in one is in doubt 
     p.press("deliver"); await settle();
     assert.equal(p.sent().length, 2);
     assert.deepEqual(p.sent()[1], p.sent()[0]);
-    assert.equal(p.find(".reply2 textarea").value, "No", "what the round had is still there");
+    assert.match(p.find(".preview-out").textContent, /No/, "what the round had is still there");
     assert.equal(JSON.parse(session.getItem("waitdeck.drafts"))["t3:alpha"], undefined);
   }
 });
@@ -602,7 +612,7 @@ test("answers without a question stay until the person discards them, whatever h
   const w = world(make("alpha", "Which city?")), session = storage(), p = await w.open({ session });
   p.press("round", "t3:alpha"); p.type(".q textarea", "Valencia");
   w.sessions = [A()]; await p.poll(); p.press("resync");
-  p.press("pick", "yes"); p.press("confirm"); p.wait(1000);
+  p.press("pick", "yes"); p.wait(1000);
   p.press("deliver"); await settle();
   w.sessions = [make("alpha", "Which country?")]; await p.poll(); p.press("leave");
   p.press("round", "t3:alpha"); p.type(".q textarea", "Spain");
@@ -619,8 +629,8 @@ test("answers without a question stay until the person discards them, whatever h
 test("in German the round speaks German, J answers yes, and the reply still speaks the agent's language", async () => {
   const w = world(A()), p = await w.open({ lang: "de" });
   assert.match(p.text(), /1 Frage · 1 Ziel/);
-  p.press("round", "t3:alpha"); p.key("j"); p.press("confirm"); p.wait(1000);
-  assert.equal(p.find(".q textarea").value, "Yes");
+  p.press("round", "t3:alpha"); p.key("j"); p.wait(1000);
+  assert.match(p.find(".preview-out").textContent, /Yes/);
 });
 
 test("of two languages chosen in a row the last one stays, whatever order their words arrive in", async () => {
@@ -763,7 +773,8 @@ test("absence declared while the first try is still going out does not let it be
     if (from === "round") { q.press("round", s.id); q.wait(1000); } else if (!q.find("form.reply")) q.press("toggle", s.id);
     assert.ok(q.press(absent, from === "round" ? undefined : s.id), from);
     q.wait(1000);
-    if (from === "round" && !q.act("deliver")) { q.press("pick", "yes"); q.press("confirm"); q.wait(1000); }
+    if (from === "round" && !q.act("deliver")) { q.press("pick", "yes"); q.wait(1000); }
+    else if (from === "round" && q.act("deliver").hasAttribute("disabled")) { q.press("pick", "yes"); q.wait(1000); }
     if (from === "card") q.type("form.reply textarea", "Yes");
     send(q); await until(() => q.sent().length === 1);
     held.free(); await until(() => answered === 2 && q.act(absent, from === "round" ? undefined : s.id));
@@ -780,7 +791,7 @@ test("absence declared while the first try is still going out does not let it be
 test("saying that the reply of another tab arrived does not spend what was written in this one", async () => {
   const w = world(A()), p = await w.open();
   await toReply(p, "t3:alpha");
-  const mine = p.find(".q textarea").value;
+  const mine = "Yes";
   w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry", text: "Something else" } });
   p.press("deliver"); await settle();
   assert.equal(p.find(".q textarea").value, "Something else");
@@ -794,7 +805,7 @@ test("saying that the reply of another tab arrived does not spend what was writt
 test("what is added after a try in doubt is kept when the card says that one arrived", async () => {
   const w = world(make("alpha", "Which city?")), p = await w.open();
   p.press("round", "t3:alpha");
-  p.type(".q textarea", "Valencia"); p.press("confirm"); p.wait(1000);
+  p.type(".q textarea", "Valencia"); p.wait(1000);
   w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
   p.press("deliver"); await settle();
   p.press("back"); p.type(".q textarea", "Valencia, only for tests"); p.press("leave");
@@ -809,7 +820,7 @@ test("what is added after a try in doubt is kept when the card says that one arr
 test("a question after a long block of code is answered in its own language, not in the page's", async () => {
   const w = world(make("alpha", "```\n" + "Build succeeded.\n".repeat(1200) + "```\n\nEl cambio elimina todos los datos. ¿Lo aplico?")), p = await w.open();
   await toReply(p, "t3:alpha");
-  assert.equal(p.find(".q textarea").value, "Sí");
+  assert.match(p.find(".preview-out").textContent, /Sí/);
   p.press("deliver"); await settle();
   assert.equal(p.sent()[0].text, "Sí");
 });
@@ -832,13 +843,12 @@ test("guide edits cannot submit, inject a question or carry a previous Yes into 
   p.find(".guide-actions button").click();
   assert.equal(p.find("#ra").value, "Check the logs");
   assert.deepEqual(p.sent(), []);
-  p.press("confirm");
-  assert.equal(p.find("[data-act=final]").value, "Check the logs");
-  assert.deepEqual(p.sent(), []);
+  assert.equal(p.find(".preview-out"), null, "previous Yes is cleared when using a guide draft");
   p.wait(1000);
   p.press("deliver");
   await settle();
   assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].text, "Check the logs");
   assert.equal(p.sent()[0].rev, stateOf([s]).sessions[0].rev);
 });
 
@@ -903,4 +913,143 @@ test("edited guide survives closing on the same question only", async () => {
   p.press("guide", s.id);
   assert.notEqual(p.find(".guide textarea").value, edit.value);
   assert.deepEqual(p.sent(), []);
+});
+
+test("todo requests show no fake Done option, focus the answer box, and send directly in one step", async () => {
+  const prompt = "Cuando puedas, decide también si borro los 73 perfiles de Chrome y si apagamos Playwright.";
+  const w = world(make("cpu", prompt), B()), p = await w.open();
+  p.press("round", "t3:cpu");
+  assert.equal(p.find(".picks"), null, "no fake Done button on decision/todo request");
+  assert.equal(p.doc.activeElement, p.find("#ra"), "textarea is focused immediately");
+  assert.doesNotMatch(p.find(".shortcuts").textContent, /1 Done/);
+  assert.ok(p.act("deliver").hasAttribute("disabled"), "send CTA stays disabled while empty");
+  assert.ok(p.find(".q-head [data-act=full]"), "full message toggle sits in the card header");
+  assert.ok(p.find(".q-head [data-act=guide]"), "guide trigger sits in the card header");
+  p.type("#ra", "Sí, borra los 73 perfiles y apaga Playwright");
+  assert.ok(!p.act("deliver").hasAttribute("disabled"));
+  p.wait(1000);
+  p.press("deliver"); await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].text, "Sí, borra los 73 perfiles y apaga Playwright");
+  assert.match(p.find(".q").textContent, /deploy beta/, "advances straight to next agent");
+});
+
+test("a legacy Done draft can be overwritten without silently keeping Done", async () => {
+  const w = world(make("alpha", "Send me the logo.")), p = await w.open();
+  p.press("round", "t3:alpha"); p.type("#ra", "old note");
+  const saved = JSON.parse(p.session.getItem("waitdeck.round")), rec = saved["t3:alpha"];
+  assert.equal(rec.asks[0].kind, "todo");
+  rec.a[rec.asks[0].id].done = true;
+  p.session.setItem("waitdeck.round", JSON.stringify(saved));
+  const q = await w.open({ session: p.session });
+  q.press("round", "t3:alpha");
+  assert.equal(q.find("#ra").value, "Done. old note");
+  q.type("#ra", "No, blocked"); q.wait(1000); q.press("deliver"); await settle();
+  assert.equal(q.sent()[0].text, "No, blocked");
+});
+
+test("when the question has no detectable language, preview and delivery use the page language", async () => {
+  const p = await world(make("alpha", "Ready?")).open({ lang: "de" });
+  await toReply(p, "t3:alpha");
+  assert.equal(p.find(".preview-out").textContent, "→ Ja");
+  p.press("deliver"); await settle();
+  assert.equal(p.sent()[0].text, "Ja");
+});
+
+test("Enter on a direct choice or heading never sends the answer", async () => {
+  const p = await world(A()).open();
+  await toReply(p, "t3:alpha");
+  p.act("pick", "yes").focus();
+  p.key("Enter"); await settle();
+  assert.deepEqual(p.sent(), []);
+  p.key("Enter"); p.find("#rq").focus();
+  p.key("Enter"); await settle();
+  assert.deepEqual(p.sent(), []);
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.equal(p.sent()[0].text, "Yes");
+});
+
+test("direct answers cannot change or advance by keyboard during a send", async () => {
+  const w = world(A(), B()), g = gate(), p = await w.open();
+  w.onSend = () => g.wait;
+  await toReply(p, "t3:alpha");
+  p.press("deliver"); await settle();
+  const editable = p.type("#ra", "new note");
+  p.find("#rq").focus(); p.key("n"); p.key("ArrowRight");
+  const title = p.find(".who2 strong")?.textContent;
+  const pick = p.act("pick", "yes")?.getAttribute("aria-pressed");
+  g.free({ json: { result: "delivered" } }); await settle();
+  assert.equal(editable, false);
+  assert.equal(title, "alpha");
+  assert.equal(pick, "true");
+  assert.equal(p.find(".who2 strong").textContent, "beta");
+});
+
+test("clipboard fallback copies the full direct choice with its note", async () => {
+  const p = await world(A()).open({ clipboard: async () => { throw Error("denied"); } });
+  let copied;
+  p.doc.execCommand = () => { copied = p.doc.activeElement.value; return true; };
+  await toReply(p, "t3:alpha");
+  p.type("#ra", "only in staging");
+  p.press("copy"); await settle();
+  assert.equal(copied, "Yes. only in staging");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("when both clipboard methods fail, manual copy and reload show exactly what will go out", async () => {
+  const w = world(A()), p = await w.open({ clipboard: async () => { throw Error("denied"); } });
+  await toReply(p, "t3:alpha");
+  p.press("copy"); await settle();
+  assert.equal(p.doc.activeElement, p.find(".reply2 textarea"));
+  assert.equal(p.doc.activeElement.value, "Yes");
+  assert.deepEqual(p.sent(), []);
+  p.type(".reply2 textarea", "Not yet");
+  const q = await w.open({ session: p.session });
+  q.press("round", "t3:alpha");
+  assert.equal(q.find(".reply2 textarea").value, "Not yet");
+  q.press("back");
+  assert.equal(q.press("deliver"), false);
+  q.press("confirm"); q.wait(1000);
+  assert.equal(q.find(".reply2 textarea").value, "Not yet");
+  q.press("deliver"); await settle();
+  assert.equal(q.sent()[0].text, "Not yet");
+});
+
+test("jumping ahead never finishes the round with untouched agents behind", async () => {
+  const p = await world(A(), B()).open();
+  p.press("round", "t3:alpha");
+  p.type("#ra", "Not yet");
+  const progress = p.find(".rtop .count").textContent;
+  assert.match(p.act("jump", "1").getAttribute("aria-label"), /beta/);
+  p.press("jump", "1");
+  assert.equal(p.find(".rtop .count").textContent, progress);
+  p.press("pick", "yes"); p.wait(1000); p.press("deliver"); await settle();
+  assert.equal(p.find(".who2 strong")?.textContent, "alpha");
+  assert.equal(p.find("#ra").value, "Not yet");
+  p.press("skip");
+  assert.ok(p.find(".over"));
+});
+
+test("top track tabs and upcoming pile jump directly to another pending agent", async () => {
+  const w = world(A(), B(), make("gamma", "Ready. Should I deploy gamma?")), p = await w.open();
+  p.press("round", "t3:alpha");
+  assert.match(p.find(".q .who2 strong").textContent, /^alpha$/);
+  assert.ok(p.press("jump", "2"), "jumping via track/pile works");
+  assert.match(p.find(".q .who2 strong").textContent, /^gamma$/);
+  assert.ok(p.press("jump", "1"));
+  assert.match(p.find(".q .who2 strong").textContent, /^beta$/);
+});
+
+test("multi-question agents use Next then Review reply before showing the combined message", async () => {
+  const w = world(make("multi", "1. Should I deploy?\n2. Should I clear cache?")), p = await w.open();
+  p.press("round", "t3:multi");
+  assert.equal(p.act("confirm").textContent, "Next");
+  assert.ok(p.act("confirm").hasAttribute("disabled"));
+  p.press("pick", "yes");
+  p.press("confirm");
+  assert.equal(p.act("confirm").textContent, "Review reply");
+  p.press("pick", "no");
+  p.press("confirm");
+  assert.ok(p.find(".reply2"));
+  assert.equal(p.find(".reply2 textarea").value, "1. Should I deploy: Yes\n2. Should I clear cache: No");
 });

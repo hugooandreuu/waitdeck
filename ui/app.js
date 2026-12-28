@@ -708,7 +708,7 @@
   const baseOf = (e) => JSON.stringify(e.asks.map((ask) => { const a = answered(e, ask); return a && [ask.id, a.option, a.yes, a.done, a.text]; }));
   const olderTry = (e) => { const t = S.attempts[e.id]; return !!t && t.rev !== e.sig; }; // it answered something from before
   const doubtIn = (e) => (S.round?.busy ? null : doubtOf(e.id));
-  const written = (e) => Object.values(record(e).a).some((a) => a.ok || a.text);
+  const written = (e) => e.asks.some((ask) => !!answerText(ask, record(e).a[ask.id], e.lang));
   function finalText(e) {
     const sent = S.attempts[e.id];
     return sent?.doubt ? sent.text : ownText(e); // it may be there already: neither the text nor its number changes until that is known
@@ -728,6 +728,9 @@
     const doubt = doubtIn(e), s = liveOf(e)?.s;
     return !!holdFor(e) || (!!doubt && (doubt === "check" || !s || !canReply(s)));
   };
+  // Single-question agents need no intermediate preview screen: the question card sends or copies directly.
+  // An existing hand-edited message must still be reviewed: it may differ from the pick.
+  const isDirect = (e) => !!e && (e.all ?? e.asks).length === 1 && record(e).text == null && !doubtIn(e) && !onlyTold(e);
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
   function startRound(first) {
@@ -747,9 +750,10 @@
     S.round = { queue: list.map(strip), at: 0, pos: 0, dir: "on", full: false, note: null, hint: "", busy: null, from: first ?? null };
     goTo(0, resumeAt(S.round.queue[0]));
   }
-  // The first question without an answer; the reply, if they all have one.
+  // The first question without an answer; the reply, if they all have one (except single-question direct cards).
   function resumeAt(e) {
     if (doubtOf(e.id)) return e.asks.length; // first, what became of the last one
+    if (isDirect(e)) return 0;
     const i = e.asks.findIndex((ask) => { const a = answerOf(e, ask); return !a.skip && !answered(e, ask); });
     return i >= 0 ? i : anyAnswered(e) ? e.asks.length : 0;
   }
@@ -760,25 +764,29 @@
     Object.assign(R, { at, pos, dir, note, hint: "", shown: Date.now() });
     render();
     if (note) live.textContent = note.text;
+    root.querySelector(".track .here")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     scrollTo({ top: 0, behavior: "instant" });
     focusRound();
   }
   function focusRound() {
-    const { ask } = here(), area = ask?.kind === "open" && !matchMedia("(pointer: coarse)").matches && root.querySelector(".q textarea");
+    const { ask } = here(), area = (ask?.kind === "open" || ask?.kind === "todo") && !matchMedia("(pointer: coarse)").matches && root.querySelector(".q textarea");
     (area || document.getElementById("rq"))?.focus({ preventScroll: true });
     if (area) area.selectionStart = area.value.length;
   }
   function nextAgent(note) {
     const R = S.round;
-    let at = R.at + 1;
-    for (; at < R.queue.length; at++) {
-      const e = R.queue[at], c = changed(e);
-      if (OVER.has(e.how)) continue;
-      if (!c || written(e) || record(e).lost) break;
-      if (c === "new") { R.queue[at] = strip(liveOf(e)); break; } // nothing written yet: just ask what it asks now
-      e.how = "gone";
+    // A jump can leave unfinished agents on either side. Visit each at most once.
+    for (let step = 1; step <= R.queue.length; step++) {
+      const i = (R.at + step) % R.queue.length, e = R.queue[i];
+      if (e.how) continue;
+      const c = changed(e);
+      if (c && !written(e) && !record(e).lost) {
+        if (c !== "new") { e.how = "gone"; continue; }
+        R.queue[i] = strip(liveOf(e)); // nothing written yet: just ask what it asks now
+      }
+      return goTo(i, resumeAt(R.queue[i]), "on", note);
     }
-    goTo(at, R.queue[at] ? resumeAt(R.queue[at]) : 0, "on", note);
+    goTo(R.queue.length, 0, "on", note);
   }
   function forward() {
     const { R, e } = here();
@@ -790,7 +798,9 @@
   function back() {
     const { R } = here(), at = before();
     if (R.busy || at < 0) return;
-    goTo(at, at === R.at ? R.pos - 1 : anyAnswered(R.queue[at]) ? R.queue[at].asks.length : R.queue[at].asks.length - 1, "back");
+    const target = R.queue[at];
+    const pos = at === R.at ? R.pos - 1 : isDirect(target) ? 0 : anyAnswered(target) ? target.asks.length : target.asks.length - 1;
+    goTo(at, pos, "back");
   }
   function say(text) { S.round.hint = text; render(); live.textContent = text; }
   // Editing after Back reopens this batch only. Earlier copies in the same turn stay used.
@@ -804,7 +814,7 @@
   }
   function choose(v) {
     const { R, e, ask } = here();
-    if (!ask) return;
+    if (!ask || R.busy) return;
     reopenCopy(e);
     const a = answerOf(e, ask), k = { choice: "option", yesno: "yes", todo: "done" }[ask.kind], to = ask.kind === "choice" ? Number(v) : v === "yes" || v === "done";
     if (a[k] === to) delete a[k]; else a[k] = to;
@@ -812,16 +822,16 @@
     keepSaid(); render();
   }
   function confirm() {
-    const { e, ask } = here();
-    if (!ask) return;
+    const { R, e, ask } = here();
+    if (!ask || R.busy) return;
     const a = answerOf(e, ask);
     if (!answerText(ask, a, e.lang)) return say(T.round.nothing);
     a.ok = true; delete a.skip;
     keepSaid(); forward();
   }
   function skip() {
-    const { e, ask } = here();
-    if (!ask) return;
+    const { R, e, ask } = here();
+    if (!ask || R.busy) return;
     reopenCopy(e);
     Object.assign(answerOf(e, ask), { skip: true, ok: false }); // what was written stays, in case you come back
     keepSaid(); forward();
@@ -854,10 +864,17 @@
   // The second half of a double click, or of a double tap, lands on a screen nobody has read yet.
   const unread = () => Date.now() - S.round.shown < 400;
 
-  // The only place where a round sends anything, and only from the button (or Ctrl+Enter) of the screen that shows the text.
+  // The only place where a round sends anything, from the explicit send button (or Ctrl+Enter).
   async function deliver() {
     const { R, e, ask } = here();
-    if (!e || ask || R.busy || unread() || S.sending.has(e.id) || onlyTold(e)) return;
+    if (!e || R.busy || unread() || S.sending.has(e.id) || onlyTold(e)) return;
+    if (ask) {
+      if (!isDirect(e)) return;
+      const a = answerOf(e, ask);
+      if (!answerText(ask, a, e.lang)) return say(T.round.nothing);
+      a.ok = true; delete a.skip;
+      keepSaid();
+    }
     // A try in doubt can be asked again even if the agent has moved on: the server answers what became of it, or turns it away.
     const s = liveOf(e)?.s, doubt = doubtOf(e.id), other = apart(e), t = doubt && S.attempts[e.id];
     if (!s || (changed(e) && !doubt) || doubt === "check") return;
@@ -879,6 +896,7 @@
     if (got === "changed") await load(); // so that the page shows what it says now
     R.busy = null;
     if (got === "sent" || got === "queued") { settled(e, got, other, t); load(); return; }
+    if (ask && (doubtOf(e.id) || changed(e))) R.pos = e.asks.length;
     say(doubtOf(e.id) && got !== "token" && got !== "forbidden" ? unknown(e) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
     document.getElementById("rq")?.focus({ preventScroll: true }); // never back on the button: an Enter still held down would press it
   }
@@ -907,12 +925,28 @@
   }
   async function copyReply(open) {
     const { R, e, ask } = here();
-    if (!e || ask || R.busy || unread() || onlyTold(e)) return;
-    const text = finalText(e), area = root.querySelector(".q textarea");
+    if (!e || R.busy || unread() || onlyTold(e)) return;
+    if (ask) {
+      if (!isDirect(e)) return;
+      const a = answerOf(e, ask);
+      if (!answerText(ask, a, e.lang)) return say(T.round.nothing);
+      a.ok = true; delete a.skip;
+      keepSaid();
+    }
+    const text = finalText(e);
     if (!text.trim()) return say(T.round.emptyReply);
     let ok = false;
     R.busy = "copy"; render();
-    try { await navigator.clipboard.writeText(text); ok = true; } catch { area?.focus(); area?.select(); try { ok = document.execCommand("copy"); } catch { /* told below */ } }
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {
+      if (S.round !== R) return;
+      // The direct textarea holds only the note. Select the complete reply, also for manual Ctrl+C.
+      if (ask) { R.pos = e.asks.length; render(); }
+      const area = root.querySelector(".reply2 textarea");
+      if (area && area.value === text) {
+        area.focus(); area.select();
+        try { ok = document.execCommand("copy"); } catch { /* told below */ }
+      }
+    }
     R.busy = null;
     if (S.round !== R) return;
     if (!ok) return say(T.round.copyFailed);
@@ -966,17 +1000,29 @@
 
   function roundTop() {
     const { R } = here(), kind = (e, ask) => (e.how === "gone" ? "out" : answerOf(e, ask).skip ? "skip" : answered(e, ask) ? "done" : "");
-    const all = R.queue.flatMap((e, i) => e.asks.map((ask) => kind(e, ask) || (i < R.at ? "skip" : ""))), n = (k) => all.filter((x) => x === k).length;
+    const all = R.queue.flatMap((e) => e.asks.map((ask) => kind(e, ask) || (e.how === "left" ? "skip" : ""))), n = (k) => all.filter((x) => x === k).length;
     return h("header.rtop", { k: "rtop" }, h("h1", null, T.round.name, h("small", null, T.destinations(R.queue.length)), " ", mode()),
-      h("div.track", { "aria-hidden": "true" }, R.queue.map((e, i) => h("div", { k: e.id, class: i === R.at ? "here" : "", style: { "--n": e.asks.length } }, h("span", null, e.title),
-        h("p", null, e.asks.map((ask, j) => h("i", { class: `${kind(e, ask)} ${i === R.at && j === R.pos ? "now" : ""}`.trim() })))))),
+      h("nav.track", { "aria-label": T.round.name }, R.queue.map((e, i) => {
+        const over = OVER.has(e.how), cur = i === R.at;
+        const label = [e.title, e.project, appName(e.harness), e.branch].filter(Boolean).join(" · ");
+        return button("jump", { k: e.id, "data-v": i, class: [cur && "here", over && "over-tab"].filter(Boolean).join(" "), disabled: !!R.busy || over, "aria-current": cur ? "step" : null, "aria-label": label, title: label },
+          h("span", null, e.title),
+          h("p", { "aria-hidden": "true" }, e.asks.map((ask, j) => h("i", { class: `${kind(e, ask)} ${cur && j === R.pos ? "now" : ""}`.trim() }))));
+      })),
       h("p.count", null, R.queue[R.at] && T.round.progress(n("done"), n("skip"), n(""))),
       button("leave", { disabled: R.busy === "send" }, T.round.leave, " ", h("kbd", null, "Esc")));
   }
 
-  function whoLine(e, ask) {
-    const due = dueText({ due: ask?.due ?? e.due });
-    return h("p.who2", null, h("strong", null, e.title), h("span", null, [appName(e.harness), e.project, e.branch && T.branch(e.branch)].filter(Boolean).join(", ")), h("span", null, waitWords(e)), due && h("strong", null, cap(due)));
+  function roundCardHead(e, ask, badge, badgeSub, s) {
+    const { R } = here(), due = dueText({ due: ask?.due ?? e.due }), hasGuide = !!s?.coach && !s.closed && !turnNotice(s);
+    const meta = [appName(e.harness), e.project, e.branch && T.branch(e.branch), waitWords(e)].filter(Boolean).join(" · ");
+    return h("div.q-head", null,
+      h("div.q-meta", null,
+        h("span.q-badge", { "aria-hidden": "true" }, h("b", null, badge), " ", badgeSub),
+        h("div.who2", null, h("strong", null, e.title), h("span.who-sub", null, meta), due && h("strong.q-due", null, cap(due)))),
+      h("div.q-tools", null,
+        button("full", { class: "q-tool", "aria-expanded": String(R.full), k: "full" }, R.full ? T.round.hideWhole : T.round.showWhole),
+        hasGuide && button("guide", { class: "q-tool guide-trigger", disabled: !!S.problem || S.sending.has(s.id) || !!doubtOf(s.id) || !!(R && (R.busy || changed(e))), "data-id": s.id, "aria-expanded": String(activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide)));
   }
   function changeNotice(e) {
     const c = !here().R.busy && changed(e); // while it is going out, that it starts working is the good news
@@ -989,28 +1035,46 @@
     return h("section.whole", { k: "whole", "aria-labelledby": "wh" }, h("h3", { id: "wh", tabindex: "-1" }, T.round.wholeOf(e.title)), h("div.answer", null, markdown(e.text).map(node)),
       e.text.length >= 20_000 && h("p.cutoff", null, T.round.cutoff(appName(e.harness)), " ", toApp(e)));
   }
-  const tools = (R, main) => h("div.moves", null, main,
-    before() >= 0 && button("back", { disabled: !!R.busy }, T.round.back),
-    button("full", { "aria-expanded": String(R.full), k: "full" }, R.full ? T.round.hideWhole : T.round.showWhole));
 
   // "This no longer waits for me", only where the card would take it: never over a permission, a stuck helper or news from the agent.
   const dismissible = (e) => { const x = liveOf(e); return !!x && !x.r.blocked && x.s.state !== "working" && !changed(e) && !doubtIn(e); };
   function questionCard(e, ask) {
     const { R } = here(), a = answerOf(e, ask), { lead, point } = splitLead(ask, e.asks), n = countAsks(R.queue.slice(0, R.at)) + R.pos + 1, total = countAsks(R.queue);
-    const row = (v, key, on, name, rest, tag) => button("pick", { "data-v": v, "aria-pressed": String(!!on), k: `p${v}`, class: tag ? "agent" : null }, h("kbd", { "aria-hidden": "true" }, key), h("span", null, h("b", null, name), rest && h("span", null, rest)), tag && h("em", null, tag));
+    const s = liveOf(e)?.s, direct = isDirect(e), app = appName(e.harness), can = !!s && canReply(s), c = R.busy ? null : changed(e);
+    const row = (v, key, on, name, rest, tag) => button("pick", { "data-v": v, disabled: !!R.busy, "aria-pressed": String(!!on), k: `p${v}`, class: tag ? "agent" : null }, h("kbd", { "aria-hidden": "true" }, key), h("span", null, h("b", null, name), rest && h("span", null, rest)), tag && h("em", null, tag));
     const rows = ask.kind === "choice" ? splitOptions(ask.options).map((o, i) => row(i, i + 1, a.option === i, o.name, o.rest, ask.options[i].recommended && T.agentChoice))
       : ask.kind === "yesno" ? [row("yes", T.round.yesKey, a.yes === true, T.round.yes), row("no", T.round.noKey, a.yes === false, T.round.no)]
-      : ask.kind === "todo" ? [row("done", 1, a.done, T.round.done)] : null;
+      : null;
+    const draftOut = answerText(ask, a, e.lang ?? S.lang), hasAns = !!draftOut;
+    // Older drafts had a Done toggle. Expose its full text for editing instead.
+    const input = ask.kind === "todo" && a.done ? draftOut : str(a.text);
+    const showPreview = direct && hasAns && draftOut !== input.trim();
+    const hint = R.hint || (direct && !c && !holdFor(e) ? (can ? (demoMode() ? T.round.demoHint : "")
+      : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app)) : "");
+    const primary = direct
+      ? (onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy || !hasAns }, T.round.copyOnly)
+        : button("deliver", { class: "send", disabled: !!R.busy || !hasAns }, R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : T.round.sendTo(app)))
+      : !holdFor(e) ? button("confirm", { class: "send", disabled: !hasAns }, R.pos + 1 < e.asks.length ? T.round.next : T.round.toReply) : null;
+    const leftActs = [
+      before() >= 0 && button("back", { class: "move-back", disabled: !!R.busy }, `← ${T.round.back}`),
+      button("skip", { disabled: !!R.busy }, T.round.skip),
+      dismissible(e) && button("dismiss", { class: "move-dismiss", disabled: !!R.busy }, T.markDone),
+    ].filter(Boolean);
+    const rightActs = [
+      direct && can && !c && hasAns && button("copy", { class: "move-alt", disabled: !!R.busy }, T.round.copyInstead),
+      primary,
+    ].filter(Boolean);
     return h("article.q", { k: `q:${e.id}:${e.sig}:${ask.id}`, "data-dir": R.dir, class: R.full ? "with" : "" },
-      h("div.stub", null, h("b", null, n), h("em", null, T.round.of(total))),
-      h("div.body", null, whoLine(e, ask), changeNotice(e),
+      h("div.body", null, roundCardHead(e, ask, n, T.round.of(total), s), changeNotice(e),
         h("h2", { id: "rq", tabindex: "-1", class: point.length > 110 ? "long" : "" }, h("span.sr", null, `${T.round.at(n, total)} `), lead && h("small", null, `${lead} `), point),
         rows && h("div.picks", { role: "group", "aria-labelledby": "rq", class: ask.kind }, rows),
-        h("div.ans", null, h("label", { for: "ra" }, T.round.label[ask.kind]),
-          h("textarea", { id: "ra", "data-act": "answer", rows: "2", maxlength: String(MAX_REPLY), "aria-labelledby": ask.kind === "open" ? "rq" : null, value: str(a.text) })),
-        guideSlot(liveOf(e)?.s),
-        h("p.hint", { k: "hint" }, R.hint), lostAnswers(e),
-        tools(R, [button("confirm", { class: "send" }, R.pos + 1 < e.asks.length ? T.round.next : T.round.toReply), button("skip", null, T.round.skip), dismissible(e) && button("dismiss", null, T.markDone)])),
+        h("div.ans", { class: rows ? "ans-note" : "ans-main" },
+          h("label", { for: "ra" }, ask.kind === "todo" ? T.round.label.open : T.round.label[ask.kind]),
+          h("textarea", { id: "ra", "data-act": "answer", readonly: !!R.busy, rows: rows ? "1" : "3", maxlength: String(MAX_REPLY), "aria-labelledby": !rows ? "rq" : null, value: input })),
+        showPreview && h("p.preview-out", { k: "preview" }, h("span", { "aria-hidden": "true" }, "→ "), draftOut),
+        h("div.guide-slot", { k: "guide" }, h("div", { k: "guide-slot" })),
+        hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e),
+        h("div.moves", null, h("div.moves-left", null, leftActs), h("div.moves-right", null, rightActs))),
       R.full && fullAnswer(e));
   }
 
@@ -1021,15 +1085,23 @@
       : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
     const main = onlyTold(e) ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
+    const leftActs = [
+      before() >= 0 && button("back", { class: "move-back", disabled: !!R.busy }, `← ${T.round.back}`),
+      button("later", { disabled: !!R.busy }, T.round.later),
+      remade && button("mine", null, T.round.useMine),
+    ].filter(Boolean);
+    const rightActs = [
+      doubt && !holdFor(e) && [button("arrived", null, T.round.arrived), button("absent", null, T.round.absent)],
+      can && !c && !doubt && button("copy", { class: "move-alt", disabled: !!R.busy }, T.round.copyInstead),
+      main,
+    ].filter(Boolean);
     return h("article.q.reply2", { k: `r:${e.id}:${e.sig}`, "data-dir": R.dir, class: R.full ? "with" : "" },
-      h("div.stub", null, h("b", null, n), h("em", null, T.round.answers(n))),
-      h("div.body", null, whoLine(e), changeNotice(e),
+      h("div.body", null, roundCardHead(e, null, n, T.round.answers(n), s), changeNotice(e),
         h("h2", { id: "rq", tabindex: "-1" }, T.round.yourReply),
-        h("div.ans", null, h("textarea", { "data-act": "final", rows: "4", "aria-labelledby": "rq", readonly: !!R.busy || !!doubt, value: text })),
-        guideSlot(s),
-        h("p.hint", { k: "hint" }, hint), lostAnswers(e),
-        tools(R, [main, doubt && !holdFor(e) && [button("arrived", null, T.round.arrived), button("absent", null, T.round.absent)], remade && button("mine", null, T.round.useMine),
-          can && !c && !doubt && button("copy", { disabled: !!R.busy }, T.round.copyInstead), button("later", { disabled: !!R.busy }, T.round.later)])),
+        h("div.ans.ans-main", null, h("textarea", { "data-act": "final", rows: "4", "aria-labelledby": "rq", readonly: !!R.busy || !!doubt, value: text })),
+        h("div.guide-slot", { k: "guide" }, h("div", { k: "guide-slot" })),
+        hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e),
+        h("div.moves", null, h("div.moves-left", null, leftActs), h("div.moves-right", null, rightActs))),
       R.full && fullAnswer(e));
   }
 
@@ -1046,41 +1118,53 @@
   function roundPage() {
     const { R, e, ask } = here();
     if (!e) return [roundTop(), h("main.round", { k: "round" }, R.note && h("p.said2", { k: "note" }, R.note.text), roundEnd())];
-    const after = R.queue.slice(R.at + 1), some = after.slice(0, 4);
+    const after = R.queue.slice(R.at + 1), some = after.slice(0, 4), direct = isDirect(e), s = liveOf(e)?.s;
+    const actionHint = !onlyTold(e) && ["Ctrl Enter", canReply(s ?? e) && !onlyCopy(e) ? T.send : T.round.copyOnly];
     return [roundTop(), h("main.round", { k: "round" }, R.note && h("p.said2", { k: "note" }, R.note.text),
       ask ? questionCard(e, ask) : replyCard(e),
-      after.length > 0 && h("ol.pile", { k: "pile", "aria-label": T.then }, some.map((x, i) => h("li", { k: x.id, style: { "--i": i } }, h("span.stub", null, x.asks.length), h("b", null, x.title),
-        h("span", null, [T.round.asks(x.asks.length), dueText(x)].filter(Boolean).join(", ")))), after.length > some.length && h("li.rest2", null, "+" + T.destinations(after.length - some.length))),
-      h("p.shortcuts", { k: "keys" }, (ask ? [ask.kind === "choice" && [`1-${ask.options.length}`, T.round.keyPick], ask.kind === "yesno" && [`${T.round.yesKey} ${T.round.noKey}`, T.round.keyPick], ask.kind === "todo" && ["1", T.round.done], ["Enter", T.round.keyConfirm], ["← →", T.round.keyMove], ["r", T.round.keyWrite], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]
-        : [!onlyTold(e) && ["Ctrl Enter", canReply(e) && !onlyCopy(e) ? T.send : T.round.copyOnly], ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
+      after.length > 0 && h("ol.pile", { k: "pile", "aria-label": T.then }, some.map((x, i) => {
+        const idx = R.at + 1 + i, over = OVER.has(x.how);
+        return h("li", { k: x.id }, button("jump", { "data-v": idx, class: "pile-item", disabled: !!R.busy || over },
+          h("span.stub", null, x.asks.length), h("b", null, x.title),
+          h("span", null, [T.round.asks(x.asks.length), dueText(x)].filter(Boolean).join(", "))));
+      }), after.length > some.length && h("li.rest2", null, "+" + T.destinations(after.length - some.length))),
+      h("p.shortcuts", { k: "keys" }, (ask ? [ask.kind === "choice" && [`1-${ask.options.length}`, T.round.keyPick], ask.kind === "yesno" && [`${T.round.yesKey} ${T.round.noKey}`, T.round.keyPick],
+        direct ? actionHint : ["Enter", T.round.keyConfirm], ["← →", T.round.keyMove], ["r", T.round.keyWrite], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]
+        : [actionHint, ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
   }
 
   // Enter that only accepts a word of an input method. Safari says it with the old code.
   const composing = (ev) => ev.isComposing || ev.keyCode === 229;
   function roundKey(ev) {
-    const t = ev.target, area = t.nodeName === "TEXTAREA", { R, ask } = here(), k = ev.key.toLowerCase(), act = t.closest?.("[data-act]")?.dataset.act;
-    if (composing(ev)) return;
-    if (k === "enter" && ev.repeat && !(area && !ev.ctrlKey && !ev.metaKey && (!ask || ev.shiftKey))) return ev.preventDefault(); // held down, it only writes new lines
-    if (k === "enter" && (ev.ctrlKey || ev.metaKey) && !ask && R.queue[R.at]) { ev.preventDefault(); return onlyCopy(R.queue[R.at]) ? copyReply() : deliver(); }
+    const t = ev.target, area = t.nodeName === "TEXTAREA", { R, e, ask } = here(), k = ev.key.toLowerCase(), act = t.closest?.("[data-act]")?.dataset.act;
+    const direct = isDirect(e);
+    if (composing(ev) || R.busy) return;
+    if (k === "enter" && ev.repeat && !(area && !ev.ctrlKey && !ev.metaKey && (!ask || direct || ev.shiftKey))) return ev.preventDefault(); // held down, it only writes new lines
+    if (k === "enter" && (ev.ctrlKey || ev.metaKey) && e) {
+      ev.preventDefault();
+      if (!ask || direct) return onlyCopy(e) ? copyReply(false) : deliver();
+      return confirm();
+    }
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    const move = { arrowleft: back, arrowright: () => { const { e } = here(); if (ask) answerText(ask, answerOf(e, ask), e.lang) ? confirm() : skip(); } }[k];
+    const move = { arrowleft: back, arrowright: () => { if (ask) (!direct && answerText(ask, answerOf(e, ask), e.lang)) ? confirm() : skip(); } }[k];
     if (area) {
       if (k === "escape") document.getElementById("rq")?.focus({ preventScroll: true }); // first out of the box, then out of the round
-      else if (k === "enter" && !ev.shiftKey && ask) confirm();
+      else if (k === "enter" && !ev.shiftKey && ask && !direct) confirm();
       else if (move && !t.value && ask) { if (!ev.repeat) move(); } // in an empty box the arrows have nothing else to do
       else return;
       return ev.preventDefault();
     }
     if (k === "enter") {
+      if (direct) return; // activate only the focused button, never implicitly send a pick
       if (t.closest("button, a") && !(act === "pick" && t.closest("button").getAttribute("aria-pressed") === "true")) return; // the button does its own thing
-      ask ? confirm() : R.queue[R.at] || leave();
+      if (ask) confirm();
+      else if (!e) leave();
     } else if (ev.repeat) return;
     else if (k === "escape") leave();
     else if (move) move();
-    else if (k === "v" && R.queue[R.at]) ACT.full();
+    else if (k === "v" && e) ACT.full();
     else if (k === "r") root.querySelector(".q textarea")?.focus();
     else if (ask?.kind === "choice" && /^[1-6]$/.test(k) && ask.options[k - 1]) choose(k - 1);
-    else if (ask?.kind === "todo" && k === "1") choose("done");
     else if (ask?.kind === "yesno" && (/^[syn]$/.test(k) || [T.round.yesKey, T.round.noKey].includes(k.toUpperCase()))) choose(k === "n" || k.toUpperCase() === T.round.noKey ? "no" : "yes");
     else return;
     ev.preventDefault();
@@ -1321,7 +1405,7 @@
         compacted: isMuted("compacted:" + id) ? 0 : s.coach.compacted } };
   }
   function openGuide(id, trigger) {
-    const host = trigger.nextElementSibling;
+    const host = trigger.closest(".q, .card")?.querySelector('[data-k="guide-slot"]') ?? trigger.nextElementSibling;
     if (activeGuide) {
       const same = activeGuide.host === host;
       activeGuide.close();
@@ -1413,6 +1497,11 @@
       store.set("hand", S.hand); S.kept.add(d.id); if (d.v === "done") S.open.delete(d.id); render(); headOf(d.id)?.focus({ preventScroll: true });
     },
     round: (d) => startRound(d.id),
+    jump: (d) => {
+      const { R } = here(), to = Number(d.v);
+      if (!R || R.busy || !Number.isInteger(to) || to < 0 || to >= R.queue.length || to === R.at || OVER.has(R.queue[to].how)) return;
+      goTo(to, resumeAt(R.queue[to]), to < R.at ? "back" : "on");
+    },
     pick: (d) => choose(d.v),
     confirm, skip, back, leave, deliver, resync,
     dismiss: () => {
@@ -1455,7 +1544,13 @@
     const { act, id } = ev.target.dataset;
     if (act === "search") setFilter({ q: ev.target.value });
     else if (act === "draft") { setDraft(id, ev.target.value); if (!S.sending.has(id)) S.notes.delete(id); render(); }
-    else if (act === "answer") { const { R, e, ask } = here(); reopenCopy(e); answerOf(e, ask).text = ev.target.value; R.hint = ""; keepSaid(); render(); }
+    else if (act === "answer") {
+      const { R, e, ask } = here(), a = answerOf(e, ask);
+      reopenCopy(e);
+      delete a.done;
+      a.text = ev.target.value;
+      R.hint = ""; keepSaid(); render();
+    }
     else if (act === "final") {
       const { R, e } = here(), rec = record(e);
       reopenCopy(e);
