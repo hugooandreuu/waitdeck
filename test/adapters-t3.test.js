@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import t3 from "../src/adapters/t3.js";
-import { revisionOf } from "../src/state.js";
+import { buildMap } from "../src/map/data.js";
+import { createWaitdeck } from "../src/server.js";
+import { buildState, revisionOf } from "../src/state.js";
 
 const ROOT = "11111111-2222-4333-8444-555555555555";
 const CHILD = "22222222-3333-4444-8555-666666666666";
@@ -359,5 +365,186 @@ test("T3 exposes the thread's current account and only auto-resumes the failed r
     db.exec("DROP TABLE projection_projects");
     await assert.rejects(t3.list(env), { code: "format_changed" });
     db.close();
+  }
+});
+
+// Projections only. A fake launcher makes reply capabilities visible but cannot start T3.
+function nightly(t) {
+  const home = mkdtempSync(join(tmpdir(), "waitdeck-nightly-"));
+  const env = { home, platform: "win32", now: () => Date.parse(END) };
+  const { db, insert } = database(env);
+  t.after(async () => {
+    db.close();
+    env.home = join(home, "missing");
+    await t3.list(env); // release the read-only WAL snapshot before removing the fixture on Windows
+    rmSync(home, { recursive: true, force: true });
+  });
+  mkdirSync(join(env.home, ".t3", "bin"));
+  writeFileSync(join(env.home, ".t3", "bin", "t3.cmd"), "@exit /b 127");
+  const calls = [];
+  env.run = async (...args) => { calls.push(args); return { code: 0, stdout: "Sent." }; };
+  const thread = (id, data = {}) => insert(P + "threads", id, "p", "Fixture", AT, END, null, null, JSON.stringify(data));
+  thread(ROOT);
+  const run = (id, order, status, data = {}, tid = ROOT) =>
+    insert(P + "runs", tid, id, order, status, AT, ["completed", "cancelled"].includes(status) ? END : null, JSON.stringify(data));
+  const read = () => t3.read(env, ROOT);
+  const state = async () => buildState({ sessions: await t3.listFresh(env), adapters: [], now: env.now(), repliesEnabled: true }).sessions[0];
+  return { env, db, insert, calls, thread, run, read, state };
+}
+
+test("T3 compact recovery keeps held messages out of the round across a second restart", async t => {
+  const { db, insert, run, read, state, calls } = nightly(t);
+  run("compact", 1, "cancelled", { userMessageId: "cmd", startedAt: AT });
+  insert(P + "messages", ROOT, "cmd", "compact", "user", AT, '{"text":"/compact","createdBy":"user"}');
+  run("paused", 2, "queued", { queueHeld: true });
+  run("later", 3, "queued", { queueHeld: true });
+  run("retry", 4, "cancelled", { restartContinuationOfRunId: "compact", startedAt: AT });
+  run("retry2", 5, "running", { restartContinuationOfRunId: "retry", startedAt: AT });
+  const held = await read();
+  assert.equal(held.reply, "none");
+  assert.equal(held.queueHeld, true);
+  db.exec("UPDATE " + P + "runs SET status='completed' WHERE run_id='retry2'");
+  insert(P + "turn_items", ROOT, "retry2", "compaction", END, '{"status":"failed"}');
+  const failed = await state();
+  assert.equal(failed.urgency.code, "queued_unsent");
+  const map = buildMap({ sessions: [await read()], now: Date.parse(END) + 86_400_000, canResume: true });
+  const heldRow = map.projects[0].groups[0].threads[0];
+  assert.equal(heldRow.state, "queueHeld");
+  assert.equal(heldRow.old, false);
+  assert.equal(heldRow.resume, undefined);
+  assert.deepEqual(failed.asks, []);
+  db.exec("UPDATE " + P + "turn_items SET payload_json='{\"status\":\"completed\"}'");
+  db.exec("UPDATE " + P + "runs SET payload_json='{}' WHERE run_id='later'");
+  const partial = await state();
+  assert.notEqual(failed.rev, partial.rev);
+  assert.equal(partial.reply, "none", "a message paused before the restart stays held");
+  db.exec("UPDATE " + P + "runs SET status='running',ordinal=6 WHERE run_id='later'");
+  assert.equal((await read()).state, "working");
+  assert.equal((await read()).queueHeld, true);
+  assert.deepEqual(calls, []);
+});
+
+test("T3 Stop after the last read blocks the HTTP send and map resume until a fresh turn", async t => {
+  const { env, insert, run, calls, read, state } = nightly(t);
+  run("cut", 1, "cancelled", { startedAt: AT });
+  insert(P + "messages", ROOT, "ask", "cut", "assistant", END, '{"text":"Should I deploy now?"}');
+  const deck = createWaitdeck({ env, adapters: [t3], allowReplies: true });
+  const { origin } = new URL(await deck.listen(0));
+  t.after(() => deck.server.close());
+  const headers = { origin, Authorization: "Bearer " + deck.token, "content-type": "application/json" };
+  const first = await (await fetch(origin + "/api/state", { headers })).json();
+  const post = rev => fetch(origin + "/api/send", { method: "POST", headers,
+    body: JSON.stringify({ id: "t3:" + ROOT, text: "continue", attempt: crypto.randomUUID(), rev, run: first.run }) });
+  assert.equal(first.sessions[0].reply, "now");
+  insert(P + "turn_items", ROOT, "cut", "run_interrupt_request", END, '{"status":"completed"}');
+  assert.equal((await post(first.sessions[0].rev)).status, 409);
+  const stopped = await state();
+  assert.equal(stopped.reply, "none");
+  assert.deepEqual(stopped.asks, []);
+  assert.equal((await (await post(stopped.rev)).json()).result, "unsupported");
+  const map = buildMap({ sessions: [await read()], now: env.now(), canResume: true });
+  assert.equal(map.projects[0].groups[0].threads[0].resume, undefined);
+  assert.equal(map.totals.yours, 0);
+  assert.equal(map.projects[0].groups[0].threads[0].state, "stopped");
+  assert.deepEqual(calls, []);
+  run("new", 2, "completed", { startedAt: END });
+  assert.equal((await read()).reply, "now");
+});
+
+test("T3 pending helper survives a cancelled run and finishes on its answer without leaking output", async t => {
+  const { db, insert, run, state, thread, calls } = nightly(t);
+  thread(CHILD, { lineage: { relationshipToParent: "subagent", parentThreadId: ROOT } });
+  run("parent", 1, "completed");
+  run("cut", 1, "cancelled", { outputSchema: { type: "object" }, startedAt: AT }, CHILD);
+  insert(P + "runtime_requests", CHILD, "user_input", "pending", END);
+  const parent = await state();
+  assert.equal(parent.urgency.childId, "t3:" + CHILD);
+  assert.equal(parent.children[0].state, "waiting_input");
+  db.exec("UPDATE " + P + "runtime_requests SET status='resolved'");
+  run("answer", 2, "running", { outputSchema: { type: "object" } }, CHILD);
+  assert.equal((await state()).children[0].state, "working");
+  db.exec("UPDATE " + P + "runs SET status='completed',payload_json='{\"output\":{\"note\":\"synthetic-secret\"}}' WHERE run_id='answer'");
+  const finished = await state();
+  assert.equal(finished.children[0].state, "done");
+  assert.equal(finished.urgency.childId, undefined);
+  assert.doesNotMatch(JSON.stringify(finished), /synthetic-secret|outputSchema/);
+  assert.deepEqual(calls, []);
+});
+
+test("T3 late Antigravity steer hides the older question without inferring execution", async t => {
+  const { db, insert, run, state, calls } = nightly(t);
+  run("old", 1, "completed", { providerInstanceId: "antigravity", userMessageId: "start" });
+  insert(P + "messages", ROOT, "question", "old", "assistant", AT, '{"text":"Should I publish the report?"}');
+  assert.equal((await state()).asks.length, 1);
+  insert(P + "messages", ROOT, "late", "old", "user", END, '{"text":"Yes","createdBy":"user"}');
+  insert(P + "turn_items", ROOT, "old", "user_message", END, '{"status":"completed","messageId":"late","inputIntent":"steer"}');
+  assert.deepEqual((await state()).asks, []);
+  run("own", 2, "queued", { userMessageId: "late" });
+  assert.equal((await state()).queued, true);
+  db.exec("UPDATE " + P + "runs SET status='running' WHERE run_id='own'");
+  assert.equal((await state()).state, "working");
+  db.exec("UPDATE " + P + "runs SET status='completed' WHERE run_id='own'");
+  insert(P + "messages", ROOT, "new", "own", "assistant", END, '{"text":"Should I archive the report?"}');
+  assert.equal((await state()).asks.length, 1);
+  assert.deepEqual(calls, []);
+});
+
+for (const t3Only of [false, true]) test(`read-only CLI shows a paused queue using only an isolated home (${t3Only ? "T3 only" : "all tools"})`, async t => {
+  const { env: { home }, run, insert } = nightly(t);
+  run("before", 1, "completed");
+  insert(P + "messages", ROOT, "q", "before", "assistant", END, '{"text":"Should I publish now?"}');
+  run("next", 2, "queued", { queueHeld: true });
+  const cli = fileURLToPath(new URL("../bin/waitdeck.js", import.meta.url));
+  const child = spawn(process.execPath, [cli, "--no-open", "--port", "0", ...(t3Only ? ["--t3-only"] : [])], {
+    cwd: home, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+    env: { SystemRoot: process.env.SystemRoot, HOME: home, USERPROFILE: home, PATH: join(home, "empty"),
+      CODEX_HOME: join(home, "codex"), CLAUDE_CONFIG_DIR: join(home, "claude") },
+  });
+  const ended = once(child, "close"), lines = createInterface({ input: child.stdout });
+  const timer = setTimeout(() => child.kill(), 15_000);
+  try {
+    for await (const line of lines) {
+      if (!/^http:\/\/127\.0\.0\.1:\d+\/#t=/.test(line.trim())) continue;
+      const { origin, hash } = new URL(line.trim());
+      assert.equal((await fetch(origin)).status, 200);
+      const response = await fetch(origin + "/api/state", { headers: { Authorization: "Bearer " + hash.slice(3) } });
+      assert.equal(response.status, 200);
+      const data = await response.json();
+      assert.equal(data.repliesEnabled, false);
+      assert.deepEqual(data.adapters.map(a => a.id).sort(), t3Only ? ["t3"] : ["claude", "codex", "t3"]);
+      assert.equal(data.sessions.length, 1);
+      const [s] = data.sessions;
+      assert.equal(s.id, "t3:" + ROOT);
+      assert.ok(s.queued && s.queueHeld);
+      assert.equal(s.reply, "none");
+      assert.deepEqual(s.asks, []);
+      return;
+    }
+    assert.fail("Waitdeck did not announce a loopback URL");
+  } finally {
+    clearTimeout(timer);
+    child.kill();
+    await ended;
+  }
+});
+
+test("pending steers wait for T3 even before a queued run exists, regardless of timestamp order", async t => {
+  const { db, env, run, state, insert } = nightly(t);
+  run("old", 1, "failed", { startedAt: AT });
+  insert(P + "messages", ROOT, "late", "old", "user", AT, '{"text":"Already answered","createdBy":"user"}');
+  insert(P + "messages", ROOT, "question", "old", "assistant", END, '{"text":"Should I publish now?"}');
+  const before = await state();
+  for (const inputIntent of ["steer", "promoted_queued_to_steer"]) {
+    insert(P + "turn_items", ROOT, "old", "user_message", END, JSON.stringify({ status: "pending", inputIntent, messageId: "late" }));
+    const [s] = await t3.list(env);
+    assert.equal(s.reply, "none");
+    assert.notEqual(revisionOf(s), before.rev);
+    assert.equal(s.queued, false);
+    assert.deepEqual((await state()).asks, []);
+    const thread = buildMap({ sessions: [s], now: env.now(), canResume: true }).projects[0].groups[0].threads[0];
+    assert.equal(thread.resume, undefined);
+    assert.equal(thread.state, "pendingSteer");
+    db.exec("DELETE FROM " + P + "turn_items");
+    assert.equal((await t3.list(env))[0].reply, "now");
   }
 });

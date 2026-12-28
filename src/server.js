@@ -122,6 +122,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     gone.set(key, mine);
     try {
       const answer = await mine.answer;
+      const { result } = answer[1];
+      if (result === "delivered" || result === "queued") mine.receipt = result;
       if (!mayHaveGone(answer) && gone.get(key) === mine) gone.delete(key);
       return answer;
     } catch (e) {
@@ -198,7 +200,17 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
     if (!timingSafeEqual(digest(given), digest(token))) return json(401, { error: "token" });
 
-    if (req.method === "GET" && path === "/api/state") return json(200, (await read()).state);
+    if (req.method === "GET" && path === "/api/state") {
+      const { state } = await read();
+      if (!gone.size) return json(200, state);
+      // A second tab may still see the exact question we just answered. Share only
+      // confirmed outcomes, never the draft, attempt id or another revision's result.
+      const sessions = state.sessions.map((s) => {
+        const turnReceipt = gone.get(JSON.stringify([s.id, s.rev]))?.receipt;
+        return turnReceipt ? { ...s, turnReceipt } : s;
+      });
+      return json(200, { ...state, sessions });
+    }
     if (req.method === "POST" && (path === "/api/send" || path === "/api/receipt")) {
       if (!allowReplies) return json(403, { error: "replies_off" });
       if (origin === undefined || req.headers["content-type"] !== "application/json") return json(403, { error: "forbidden" });

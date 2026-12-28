@@ -1,7 +1,7 @@
 // What stays pending after a round: only what has not gone out or been copied, and nothing that was handled comes back to the front.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openPage, settle } from "./helpers/page.js";
+import { openPage, settle, storage } from "./helpers/page.js";
 import { buildState } from "../src/state.js";
 import { demoSessions } from "../src/demo.js";
 
@@ -81,6 +81,10 @@ test("a sent or queued turn is not offered again, and a new revision is", async 
     const w = await open([make("alpha", TWO)], result), p = w.p;
     answerOne(p);
     p.press("deliver"); await settle();
+    if (result === "queued") {
+      assert.doesNotMatch(p.find(".over").textContent, /reply sent|will read/i);
+      assert.match(p.find(".over").textContent, /Queued/);
+    }
     p.press("leave");
     assert.ok(!p.find(".sign"));
     assert.match(card(p).textContent, word);
@@ -132,4 +136,88 @@ test("a false positive can be dismissed from the round without hiding the rest",
   w.sessions = [make("alpha", "Ready. Should I review the next release?")];
   await p.poll();
   assert.match(p.find(".sign")?.textContent ?? "", /next release/);
+});
+
+test("a queue after restart offers neither continue nor a duplicate reply, also in read-only mode", async () => {
+  for (const state of ["done", "error", "working"]) {
+    const s = make("alpha", TWO, { queued: true, queueHeld: true, state, reply: "none" });
+    for (const repliesEnabled of [false, true]) {
+      const p = openPage({ server: () => ({ json: { ...stateOf([s]), repliesEnabled } }) });
+      await settle();
+      p.press("toggle", s.id);
+      assert.ok(!p.act("round") && !p.act("continue") && !p.act("guide"));
+      assert.match(p.text(), /queue.*paused/i);
+      assert.doesNotMatch(p.text(), /never sent|will read it|try again/i);
+      assert.deepEqual(p.sent(), []);
+    }
+  }
+});
+
+test("a round open in another tab stops offering the old reply on Stop or queue", async () => {
+  for (const [extra, expected] of [[{ stopped: true }, /stopped/i], [{ queued: true }, /queued/i], [{ pendingSteer: true }, /pending/i]]) {
+    const w = await open([make("alpha", TWO)]), p = w.p;
+    answerOne(p);
+    w.sessions = [make("alpha", TWO, { ...extra, reply: "none", moment: "moved" })];
+    await p.poll();
+    assert.match(p.find(".changed").textContent, expected);
+    assert.ok(!p.act("deliver") && !p.act("guide") && !p.act("copy"));
+    assert.ok(p.find(".reply2 textarea").value);
+    p.key("Enter", { ctrlKey: true }); await settle();
+    assert.deepEqual(p.sent(), []);
+    assert.deepEqual(w.copied, []);
+  }
+});
+
+test("reload after a lost response never offers retry while the queued run is visible", async () => {
+  const session = storage(), s = make("alpha", TWO, { queued: true, state: "working", reply: "queued" });
+  session.setItem("waitdeck.attempts", JSON.stringify({ [s.id]: { n: "one", text: "original", run: "same", rev: "old", doubt: "retry" } }));
+  const p = openPage({ session, server: () => ({ json: { ...stateOf([s]), run: "same" } }) });
+  await settle();
+  p.press("toggle", s.id);
+  assert.match(p.text(), /message queued/i);
+  assert.doesNotMatch(p.text(), /try again|never sent|will read/i);
+  assert.equal(p.find(".where textarea")?.value, "original");
+  assert.ok(!p.find("form.reply") && !p.act("round") && !p.act("continue"));
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a confirmed receipt from a different tab protects the same open draft even before the thread changes", async () => {
+  for (const [result, label] of [["delivered", /reply sent/i], ["queued", /queued/i]]) {
+    const s = make("alpha", TWO), w = await open([s]), p = w.p;
+    answerOne(p);
+    p.type(".reply2 textarea", "My unsent local alternative");
+    const draft = p.find(".reply2 textarea").value;
+    w.sessions = [{ ...s, turnReceipt: result }];
+    await p.poll();
+    assert.match(p.find(".changed")?.textContent ?? "", label);
+    assert.equal(p.find(".reply2 textarea").value, draft);
+    assert.ok(!p.act("deliver") && !p.act("guide") && !p.act("copy"));
+    p.key("Enter", { ctrlKey: true }); await settle();
+    assert.deepEqual(p.sent(), []);
+    assert.deepEqual(w.copied, []);
+    p.press("leave");
+    assert.ok(!p.act("round") && !p.find(".sign.asks"));
+    p.press("toggle", s.id);
+    assert.match(p.text(), label);
+    assert.ok(!p.find("form.reply") && !p.act("round") && !p.act("guide"));
+    assert.match(p.find(".lost")?.textContent ?? "", /My unsent local alternative/);
+    assert.ok(p.press("dropLost", s.id));
+    assert.ok(!p.find(".lost") && !p.act("round"));
+    w.sessions = [make("alpha", "Ready. Should I archive alpha?", { moment: "next" })];
+    await p.poll();
+    assert.ok(p.act("round"));
+  }
+});
+
+test("Stop protects a reply even when removing the questions takes it outside the search", async () => {
+  const w = await open([make("alpha", TWO)]), p = w.p;
+  p.type("#q", "deploy");
+  answerOne(p);
+  w.sessions = [make("alpha", "Paused.", { stopped: true, reply: "none", moment: "stop" })];
+  await p.poll();
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.deepEqual(w.copied, []);
+  assert.deepEqual(p.sent(), []);
+  assert.match(p.find(".changed")?.textContent ?? "", /stopped/i);
+  assert.ok(!p.act("copy") && !p.act("deliver") && !p.act("guide"));
 });

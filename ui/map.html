@@ -4,8 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Waitdeck map</title>
 <style>
-/* The same dark palette as the inbox. Orange and peach show decisions and input; blue means work, red interruption, green unseen results.
-   The colour runs along the whole branch. A solid plate, on the left, is a thread that waits for you. */
+/* A solid plate marks a thread waiting for you. */
 :root {
   color-scheme: dark;
   --row: #111111; --raise: #1d1d1f; --line: #37373b; --text: #f3f1ed; --soft: #b7b4af;
@@ -98,8 +97,7 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 /*__GUIDE_JS__*/
 const URL_ = "__WAITDECK_URL__", KEY = "__WAITDECK_KEY__";
 
-/* The key never travels: each request is signed with it, and an answer counts only if it is signed too, because another program
-   could have the port. Same sums as src/map/sign.js. Written out here because crypto.subtle does not exist in every frame. */
+/* Sign both ways as in src/map/sign.js. Some frames lack crypto.subtle. */
 const utf8 = (text) => new TextEncoder().encode(text);
 const base64 = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const ROUND = [], START = [];
@@ -133,7 +131,7 @@ function sign(text) {
   const pad = (n) => { const block = new Uint8Array(64).fill(n); utf8(KEY).forEach((v, i) => { block[i] ^= v; }); return block; }; // the key is 43 long
   return base64(sha256(new Uint8Array([...pad(0x5c), ...sha256(new Uint8Array([...pad(0x36), ...utf8(text)]))])));
 }
-/** Asks the service. Throws if the answer is not from who has the key; a 401 cannot be signed and only says that this page is old. */
+/** Only an unsigned 401 can report an expired key. */
 async function call(url, { method = "GET", body = "", signal, ...more } = {}) {
   const stamp = Date.now(), nonce = base64(crypto.getRandomValues(new Uint8Array(16)));
   const proof = sign(`waitdeck-map request\n${method}\n${new URL(url).pathname}\n${stamp}\n${nonce}\n${base64(sha256(utf8(body)))}`);
@@ -148,21 +146,21 @@ const WORDS = {
     yours: (n) => n === 1 ? "1 te toca" : `${n} te tocan`, none: "Nada te espera", going: (n) => `${n} trabajando`, open: (n) => n === 1 ? "1 abierto" : `${n} abiertos`,
     agents: (n) => n === 1 ? "1 subagente" : `${n} subagentes`, review: "revisión cortada, sin repetir", ungrouped: "Sin grupo", close: (n) => `+${n} para cerrar`, less: "Plegar",
     out: (a, t) => t ? `${a} sin cuota hasta ${t}.` : `${a} sin cuota, sin hora de vuelta.`, full: "Ampliar", inline: "Reducir", empty: "No hay hilos abiertos.", loading: "Leyendo tus hilos…",
-    resume: "Retomar", sending: "Enviando…", delivered: "Enviado", failed: "No se pudo enviar", check: "Míralo en el hilo antes de repetir", changed: "El hilo cambió", autoResume: "Se retomará solo",
+    resume: "Retomar", sending: "Enviando…", pendingSteer: "Pendiente en T3 Code", queueHeld: "Cola en pausa", stopped: "Detenido", queued: "En cola", delivered: "Enviado", failed: "No se pudo enviar", check: "Míralo en el hilo antes de repetir", changed: "El hilo cambió", autoResume: "Se retomará solo",
     down: "El servicio del mapa no responde. Pide «abre el mapa» en un hilo y se enciende.", old: "Sin conexión con el servicio: lo que ves puede ser antiguo.", key: "Este mapa es de una instalación anterior. Pide «abre el mapa» otra vez.",
     not_found: "No encuentro T3 Code en este ordenador.", format_changed: "T3 Code ha cambiado su forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer los hilos de T3 Code.", timeout: "Leer los hilos está tardando demasiado.", now: "ahora", tree: "Mapa de hilos" },
   en: { permission: "needs your permission", input: "needs your answer", asks: "asks you", quota: "out of quota, unfinished", cut: "left unfinished", unseen: "finished, not seen", working: "working", done: "finished", unknown: "unknown", new: "not started",
     yours: (n) => `${n} waiting for you`, none: "Nothing waits for you", going: (n) => `${n} working`, open: (n) => `${n} open`,
     agents: (n) => n === 1 ? "1 subagent" : `${n} subagents`, review: "review cut, not repeated", ungrouped: "No group", close: (n) => `+${n} to close`, less: "Fold",
     out: (a, t) => t ? `${a} is out of quota until ${t}.` : `${a} is out of quota, with no return time.`, full: "Expand", inline: "Shrink", empty: "No open threads.", loading: "Reading your threads…",
-    resume: "Resume", sending: "Sending…", delivered: "Sent", failed: "Could not send", check: "Check the thread before retrying", changed: "The thread changed", autoResume: "Will resume automatically",
+    resume: "Resume", sending: "Sending…", pendingSteer: "Pending in T3 Code", queueHeld: "Queue paused", stopped: "Stopped", queued: "Queued", delivered: "Sent", failed: "Could not send", check: "Check the thread before retrying", changed: "The thread changed", autoResume: "Will resume automatically",
     down: "The map's service does not answer. Ask “open the map” in a thread to start it.", old: "No connection to the service: what you see may be old.", key: "This map belongs to an earlier installation. Ask “open the map” again.",
     not_found: "T3 Code is not on this computer.", format_changed: "T3 Code changed how it stores threads and this map does not understand it yet.", unreadable: "The threads of T3 Code cannot be read right now.", timeout: "Reading the threads is taking too long.", now: "now", tree: "Thread map" },
 };
-// Another language comes written in by the program (src/map/mcp.js), from ui/lang/: this page can load nothing.
+// src/map/mcp.js embeds the locale.
 const MORE = {};
 /*__WAITDECK_WORDS__*/
-// Opened as a file in a browser there is no T3 Code around: nothing is told to a parent, and every program is asked for.
+// A standalone file reads all apps without a parent frame.
 const LOOSE = typeof parent !== "undefined" && parent === globalThis;
 const FEED = LOOSE ? new URL("all", URL_) : URL_;
 const LOOSE_WORDS = {
@@ -259,6 +257,7 @@ function threadNode(t) {
   top.append(el("span", "title", t.title), el("span", "state", `${t.app ? `${t.app} · ` : ""}${w()[t.state]}`));
   node.append(el("span", "since", ago(t.since)), top);
   const said = el("div", "said", [t.agents && w().agents(t.agents), t.line].filter(Boolean).join(" · "));
+  if (t.queued) said.prepend(el("span", "flag", t.queueHeld ? w().queueHeld : w().queued), said.textContent ? " · " : "");
   if (t.reviewCut) said.prepend(el("span", "flag", w().review), t.agents || t.line ? " · " : "");
   if (said.textContent) node.append(said);
   const row = el("div", `thread-row${t.yours ? " yours" : ""}`);
@@ -353,7 +352,7 @@ function draw(force) {
   if (focus) [...document.querySelectorAll("[data-key]")].find((e) => e.dataset.key === focus)?.focus({ preventScroll: true });
   branches(); size();
 }
-/** Curves from each project to its groups and from each group to its threads. The ones that lead to what waits for you are thicker, and go on top. */
+/** Draw the paths that need attention last. */
 function branches() {
   const tree = $("tree"), base = tree.getBoundingClientRect(), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("aria-hidden", "true"); tree.querySelector("svg")?.remove();
@@ -380,7 +379,7 @@ function size() { const height = Math.ceil(document.body.getBoundingClientRect()
 let width = 0;
 new ResizeObserver(() => { if (innerWidth !== width) { width = innerWidth; if (data) branches(); } size(); }).observe(document.body);
 
-/* What the button said counts until the thread moves on. "Changed" moves on once: it is told next to the thread as it is now. */
+/* Show "Changed" for one extra revision. */
 function forget() {
   const threads = new Map(data.projects.flatMap((p) => p.groups).flatMap((g) => g.threads).map((t) => [t.id, t]));
   for (const [id, was] of resumes) {
@@ -406,7 +405,7 @@ async function resumeThread(id, rev) {
     else if ([400, 403, 413, 415, 425].includes(res.status)) status = "failed"; // not 401: it is not signed, so it proves nothing
     else if (res.ok) {
       const { result, detail } = res.json();
-      if (result === "delivered" || result === "queued") status = "delivered";
+      if (result === "delivered" || result === "queued") status = result;
       else if (detail === "send_failed" || detail === "invalid_reply") status = "failed";
     }
   } catch { /* The service may already have sent it. */ }

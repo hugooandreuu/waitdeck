@@ -91,6 +91,7 @@ test("resuming rechecks the visible thread, its queue, account and revision agai
   f.enabled = true;
   const body = await f.body();
   for (const rows of [[], [interrupted({ closed: true })], [interrupted({ queued: true })],
+    [interrupted({ stopped: true })], [interrupted({ pendingSteer: true })],
     [interrupted({ state: "working" })], [interrupted({ moment: "new" })],
     [interrupted({ title: "Mapa" }, { pinned: true })], [interrupted({}, { nextAccount: "other" })],
     [interrupted(), thread("helper", { state: "waiting_input", parentId: "t3:cut" })],
@@ -578,6 +579,11 @@ test("the map renders a sibling resume action, keeps it held, and remembers each
   handlers.keyup({ key: "Enter", target: make("body") });
   timers.shift()();
   assert.equal(run("held"), false);
+  arrive([interrupted({ moment: 7 })]);
+  click();
+  await settle({ ok: true, json: () => ({ result: "queued" }) });
+  assert.equal(action().textContent, "Queued");
+  assert.equal(action().attrs["aria-disabled"], "true");
 });
 
 const ID = "11111111-2222-4333-8444-555555555555";

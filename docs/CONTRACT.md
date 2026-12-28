@@ -47,7 +47,10 @@ export default {
   parentId,                      // id of the session that launched it, or null
   openUrl,                       // link that opens it in its app, or null
   closed,                        // archived/settled in its app; for Claude Code and Codex also: not open and untouched for 2 days
-  queued,                        // there is an unsent queued message
+  queued,                        // T3 reports at least one queued run
+  queueHeld,                     // T3 only. At least one queued run is paused
+  pendingSteer,                  // T3 only. An instruction to the latest run is still pending
+  stopped,                       // T3 only. A completed interrupt request belongs to the latest run
   reply: "now"|"queued"|"none",
   turns: [{ asked, startedAt, endedAt, state: "working"|"done"|"cut", answer }],   // oldest first, last 12, asked/answer max 1500 chars
   activity: null | { code: "edit"|"command"|"search_files"|"search_web"|"subagent"|"thinking"|"compacting"|"writing"|"tool"|"starting", detail: string|null },
@@ -66,7 +69,7 @@ export default {
 { level: 3|2|1|0|null,   // 3 urgent, 2 waiting for you, 1 no rush, 0 finished and asks nothing, null = working or unknown
   code, due: "YYYY-MM-DD"|null, quote: string }   // quote = the paragraph that asks, clean text, max 280 chars
 ```
-Codes: `permission, input, cut_quota, cut_connection, cut, queued_unsent, confirm, approval, decide, your_step, needs_something, tell, question, overdue, due_today, due_tomorrow, due_on, none, working, unknown`.
+Codes: `permission, input, cut_quota, cut_connection, cut, queued_unsent, pendingSteer, confirm, approval, decide, your_step, needs_something, tell, question, overdue, due_today, due_tomorrow, due_on, none, working, unknown`.
 Urgency is a reading aid: it never triggers an action.
 
 ## Questions: `readAsks(session, now) -> Ask[]` (`src/core/asks.js`)
@@ -119,9 +122,11 @@ The default v2 catalog is empty. The page accepts a manually selected JSON file 
 - `GET /` and the `ui/` files: no token, no private data in them.
 - `GET /api/state` -> `{ version, run, generatedAt, demo, repliesEnabled, adapters: [{ id, name, found, detail, error: null|code }], sessions: [...], advice: [...] }`
   - each session: the fields above **minus** `edits` and `moment`, plus `rev`, `urgency`, `asks` and `children: [{ id, title, state, model, since }]`. Sessions with a `parentId` that exists in the list are only sent as `children`.
+  - A session may include `turnReceipt: "delivered" | "queued"` after an explicit reply through this server. Each tab sees the receipt on its next read while the session ID, revision and server run still match. No attempt ID or draft is added. A pending attempt, a timeout and an ambiguous failure do not count as a confirmed receipt. Absence of the field does not prove a message was never sent. Copies are local to the tab.
   - `run` is new every time the server starts, because the tries it remembers start again with it.
   - `rev` names the moment of the session a reply answers (state, last turn, last text and `moment`). It changes when the agent moves on; while it works, the text it is writing does not count.
 - `POST /api/send` `{ id, text, attempt?, rev?, run? }` -> `{ result, detail }`. With a `run` that is not this server's, it is a 409 `changed`: the page has to look again, because the tries of the server before are not known here. With a `rev` that is no longer the one on disk, read again for the occasion, it is a 409 `changed` and nothing goes out. If that last look fails, nothing goes out either. The page always sends the `rev` the answer was written for, also when it asks again. The same `attempt` twice is sent once, for as long as the server runs; with another `id` or `text` it is a 409, and one that surely did not go out can be tried again. 403 unless started with `--allow-replies`.
+- For T3, `delivered` means the CLI said `Sent`. It confirms submission to T3. `queued` means the CLI said `Queued`. Neither confirms provider receipt, execution or a result. Hold changes, pending instructions and Stop participate in the revision check. The map also distinguishes `queued`, `queueHeld`, `pendingSteer` and `stopped` without offering resume.
 - `POST /api/receipt` takes `{ id, attempt, rev, run }` with the same authorization, origin, content type and reply opt-in as `/api/send`. It waits for the matching attempt and returns its result without message text. A mismatch or missing attempt returns 404. This endpoint never creates a try. After reload the page checks outstanding CLI attempts on the same server run only. A CLI receipt remains stable even for a definite failure. Retrying requires a fresh attempt.
 - For a CLI reply with a current run, revision and attempt, the page requests `Prefer: respond-async`. A 202 `{"result":"pending"}` on either endpoint means the outcome is still unknown. The page polls only `/api/receipt` every 2.5 seconds while pending. A 404 `unknown_session` from the last check means nothing went out. A 404 `unknown_attempt` proves nothing about delivery.
 - During a CLI turn only the destination session is busy. The page advances after the last preflight check, and counts the reply as sent only after confirmation. The Codex setup deadline is two minutes. After turn acknowledgement, Codex has a separate 30-minute limit. Claude print mode has the same 30-minute limit from launch.

@@ -2,7 +2,7 @@ MORE.pl = { permission: "czeka na twoją zgodę", input: "czeka na twoją odpowi
   yours: (n) => n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? `${n} czekają na ciebie` : `${n} czeka na ciebie`, none: "Nic na ciebie nie czeka", going: (n) => `${n} w toku`, open: (n) => `otwarte: ${n}`,
   agents: (n) => n === 1 ? "1 podagent" : `${n} podagentów`, review: "przegląd przerwany, niepowtórzony", ungrouped: "Bez grupy", close: (n) => `+${n} do zamknięcia`, less: "Zwiń",
   out: (a, t) => t ? `${a}: limit wyczerpany do ${t}.` : `${a}: limit wyczerpany, nie wiadomo do kiedy.`, full: "Powiększ", inline: "Zmniejsz", empty: "Brak otwartych wątków.", loading: "Czytanie twoich wątków…",
-  resume: "Wznów", sending: "Wysyłanie…", delivered: "Wysłano", failed: "Nie udało się wysłać", check: "Sprawdź w wątku, zanim powtórzysz", changed: "Wątek się zmienił", autoResume: "Wznowi się sam",
+  resume: "Wznów", sending: "Wysyłanie…", pendingSteer: "Oczekuje w T3 Code", queueHeld: "Kolejka wstrzymana", stopped: "Zatrzymano", queued: "W kolejce", delivered: "Wysłano", failed: "Nie udało się wysłać", check: "Sprawdź w wątku, zanim powtórzysz", changed: "Wątek się zmienił", autoResume: "Wznowi się sam",
   down: "Usługa mapy nie odpowiada. Poproś w wątku „otwórz mapę”, a się uruchomi.", old: "Brak połączenia z usługą: to, co widzisz, może być nieaktualne.", key: "Ta mapa pochodzi z wcześniejszej instalacji. Poproś jeszcze raz „otwórz mapę”.",
   not_found: "Na tym komputerze nie ma T3 Code.", format_changed: "T3 Code zapisuje teraz wątki inaczej i ta mapa jeszcze tego nie rozumie.", unreadable: "Nie można teraz odczytać wątków T3 Code.", timeout: "Czytanie wątków trwa zbyt długo.", now: "teraz", tree: "Mapa wątków",
   units: ["min", "godz.", "d"],

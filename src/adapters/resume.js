@@ -126,6 +126,6 @@ function codexTurn({ local, target, startCodex = spawn }, threadId, text) {
         receive(parseJson(line));
       }
     });
-    ask("initialize", { clientInfo: { name: "waitdeck", title: "Waitdeck", version: "0.3.1" } });
+    ask("initialize", { clientInfo: { name: "waitdeck", title: "Waitdeck", version: "0.4.0-beta.1" } });
   });
 }

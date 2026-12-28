@@ -15,6 +15,8 @@ You start five coding agents and look away. An hour later three have finished, a
 
 It works with the T3 Code, Claude Code and Codex sessions you already have. No plugin, no account, no model reading your chats. The agents in these pictures are invented.
 
+To try **0.4.0-beta.1** on this branch, run `node bin/waitdeck.js --demo --port 0`. Filter the local demo by `tide-api` for four questions across two destinations, or by `orchard-shop` to see who edited `gallery.tsx`. All sessions are fictional.
+
 ## Run it
 
 With [Node](https://nodejs.org) 22.15 or newer and Git:
@@ -22,6 +24,7 @@ With [Node](https://nodejs.org) 22.15 or newer and Git:
 ```sh
 npx github:hugooandreuu/waitdeck          # your agents
 npx github:hugooandreuu/waitdeck --demo   # invented ones
+npx github:hugooandreuu/waitdeck --t3-only --port 0   # only T3 Code, read-only on a free port
 ```
 
 There is nothing to configure: it finds the agents you already use.

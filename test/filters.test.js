@@ -65,7 +65,7 @@ test("project filter scopes invitation, besides list, round queue, roundEnd, bot
 
   const sign = p.find(".sign");
   assert.ok(sign, "invitation is shown for alpha");
-  assert.match(sign.textContent, /1 question from 1 agent/);
+  assert.match(sign.textContent, /1 question · 1 destination/);
   assert.match(sign.textContent, /Alpha Ask/);
   assert.doesNotMatch(sign.textContent, /Beta Ask/);
   assert.match(sign.querySelector(".then")?.textContent ?? "", /Alpha Perm/);
@@ -130,7 +130,7 @@ test("search filter scopes invitation, 'a' key, round queue and zero-match view"
   const p = await world(sessions).open();
   p.type("#q", "billing");
 
-  assert.match(p.find(".sign")?.textContent ?? "", /1 question from 1 agent/);
+  assert.match(p.find(".sign")?.textContent ?? "", /1 question · 1 destination/);
   assert.match(p.find(".sign")?.textContent ?? "", /Billing checkout/);
   assert.doesNotMatch(p.find(".sign")?.textContent ?? "", /Welcome emails/);
   assert.equal(p.find("nav.bar")?.textContent ?? null, null);

@@ -246,12 +246,14 @@ export function readUrgency(session, now = Date.now()) {
   const { state, stateReason } = session;
   if (state === "waiting_permission") return urgency(3, "permission", lastParagraph(text));
   if (state === "waiting_input") return urgency(3, "input", lastParagraph(text));
+  if (session.pendingSteer) return urgency(null, "pendingSteer");
+  if (session.stopped) return urgency(null, "cut");
+  if (session.queued && state !== "working") return urgency(2, "queued_unsent");
   if (state === "error") {
     const code = stateReason === "quota" ? "cut_quota" : stateReason === "connection" ? "cut_connection" : "cut";
     return urgency(2, code, lastParagraph(text));
   }
-  if (state === "working") return urgency(null, "working"); // a queued message goes out by itself when it finishes
-  if (session.queued) return urgency(2, "queued_unsent", lastParagraph(text));
+  if (state === "working") return urgency(null, "working");
   if (state !== "done") return urgency(null, "unknown");
 
   const written = new Date(session.lastActivityAt ?? now);

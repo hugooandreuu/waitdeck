@@ -12,6 +12,7 @@ See every coding agent you have running and what each one needs from you.
 
   waitdeck                   open the deck in your browser
   waitdeck --demo            the same with invented sessions
+  waitdeck --t3-only         load T3 Code sessions only
   waitdeck --allow-replies   let the page send replies to T3 Code
   waitdeck --allow-replies --resume-here
                             also resume finished Claude Code and Codex CLI chats
@@ -33,6 +34,7 @@ try {
   options = parseArgs({
     allowNegative: true,
     options: {
+      "t3-only": { type: "boolean", default: false },
       demo: { type: "boolean", default: false }, "allow-replies": { type: "boolean", default: false },
       "resume-here": { type: "boolean", default: false },
       open: { type: "boolean", default: true }, port: { type: "string", default: "4747" },
@@ -49,20 +51,21 @@ const port = Number(options.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) fail("--port must be a number between 0 and 65535.");
 
 const { createWaitdeck } = await import("../src/server.js");
-const { adapters } = await import("../src/adapters/index.js");
+const { adapters: available } = await import("../src/adapters/index.js");
+const adapters = options["t3-only"] ? available.filter(a => a.id === "t3") : available;
 const { run } = await import("../src/adapters/util.js");
 const { demoSessions } = await import("../src/demo.js");
 
 const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run,
   claudeHome: process.env.CLAUDE_CONFIG_DIR, codexHome: process.env.CODEX_HOME };
-if (options["resume-here"] && !options.demo) {
+if (options["resume-here"] && !options.demo && !options["t3-only"]) {
   const { localTools } = await import("../src/adapters/resume.js");
   env.local = localTools(process.cwd(), process.env.PATH, env.home);
   console.log(`Resume here: ${env.local.cwd} (${["claude", "codex"].filter(k => env.local[k]).join(", ") || "no native CLI found"}). Close chats elsewhere before replying. This may use quota.`);
 }
 const demo = options.demo && {
   adapters: adapters.map(({ id, name }) => ({ id, name, found: true, detail: null, error: null })),
-  sessions: demoSessions,
+  sessions: options["t3-only"] ? now => demoSessions(now).filter(s => s.harness === "t3") : demoSessions,
 };
 const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"], demo: demo || null });
 

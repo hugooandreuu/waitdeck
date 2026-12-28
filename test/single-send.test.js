@@ -275,3 +275,27 @@ test("a known failure allows a retry even with an accented home path", async (t)
   assert.equal((await deck.send("two")).result, "delivered");
   assert.equal(w.sent.length, 2);
 });
+
+test("all tabs see only a confirmed receipt for the exact revision until the agent moves", async (t) => {
+  for (const result of ["queued", "delivered", "failed"]) {
+    const w = world(t);
+    w.rows = [thread("one", { state: "done", lastText: "Should I publish this?" })];
+    const deck = await round(t, w);
+    const first = await deck.state();
+    const g = held(w), post = deck.send("test-attempt", { text: "private synthetic draft" });
+    await g.started;
+    assert.equal((await deck.state()).turnReceipt, undefined);
+    g.release({ result, detail: result === "failed" ? "check_thread_before_retry" : null });
+    await post;
+    const after = await deck.state();
+    assert.equal(after.rev, first.rev);
+    assert.equal(after.turnReceipt, result === "failed" ? undefined : result);
+    assert.doesNotMatch(JSON.stringify(after), /private synthetic draft|test-attempt/);
+    w.rows = [thread("two", { state: "done", lastText: "Should I archive this?" })];
+    w.env.now = () => NOW + 10000;
+    const next = await deck.state();
+    assert.notEqual(next.rev, first.rev);
+    assert.equal(next.turnReceipt, undefined);
+    assert.equal(w.sent.length, 1);
+  }
+});
