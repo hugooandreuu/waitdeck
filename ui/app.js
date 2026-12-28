@@ -28,7 +28,7 @@
   }
 
   const BLOCKED = new Set(["waiting_permission", "waiting_input"]);
-  const mark = (s) => `${s.state}|${s.since ?? ""}`;
+  const mark = (s) => s.rev || `${s.state}|${s.since ?? ""}`;
 
   // What the page shows for a session: the server's reading, plus two things only the page knows:
   // a helper that is stuck (its parent has to surface it) and what the person has corrected by hand.
@@ -72,7 +72,7 @@
   function matches(s, q, appName) {
     const words = fold(q).split(/\s+/).filter(Boolean);
     if (!words.length) return true;
-    const hay = fold([s.title, s.project, appName, s.model, s.branch, ...s.turns.map((t) => t.asked), ...s.children.map((c) => c.title)].filter(Boolean).join("\n"));
+    const hay = fold([s.title, s.project, appName, s.model, s.branch, ...s.asks.map((q) => q.text), ...s.turns.map((t) => t.asked), ...s.children.map((c) => c.title)].filter(Boolean).join("\n"));
     return words.every((w) => hay.includes(w));
   }
 
@@ -342,8 +342,9 @@
   function sign(v) {
     const Q = pending(v);
     if (Q.length) return invitation(v, Q);
-    const W = v.all.filter((x) => x.b === "waiting"), k = v.all.filter((x) => x.b === "working").length;
-    if (!W.length) return h("section.sign.calm", { k: "sign", "aria-label": T.first }, h("div.first", null, h("div.say", null, h("h2", null, T.calm), h("p", null, k ? T.calmWorking(k) : T.calmIdle))));
+    if (!v.near.length) return null;
+    const W = v.near.filter((x) => x.b === "waiting" && (x.r.blocked || (!S.sending.has(x.s.id) && !told(x.s)))), k = v.near.filter((x) => x.b === "working").length;
+    if (!W.length) return v.near.some((x) => x.b === "waiting") ? null : h("section.sign.calm", { k: "sign", "aria-label": T.first }, h("div.first", null, h("div.say", null, h("h2", null, T.calm), h("p", null, k ? T.calmWorking(k) : T.calmIdle))));
     const [{ s, r }, ...rest] = W, [n, u] = figure(now() - waitStart(s, r), T), quote = r.quote || gist(s.lastText);
     return h("section.sign", { k: "sign", class: `l${r.level}`, "aria-label": T.first },
       h("div.first", { "data-act": "reveal", "data-id": s.id },
@@ -360,7 +361,9 @@
   function adviceText(a) {
     const e = a.evidence ?? {}, one = findAny(a.sessionIds?.[0]), app = appName(one?.harness ?? String(a.sessionIds?.[0] ?? "").split(":")[0]);
     const reset = Number.isFinite(ms(e.resetsAt)) ? T.resetsAt(clock(e.resetsAt), dur(ms(e.resetsAt) - now(), T)) : "";
-    return T.adv[a.code]?.({ ...e, app, reset, file: baseName(e.path), wait: dur((e.minutes ?? 0) * MIN, T), others: e.others ?? a.others ?? 0 });
+    // The total for other long waits covers all projects. Omit it when the inbox is filtered.
+    const others = a.code === "waiting_long" && (S.project || S.agent || S.q) ? 0 : e.others ?? a.others ?? 0;
+    return T.adv[a.code]?.({ ...e, app, reset, file: baseName(e.path), wait: dur((e.minutes ?? 0) * MIN, T), others });
   }
   function findAny(id) {
     for (const s of arr(S.data?.sessions)) { if (s.id === id) return s; const c = arr(s.children).find((c) => c.id === id); if (c) return { ...c, harness: c.harness ?? s.harness, parent: s.id }; }
@@ -378,14 +381,18 @@
       button("mute", { "data-id": a.id, "aria-label": T.muteLabel(text[0]) }, T.mute));
   }
   function adviceList(v) {
-    const waiting = new Set(v.all.filter((x) => x.b === "waiting").map((x) => x.s.id));
+    const list = v.near;
+    const near = new Set(list.flatMap((x) => [x.s.id, ...x.s.children.map((c) => c.id)]));
+    const waiting = new Set(list.filter((x) => x.b === "waiting").map((x) => x.s.id));
     // The longest wait is already on the sign and in the cards, so it goes last; and it goes away if you marked it as done.
-    const L = arr(S.data?.advice).filter((a) => a && T.adv[a.code] && (a.code !== "waiting_long" || waiting.has(a.sessionIds?.[0])))
+    const L = arr(S.data?.advice).filter((a) => a && T.adv[a.code]
+      && (!arr(a.sessionIds).length || arr(a.sessionIds).some((id) => near.has(id)))
+      && (a.code !== "waiting_long" || waiting.has(a.sessionIds?.[0])))
       .sort((a, b) => (a.code === "waiting_long") - (b.code === "waiting_long") || (b.severity === "act") - (a.severity === "act"));
-    return { live: L.filter((a) => !isMuted(a.id)), muted: L.filter((a) => isMuted(a.id)).length };
+    return { live: L.filter((a) => !isMuted(a.id)), muted: L.filter((a) => isMuted(a.id)) };
   }
   function adviceBlock(A) {
-    if (!A.live.length && !A.muted) return null;
+    if (!A.live.length && !A.muted.length) return null;
     const some = S.allAdvice ? A.live : A.live.slice(0, 2), more = A.live.length - some.length;
     return h("section.advice", { k: "advice", class: S.notesOpen ? "expanded" : "", "aria-labelledby": "adv" },
       h("h2", { id: "adv" }, h("span.only-wide", null, T.advice),
@@ -393,7 +400,7 @@
       h("ul", null, some.map((a) => adviceRow(a))),
       h("p.more", null,
         A.live.length > 2 && button("advice", { "aria-expanded": String(S.allAdvice), k: "more" }, S.allAdvice ? T.lessAdvice : T.moreAdvice(more)),
-        A.muted > 0 && button("unmute", { k: "unmute" }, T.unmute(A.muted))));
+        A.muted.length > 0 && button("unmute", { k: "unmute" }, T.unmute(A.muted.length))));
   }
 
   /* The ruler and the timeline of a card */
@@ -455,6 +462,7 @@
     const said = b === "waiting" ? r.quote || gist(s.lastText) : gist(s.lastText);
     const act = w && (s.activity && T.activity[s.activity.code] ? T.activity[s.activity.code](s.activity.detail) : T.working);
     const draft = !open && str(S.drafts.get(s.id)).trim();
+    const dealt = !open && b === "waiting" && !r.blocked && told(s);
     return h("article.card", { k: s.id, "data-id": s.id, class: `${b} ${b === "waiting" ? `l${r.level}` : ""} ${open ? "open" : ""} ${slim ? "slim" : ""}`, "aria-labelledby": id },
       h("div.head", { "data-act": "toggle", "data-id": s.id, k: "head" },
         h("div.stub", null, h("p", null, h("b", null, n), " ", h("span", null, u)), h("em", null, word)),
@@ -463,7 +471,7 @@
           slim ? h("p.said", null, said)
             : [b === "waiting" ? h("p.why", null, reason(r, s)) : w ? h("p.why", null, act) : b === "unknown" ? h("p.why", null, T.reason.unknown) : null,
               said && h("p.said", null, said), w && steps(s)],
-          h("p.meta", null, [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length), ...(slim ? [] : facts(s))].filter(Boolean).map((f) => h("span", null, f)), draft && h("span.draft", null, T.draft))),
+          h("p.meta", null, [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length), ...(slim ? [] : facts(s))].filter(Boolean).map((f) => h("span", null, f)), S.sending.has(s.id) ? h("span", null, T.sending) : dealt && h("span", null, T.round.how[dealt]), draft && h("span.draft", null, T.draft))),
         timeline(x, span, slim)),
       open && detail(x));
   }
@@ -480,7 +488,7 @@
         on && h("div.answer", null, more ? markdown(more).map(node) : h("p", null, open ? T.noAnswerYet : T.noAnswer)));
     });
     const done = s.tasks.filter((t) => t.status === "completed").length, q = s.quota;
-    const mine = adviceList({ all: [x] }).live.filter((a) => arr(a.sessionIds).includes(s.id) && a.code !== "waiting_long");
+    const mine = adviceList({ near: [x] }).live.filter((a) => arr(a.sessionIds).includes(s.id) && a.code !== "waiting_long");
     const so = [...facts(s), s.compactions > 0 && T.compactions(s.compactions)].filter(Boolean);
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
     const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed";
@@ -519,9 +527,9 @@
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
   function leftover(s) {
     const rec = S.said[s.id], lost = [...arr(rec?.lost)];
-    if (rec && !s.asks.length) {
+    if (rec && (!s.asks.length || recordOf(s)?.cardHow)) {
       for (const q of arr(rec.asks)) { const a = !usedUp(rec, q) && answerText(q, rec.a[q.id], rec.lang); if (a) lost.push({ q: q.text, a }); }
-      if (rec.text && !DONE.has(rec.how)) lost.push({ q: T.round.yourReply, a: rec.text });
+      if (rec.text && rec.text !== rec.spent && !DONE.has(rec.how)) lost.push({ q: T.round.yourReply, a: rec.text });
     }
     return lost.length > 0 && lostList(lost, s.id);
   }
@@ -546,7 +554,7 @@
   }
 
   function bottom(v) {
-    const W = v.all.filter((x) => x.b === "working");
+    const W = v.near.filter((x) => x.b === "working");
     return W.length > 0 && h("nav.bar", { k: "bar", class: S.barOpen ? "expanded" : "", "aria-label": T.workingNow(W.length) },
       h("b", null, h("span.only-wide", null, T.workingNow(W.length)), button("barOpen", { class: "only-narrow fold", "aria-expanded": String(S.barOpen) }, T.workingNow(W.length))), h("ul", null, W.map(({ s }) => h("li", { k: s.id }, button("reveal", { "data-id": s.id }, h("span.name", null, s.title), h("span", null, [ago(s.since), s.activity && T.activity[s.activity.code]?.(s.activity.detail)].filter(Boolean).join(", ")))))));
   }
@@ -577,15 +585,33 @@
   const recordOf = (s) => { const r = S.said[s.id]; return r?.sig === sigOf(s) ? r : null; };
   // A demo starts again on every visit, but what was written in it is not lost.
   const keepSaid = () => temp.keep("round", demoMode() ? Object.fromEntries(Object.entries(S.said).map(([id, { how, ...rec }]) => [id, rec])) : S.said);
-  const pending = (v, first) => roundOf(v.all, { first, skip: (s) => s.id !== first && !!recordOf(s)?.how });
+  // What was copied is used up question by question; a turn sent or queued is done with as a whole.
+  const openAsks = (s) => (s.all ?? s.asks).filter((q) => !recordOf(s)?.a[q.id]?.used);
+  // How the turn on screen was dealt with, or null while something in it is still to be answered.
+  function handled(s) {
+    const rec = recordOf(s);
+    if (!rec) return null;
+    if (rec.cardHow) return rec.cardHow;
+    if (rec.how && rec.how !== "copied") return rec.how;
+    const n = openAsks(s).length;
+    return n === (s.all ?? s.asks).length ? rec.how ?? null : n ? null : "copied";
+  }
+  const told = (s) => { const how = handled(s); return DONE.has(how) ? how : null; };
+  function pending(v, first) {
+    const skip = (s) => {
+      const how = handled(s);
+      return S.sending.has(s.id) || (!!how && (s.id !== first || how === "sent" || how === "queued"));
+    };
+    return roundOf(v.near, { first, skip }).map((x) => ({ ...x, s: { ...x.s, all: x.s.asks, asks: openAsks(x.s) } }));
+  }
   const countAsks = (list) => list.reduce((n, x) => n + (x.s ?? x).asks.length, 0);
 
   // The language to answer in. A long answer reaches the page cut to its start, which may be all code: its questions were read whole.
   const spokenIn = (s) => langOf(s.lastText) ?? langOf(arr(s.asks).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]).join("\n"));
   function strip({ s, r }) {
-    return { id: s.id, sig: sigOf(s), asks: s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: s.project, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
+    return { id: s.id, sig: sigOf(s), asks: openAsks(s), all: s.all ?? s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: s.project, branch: s.branch, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
   }
-  const liveOf = (e) => view().all.find((x) => x.s.id === e.id);
+  const liveOf = (e) => view().near.find((x) => x.s.id === e.id);
   // null | "gone" | "working" | "new" | "moved"
   function changed(e) {
     const x = liveOf(e), s = x?.s;
@@ -595,10 +621,10 @@
   }
   const DONE = new Set(["sent", "queued", "demo", "copied"]); // what was written has served its purpose
   // A question skipped, or left without confirming, was not in the reply: what was written in it is still the person's.
-  const usedUp = (rec, q) => { const a = rec.a[q.id]; return DONE.has(rec.how) && (!a || (a.ok && !a.skip)); };
+  const usedUp = (rec, q) => { const a = rec.a[q.id]; return !!a?.used || (DONE.has(rec.how) && (!a || (a.ok && !a.skip))); };
   // If the agent has written again, the same question may mean something else now: what was written is kept, but it has to be confirmed again.
   function record(e) {
-    const old = S.said[e.id], rec = { sig: e.sig, a: {}, asks: e.asks, lang: e.lang };
+    const old = S.said[e.id], rec = { sig: e.sig, a: {}, asks: e.all ?? e.asks, lang: e.lang };
     if (old?.sig === e.sig) return old;
     const lost = [...arr(old?.lost)];
     if (old) {
@@ -613,7 +639,7 @@
   const answerOf = (e, ask) => (record(e).a[ask.id] ??= {});
   const answered = (e, ask) => { const a = answerOf(e, ask); return a.ok && !a.skip && answerText(ask, a, e.lang) ? a : null; };
   const anyAnswered = (e) => e.asks.some((ask) => answered(e, ask));
-  const madeText = (e) => composeReply(e.asks.map((ask) => ({ ask, answer: answered(e, ask) })), e.lang ?? S.lang);
+  const madeText = (e) => composeReply((e.all ?? e.asks).map((ask) => ({ ask, answer: e.asks.some((q) => q.id === ask.id) ? answered(e, ask) : null })), e.lang ?? S.lang);
   // The answers behind a text edited by hand, whatever the language of the page.
   const baseOf = (e) => JSON.stringify(e.asks.map((ask) => { const a = answered(e, ask); return a && [ask.id, a.option, a.yes, a.done, a.text]; }));
   const olderTry = (e) => { const t = S.attempts[e.id]; return !!t && t.rev !== e.sig; }; // it answered something from before
@@ -627,7 +653,7 @@
     const rec = record(e);
     return rec.text != null && rec.base === baseOf(e) ? rec.text : madeText(e); // what you edited by hand lasts until you change an answer
   }
-  const OVER = new Set(["sent", "queued", "demo", "gone"]); // nothing left to go back to
+  const OVER = new Set(["sending", "sent", "queued", "demo", "gone"]); // nothing left to go back to
   // The agent has moved on: its reply can be taken by hand, but no longer sent. Unless a try is in doubt, which can still be asked about.
   const onlyCopy = (e) => !S.round.busy && !!changed(e) && !doubtIn(e);
   // A try in doubt that can no longer be asked about: only the person can tell whether it arrived.
@@ -635,12 +661,17 @@
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
   function startRound(first) {
-    const list = pending(view(), first);
+    const v = view(), again = v.near.find((x) => x.s.id === first)?.s;
+    // Answering again a turn that was copied in full is asked for by hand: everything in it opens once more.
+    if (again && handled(again) === "copied") for (const a of Object.values(recordOf(again).a)) delete a.used;
+    const list = pending(v, first);
     if (!list.length) return;
     for (const { s } of list) {
       const rec = recordOf(s);
       if (!rec) continue;
       delete rec.how;
+      // A text written by hand that was copied does not come back over what is left.
+      if (rec.text != null && rec.text === rec.spent && Object.values(rec.a).some((a) => a.used)) { delete rec.text; delete rec.base; }
       for (const a of Object.values(rec.a)) delete a.skip; // a new round asks again what was skipped
     }
     S.round = { queue: list.map(strip), at: 0, pos: 0, dir: "on", full: false, note: null, hint: "", busy: null, from: first ?? null };
@@ -692,9 +723,19 @@
     goTo(at, at === R.at ? R.pos - 1 : anyAnswered(R.queue[at]) ? R.queue[at].asks.length : R.queue[at].asks.length - 1, "back");
   }
   function say(text) { S.round.hint = text; render(); live.textContent = text; }
+  // Editing after Back reopens this batch only. Earlier copies in the same turn stay used.
+  function reopenCopy(e) {
+    if (e.how !== "copied") return;
+    const rec = record(e);
+    e.how = null;
+    delete rec.how;
+    delete rec.spent;
+    for (const q of e.asks) delete answerOf(e, q).used;
+  }
   function choose(v) {
     const { R, e, ask } = here();
     if (!ask) return;
+    reopenCopy(e);
     const a = answerOf(e, ask), k = { choice: "option", yesno: "yes", todo: "done" }[ask.kind], to = ask.kind === "choice" ? Number(v) : v === "yes" || v === "done";
     if (a[k] === to) delete a[k]; else a[k] = to;
     delete a.skip; R.hint = "";
@@ -711,6 +752,7 @@
   function skip() {
     const { e, ask } = here();
     if (!ask) return;
+    reopenCopy(e);
     Object.assign(answerOf(e, ask), { skip: true, ok: false }); // what was written stays, in case you come back
     keepSaid(); forward();
   }
@@ -725,6 +767,10 @@
   }
   function finish(e, how, text) {
     e.how = record(e).how = how;
+    if (how === "copied") {
+      for (const ask of e.asks) { const a = answered(e, ask); if (a) a.used = true; }
+      record(e).spent = record(e).text;
+    }
     keepSaid(); nextAgent({ text });
   }
   // A try in doubt that is not what this round has written: from an earlier question, or from the box of the card.
@@ -751,15 +797,43 @@
     if (text.length > MAX_REPLY) return say(T.tooLong);
     if (demoMode()) return finish(e, "demo", T.round.demoSent);
     if (!checkResume(s)) return;
+    const run = S.data.run;
     R.busy = "send"; R.hint = ""; keepSaid(); render();
     await load(); // a last look, so that it does not go out on top of something the agent has just said
     let got = "";
-    if (!S.problem && (doubt ? doubtOf(e.id) === "retry" : !changed(e))) got = await post(e.id, text, e.sig, true); // the server may have started again meanwhile
+    const current = sessionOf(e.id);
+    if (!S.problem && S.data.run === run && current && canReply(current) && (doubt ? doubtOf(e.id) === "retry" : !changed(e))) {
+      if (native(s)) return sendCli(R, e, s, text);
+      got = await post(e.id, text, e.sig, true);
+    }
     if (got === "changed") await load(); // so that the page shows what it says now
     R.busy = null;
     if (got === "sent" || got === "queued") { settled(e, got, other, t); load(); return; }
     say(doubtOf(e.id) && got !== "token" && got !== "forbidden" ? unknown(e) : got && got !== "changed" ? sendTrouble(got, app) : S.problem ? T.sendFailed : T.round.changedNow);
     document.getElementById("rq")?.focus({ preventScroll: true }); // never back on the button: an Enter still held down would press it
+  }
+  async function sendCli(R, e, s, text) {
+    // Waiting for a CLI receipt can take an entire turn. Only this session stays busy.
+    S.sending.add(e.id);
+    S.notes.delete(e.id);
+    const receipt = post(e.id, text, e.sig, true);
+    R.busy = null;
+    e.how = "sending";
+    const note = { text: e.title + " · " + T.sending };
+    nextAgent(note);
+    const got = await receipt;
+    S.sending.delete(e.id);
+    const ok = got === "sent" || got === "queued";
+    e.how = ok ? got : doubtOf(e.id) ? "unknown" : "left";
+    if (ok && S.said[e.id]?.sig === e.sig) {
+      S.said[e.id].how = got;
+      keepSaid();
+    }
+    const message = ok ? T.round.sentTo(e.title) : e.title + " · " + (doubtOf(e.id) ? unknown(s) : sendTrouble(got, appName(s.harness)));
+    if (R.note === note) R.note = { text: message };
+    if (!ok) S.notes.set(e.id, { bad: true, text: message });
+    render();
+    if (ok || got === "changed") load();
   }
   async function copyReply(open) {
     const { R, e, ask } = here();
@@ -788,8 +862,8 @@
 
   // The sign when there are questions: how many, from whom, and the first of each agent in its own words.
   function invitation(v, Q) {
-    const inRound = new Set(Q.map((x) => x.s.id)), rest = v.all.filter((x) => x.b === "waiting" && (x.r.blocked || (!inRound.has(x.s.id) && !recordOf(x.s)?.how))); // answering its questions does not free a stuck helper
-    const n = countAsks(Q), some = Q.slice(0, 4), begun = Q.some(({ s }) => Object.values(recordOf(s)?.a ?? {}).some((a) => a.ok));
+    const inRound = new Set(Q.map((x) => x.s.id)), rest = v.near.filter((x) => x.b === "waiting" && (x.r.blocked || (!inRound.has(x.s.id) && !S.sending.has(x.s.id) && !handled(x.s)))); // answering its questions does not free a stuck helper
+    const n = countAsks(Q), some = Q.slice(0, 4), begun = Q.some(({ s }) => s.asks.some((q) => recordOf(s)?.a[q.id]?.ok));
     return h("section.sign.asks", { k: "sign", class: [rest.length ? "" : "solo", S.queueOpen && "expanded"].filter(Boolean).join(" "), "aria-label": T.first },
       h("div.first", null,
         h("div.lead", null, h("h2", null, T.round.count(n, Q.length)), button("round", { class: "go-round" }, begun ? T.round.resume : T.round.start(n)), h("p", null, T.round.pitch)),
@@ -807,11 +881,11 @@
   // The questions of a card, loose, with the way into the round from that session.
   function asksOfCard({ s, b }) {
     if (b !== "waiting" || !s.asks.length) return null;
-    const how = recordOf(s)?.how, gone = how === "sent" || how === "queued";
+    const how = handled(s), gone = how === "sent" || how === "queued";
     return h("section.asklist", { k: "asks" }, h("h4", null, T.round.itAsks(s.asks.length)),
       h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
         ask.options.length > 0 && h("ul", null, ask.options.map((o) => h("li", null, o.text, o.recommended && h("em", null, ` ${T.round.recommended}`))))))),
-      gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, how ? T.round.again : T.round.start(s.asks.length)));
+      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, how ? T.round.again : T.round.start(openAsks(s).length)));
   }
 
   function roundTop() {
@@ -826,7 +900,7 @@
 
   function whoLine(e, ask) {
     const due = dueText({ due: ask?.due ?? e.due });
-    return h("p.who2", null, h("strong", null, e.title), h("span", null, [appName(e.harness), e.project].filter(Boolean).join(", ")), h("span", null, waitWords(e)), due && h("strong", null, cap(due)));
+    return h("p.who2", null, h("strong", null, e.title), h("span", null, [appName(e.harness), e.project, e.branch && T.branch(e.branch)].filter(Boolean).join(", ")), h("span", null, waitWords(e)), due && h("strong", null, cap(due)));
   }
   function changeNotice(e) {
     const c = !here().R.busy && changed(e); // while it is going out, that it starts working is the good news
@@ -843,6 +917,8 @@
     before() >= 0 && button("back", { disabled: !!R.busy }, T.round.back),
     button("full", { "aria-expanded": String(R.full), k: "full" }, R.full ? T.round.hideWhole : T.round.showWhole));
 
+  // "This no longer waits for me", only where the card would take it: never over a permission, a stuck helper or news from the agent.
+  const dismissible = (e) => { const x = liveOf(e); return !!x && !x.r.blocked && x.s.state !== "working" && !changed(e) && !doubtIn(e); };
   function questionCard(e, ask) {
     const { R } = here(), a = answerOf(e, ask), { lead, point } = splitLead(ask, e.asks), n = countAsks(R.queue.slice(0, R.at)) + R.pos + 1, total = countAsks(R.queue);
     const row = (v, key, on, name, rest, tag) => button("pick", { "data-v": v, "aria-pressed": String(!!on), k: `p${v}` }, h("kbd", { "aria-hidden": "true" }, key), h("span", null, h("b", null, name), rest && h("span", null, rest)), tag && h("em", null, tag));
@@ -858,7 +934,7 @@
           h("textarea", { id: "ra", "data-act": "answer", rows: "2", maxlength: String(MAX_REPLY), "aria-labelledby": ask.kind === "open" ? "rq" : null, value: str(a.text) })),
         guideSlot(liveOf(e)?.s),
         h("p.hint", { k: "hint" }, R.hint), lostAnswers(e),
-        tools(R, [button("confirm", { class: "send" }, R.pos + 1 < e.asks.length ? T.round.next : T.round.toReply), button("skip", null, T.round.skip)])),
+        tools(R, [button("confirm", { class: "send" }, R.pos + 1 < e.asks.length ? T.round.next : T.round.toReply), button("skip", null, T.round.skip), dismissible(e) && button("dismiss", null, T.markDone)])),
       R.full && fullAnswer(e));
   }
 
@@ -885,8 +961,8 @@
     const { R } = here(), many = (...hows) => R.queue.filter((e) => hows.includes(e.how)).length;
     const skipped = R.queue.filter((e) => e.how !== "gone").flatMap((e) => e.asks.filter((ask) => !answered(e, ask))).length, open = countAsks(pending(view()));
     const parts = [[many("sent", "queued"), T.round.nSent], [many("demo"), T.round.nDemo], [many("copied"), T.round.nCopied], [many("left"), T.round.nLeft], [skipped, T.round.nSkipped], [many("gone"), T.round.nGone]].filter(([n]) => n).map(([n, f]) => f(n));
-    return h("section.over", { k: "over", "data-dir": R.dir }, h("h2", { id: "rq", tabindex: "-1" }, T.round.over), h("p", null, `${cap(parts.join(", "))}.`, many("demo") > 0 && ` ${T.round.demoSent}`),
-      h("ol.pile", null, R.queue.map((e) => h("li", { k: e.id, class: `was-${e.how}` }, h("span.stub", null, T.round.how[e.how] ?? ""), h("b", null, e.title),
+    return h("section.over", { k: "over", "data-dir": R.dir }, h("h2", { id: "rq", tabindex: "-1" }, T.round.over), h("p", null, parts.length ? `${cap(parts.join(", "))}.` : "", many("demo") > 0 && ` ${T.round.demoSent}`),
+      h("ol.pile", null, R.queue.map((e) => h("li", { k: e.id, class: `was-${e.how}` }, h("span.stub", null, e.how === "sending" ? T.sending : e.how === "unknown" ? T.unknown : T.round.how[e.how] ?? ""), h("b", null, e.title),
         h("span", null, e.how === "gone" ? "" : T.round.nOf(e.asks.filter((ask) => answered(e, ask)).length, e.asks.length))))),
       h("div.moves", null, button("leave", { class: "send" }, T.round.toBoard), open > 0 && button("round", null, T.round.stillOpen(open))));
   }
@@ -948,8 +1024,8 @@
     if (!S.data) page.append(trouble() ?? message("loading", T.loading));
     else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo), unsaved(), trouble(), ...roundPage()].filter(Boolean));
     else {
-      const v = view(), W = v.all.filter((x) => x.b === "waiting").length;
-      const ages = v.all.filter((x) => x.b !== "closed").flatMap((x) => x.s.turns.map((t) => now() - (ms(t.endedAt) || ms(t.startedAt)))).filter(Number.isFinite), span = spanFor(Math.max(0, ...ages));
+      const v = view(), W = v.near.filter((x) => x.b === "waiting").length;
+      const ages = v.near.filter((x) => x.b !== "closed").flatMap((x) => x.s.turns.map((t) => now() - (ms(t.endedAt) || ms(t.startedAt)))).filter(Number.isFinite), span = spanFor(Math.max(0, ...ages));
       const cards = deck(v, span), parts = [demo || S.data.demo ? h("p.demo", { k: "demo" }, T.demo) : null, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors()];
       if (!v.all.length) parts.push(empty());
       else parts.push(sign(v), adviceBlock(adviceList(v)),
@@ -982,7 +1058,8 @@
     render();
   }
   function reveal(id) {
-    if (!view().shown.some((x) => x.s.id === id)) Object.assign(S, { filter: "all", project: "", agent: "", q: "" });
+    const v = view();
+    if (!v.shown.some((x) => x.s.id === id)) Object.assign(S, v.near.some((x) => x.s.id === id) ? { filter: "all" } : { filter: "all", project: "", agent: "", q: "" });
     toggle(id, true);
     headOf(id)?.focus({ preventScroll: true });
     cardEl(id)?.scrollIntoView({ block: "start", behavior: glide() });
@@ -1000,7 +1077,7 @@
   function doubtOf(id) {
     const t = S.attempts[id];
     if (!t?.doubt) return null;
-    return (t.run ?? null) === (S.data?.run ?? null) ? t.doubt : "check";
+    return !t.cli && (t.run ?? null) === (S.data?.run ?? null) ? t.doubt : "check";
   }
   function forgetAttempt(id) { delete S.attempts[id]; temp.keep("attempts", S.attempts); }
   // Only a doubt that this server had already answered when they looked can be written over: a try still on its way proves nothing.
@@ -1012,11 +1089,20 @@
   // The draft that has gone out is done with; one that says something else stays.
   function clearDraft(id, t) { if (t && !t.round && str(S.drafts.get(id)) === t.text) writeBox(id, ""); }
   // From the card: what a round had sent is not left there as if it were still to be sent.
-  function arrivedFromCard(id, t) {
+  function arrivedFromCard(id, t, how = "sent") {
     clearDraft(id, t);
+    if (!t.round) {
+      // The card answered this revision, but an independent draft from the round still belongs to the person.
+      const x = view().all.find(({ s }) => s.id === id);
+      if (x?.s.asks.length && sigOf(x.s) === t.rev) {
+        record(strip(x)).cardHow = how;
+        keepSaid();
+      }
+      return;
+    }
     const rec = S.said[id];
     // What was changed after it went out did not go with it.
-    if (t.round && rec?.sig === t.rev && ownText({ id, sig: rec.sig, asks: arr(rec.asks), lang: rec.lang }) === t.text) { rec.how = "sent"; keepSaid(); }
+    if (rec?.sig === t.rev && ownText({ id, sig: rec.sig, all: arr(rec.asks), asks: arr(rec.asks).filter((q) => !rec.a[q.id]?.used), lang: rec.lang }) === t.text) { rec.how = how; keepSaid(); }
   }
   function setDraft(id, text) {
     if (!text) { delete S.draftRevs[id]; S.guided.delete(id); }
@@ -1028,6 +1114,42 @@
   const box = (id) => cardEl(id)?.querySelector("[data-act=draft]");
   function writeBox(id, text) { setDraft(id, text); const t = box(id); if (t) t.value = text; }
 
+  // Allow for CLI startup and the 30-minute turn limit. After a reload, only look up a receipt.
+  const CLI_WAIT = 33 * MIN;
+  // Long generations must not occupy every HTTP/1 connection to the local server.
+  async function receipt(id, t) {
+    const signal = AbortSignal.timeout(CLI_WAIT);
+    const body = JSON.stringify({ id, attempt: t.n, rev: t.rev, run: t.run });
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token}`, Prefer: "respond-async" };
+    for (;;) {
+      const r = await fetch("api/receipt", { method: "POST", headers, body, signal });
+      if (r.status !== 202) return r;
+      await r.json();
+      await new Promise(resolve => setTimeout(resolve, 2500));
+    }
+  }
+  async function recoverReceipt(id, t) {
+    S.sending.add(id);
+    let delivered = false, declined = false;
+    try {
+      const r = await receipt(id, t);
+      const res = await r.json();
+      delivered = r.ok && res?.result === "delivered";
+      declined = (r.status === 404 && res?.error === "unknown_session") || (r.status === 409 && res?.detail === "not_sent") ||
+        (r.ok && (res?.detail === "send_failed" || res?.result === "unsupported"));
+    } catch { /* An unknown receipt stays in doubt. */ }
+    S.sending.delete(id);
+    if (delivered || declined) {
+      if (delivered) arrivedFromCard(id, t);
+      else S.notes.set(id, { bad: true, text: T.sendFailed });
+      forgetAttempt(id);
+    } else {
+      t.doubt = "check";
+      temp.keep("attempts", S.attempts);
+    }
+    render();
+  }
+
   // Sends one text to one session. There is one try per session, from the card or from a round, and until it is settled
   // nothing else goes out to it. One number per try, kept with its text, so that if the page reloads
   // or the connection drops halfway, asking again gives the same answer instead of a second message. Until there is an answer
@@ -1035,7 +1157,7 @@
   // same however many times it is asked. A try that cannot be noted down does not go out: a reload would forget it.
   // -> "sent" | "queued" | "token" | "forbidden" | "changed" | "unknown" | "unsupported" | "unkept" | "failed"
   async function post(id, text, rev, round) {
-    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round, over: S.absent.get(id) }, before = t.doubt;
+    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round, cli: native(sessionOf(id)), over: S.absent.get(id) }, before = t.doubt;
     const settle = (doubt) => { if (!doubt) return forgetAttempt(id), true; t.doubt = doubt; return temp.keep("attempts", S.attempts); };
     if (!settle(before ?? "retry")) {
       if (before) t.doubt = before; else delete S.attempts[id];
@@ -1043,7 +1165,20 @@
     }
     let res = null, code = 0;
     try {
-      const r = await fetch("api/send", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` }, body: JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over }), signal: AbortSignal.timeout(native(sessionOf(id)) ? 140_000 : 60_000) });
+      const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` };
+      if (t.cli) headers.Prefer = "respond-async";
+      const body = JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over });
+      let r = await fetch("api/send", { method: "POST", headers, body, signal: AbortSignal.timeout(60_000) });
+      if (t.cli && r.status === 202) {
+        await r.json();
+        r = await receipt(id, t);
+        if (!r.ok && r.status !== 409) {
+          const problem = await r.json();
+          if (r.status !== 404 || problem?.error !== "unknown_session") return "unknown";
+          settle(null);
+          return "changed";
+        }
+      }
       code = r.status; res = await r.json().catch(() => null);
     } catch { /* told below */ }
     if (!code || (code === 200 && !res?.result)) return "unknown";
@@ -1073,7 +1208,7 @@
     const got = await post(id, text, rev), ok = got === "sent" || got === "queued";
     S.sending.delete(id);
     if (ok) {
-      arrivedFromCard(id, t ?? { text });
+      arrivedFromCard(id, t ?? { text, rev }, got);
       note(got === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
     } else note(got === "unknown" ? unknown(s) : sendTrouble(got, appName(s.harness)), true);
     render();
@@ -1091,7 +1226,7 @@
     render(); box(id)?.focus();
   }
 
-  const ONCE = new Set(["deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine"]); // a double click is still one
+  const ONCE = new Set(["deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine", "dismiss"]); // a double click is still one
   const isMuted = key => Date.now() - S.muted[key] < 30 * DAY;
   let activeGuide = null;
   function guideSlot(s) {
@@ -1130,6 +1265,7 @@
       const area = R ? root.querySelector(ask ? "#ra" : "[data-act=final]") : box(id);
       if (!area || area.readOnly || (area.value && !globalThis.confirm(WaitdeckGuide.words(S.lang).replace))) return false;
       if (R) {
+        reopenCopy(e);
         if (ask) {
           // A proposal never carries an earlier yes, done or option along with it.
           record(e).a[ask.id] = { text };
@@ -1190,7 +1326,7 @@
       store.set("muted", S.muted); render();
       (list.isConnected && list.children[Math.min(i, list.children.length - 1)]?.querySelector("[data-act=mute]") || root.querySelector("[data-act=unmute]"))?.focus({ preventScroll: true });
     },
-    unmute: () => { for (const a of arr(S.data.advice)) delete S.muted[a.id]; store.set("muted", S.muted); render(); root.querySelector("[data-act=mute]")?.focus({ preventScroll: true }); },
+    unmute: () => { for (const a of adviceList(view()).muted) delete S.muted[a.id]; store.set("muted", S.muted); render(); root.querySelector("[data-act=mute]")?.focus({ preventScroll: true }); },
     advice: () => { S.allAdvice = !S.allAdvice; render(); },
     closed: () => { S.showClosed = !S.showClosed; render(); },
     hand: (d) => {
@@ -1202,9 +1338,19 @@
     round: (d) => startRound(d.id),
     pick: (d) => choose(d.v),
     confirm, skip, back, leave, deliver, resync,
+    dismiss: () => {
+      const { R, e } = here();
+      if (R.busy || !dismissible(e)) return;
+      ACT.hand({ id: e.id, v: "done" });
+      R.queue.splice(R.at--, 1); R.full = false;
+      nextAgent();
+    },
     dropLost: (d) => {
       if (!d.id) { delete record(here().e).lost; keepSaid(); render(); return focusRound(); }
-      if (arr(sessionOf(d.id)?.asks).length) delete S.said[d.id].lost; else delete S.said[d.id]; // nothing is asked now: it was all shown there
+      const rec = S.said[d.id], s = sessionOf(d.id);
+      if (s && recordOf(s)?.cardHow) S.said[d.id] = { sig: rec.sig, asks: rec.asks, lang: rec.lang, a: {}, cardHow: rec.cardHow };
+      else if (arr(s?.asks).length) delete rec.lost;
+      else delete S.said[d.id];
       keepSaid(); render(); headOf(d.id)?.focus({ preventScroll: true });
     },
     copy: () => copyReply(false),
@@ -1231,9 +1377,10 @@
     const { act, id } = ev.target.dataset;
     if (act === "search") setFilter({ q: ev.target.value });
     else if (act === "draft") { setDraft(id, ev.target.value); if (!S.sending.has(id)) S.notes.delete(id); render(); }
-    else if (act === "answer") { const { R, e, ask } = here(); answerOf(e, ask).text = ev.target.value; R.hint = ""; keepSaid(); render(); }
+    else if (act === "answer") { const { R, e, ask } = here(); reopenCopy(e); answerOf(e, ask).text = ev.target.value; R.hint = ""; keepSaid(); render(); }
     else if (act === "final") {
       const { R, e } = here(), rec = record(e);
+      reopenCopy(e);
       rec.base = baseOf(e); rec.text = ev.target.value;
       R.hint = ""; keepSaid(); render();
     }
@@ -1294,7 +1441,11 @@
   }
   function accept(data) {
     if (S.data) for (const { s } of view().shown) if (S.open.has(s.id)) S.kept.add(s.id); // an open card does not vanish under your hands
+    const first = !S.data;
     S.data = data; S.readAt = Date.now();
+    if (first && !demoMode()) for (const [id, t] of Object.entries(S.attempts)) {
+      if (t?.cli && t.run && t.run === data.run && t.doubt === "retry") recoverReceipt(id, t);
+    }
     for (const [id, n] of S.notes) { const s = data.sessions.find((x) => x.id === id); if (!n.bad && (!s || mark(s) !== n.mark || Date.now() - n.t > MIN)) S.notes.delete(id); }
   }
 

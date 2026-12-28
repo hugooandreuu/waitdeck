@@ -55,6 +55,202 @@ test("resuming a CLI chat requires a separate confirmation from a card and from 
   }
 });
 
+for (const harness of ["claude", "codex"]) {
+  test(harness + " waits for its own receipt while the next question stays usable", async () => {
+    const id = harness + ":alpha", w = world({ ...A(), harness, id }, B()), g = gate();
+    const p = await w.open({ confirm: () => true });
+    w.onSend = async () => { await g.wait; return { json: { result: "delivered" } }; };
+    await toReply(p, id);
+    p.press("deliver"); await settle();
+    assert.match(p.find(".q").textContent, /deploy beta/);
+    assert.match(p.text(), /Sending/);
+    assert.equal(p.press("back"), false);
+    assert.ok(p.press("leave"));
+    assert.equal(p.act("round", id), undefined);
+    assert.match(p.find('.card[data-id="' + id + '"]').textContent, /Sending/);
+    assert.ok(p.press("round", B().id));
+    p.type(".q textarea", "Keep this");
+    g.free(); await settle();
+    assert.equal(p.find(".q textarea").value, "Keep this");
+    assert.equal(JSON.parse(p.session.getItem("waitdeck.round"))[id].how, "sent");
+    assert.equal(p.sent().length, 1);
+  });
+}
+
+test("a CLI that becomes read-only at the last look receives nothing", async () => {
+  const s = { ...A(), harness: "claude", id: "claude:alpha" }, w = world(s);
+  const p = await w.open({ confirm: () => true });
+  await toReply(p, s.id);
+  w.sessions = [{ ...s, reply: "none" }];
+  p.press("deliver"); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.equal(p.find(".q textarea").value, "Yes");
+});
+
+test("a different reply from the card leaves the unsent round draft accessible after reload", async () => {
+  const w = world(A()), p = await w.open();
+  await toReply(p, "t3:alpha");
+  p.type(".reply2 textarea", "Keep this private draft");
+  p.press("leave"); p.press("toggle", "t3:alpha");
+  p.type(".reply textarea", "Just check the build");
+  p.submit(".reply"); await settle();
+  assert.deepEqual(p.sent().map(x => x.text), ["Just check the build"]);
+  const q = await w.open({ session: p.session });
+  q.press("toggle", "t3:alpha");
+  assert.match(q.find(".lost")?.textContent ?? "", /Keep this private draft/);
+  assert.ok(q.press("dropLost"));
+  assert.ok(!q.find(".lost"));
+  assert.ok(!q.find(".go-round"));
+  assert.match(q.text(), /Sent/);
+  assert.deepEqual(q.sent(), []);
+});
+
+test("several pending receipts keep a card locked until completion without resubmitting", async () => {
+  const id = "codex:alpha", w = world({ ...A(), harness: "codex", id }), ticks = [];
+  let checks = 0;
+  const p = await w.open({ confirm: () => true,
+    timer: (fn, ms) => ms === 2500 ? ticks.push(fn) : setTimeout(fn, ms),
+    server: path => {
+      if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
+      if (path === "api/receipt" && ++checks > 2) return { json: { result: "delivered" } };
+      return { status: 202, json: { result: "pending" } };
+    },
+  });
+  p.press("toggle", id);
+  p.type(".reply textarea", "Keep this until delivered");
+  p.submit(".reply"); await settle();
+  for (let n = 1; n <= 2; n++) {
+    assert.equal(checks, n);
+    assert.ok(p.find(".reply textarea").hasAttribute("readonly"));
+    assert.equal(p.find(".reply textarea").value, "Keep this until delivered");
+    p.submit(".reply"); ticks.shift()(); await settle();
+  }
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.find(".reply textarea").value, "");
+  assert.equal(ticks.length, 0);
+});
+
+test("a pending CLI response is checked without resending the text, even after reload", async () => {
+  const id = "claude:alpha", w = world({ ...A(), harness: "claude", id }), g = gate();
+  let checks = 0;
+  const server = async path => {
+    if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
+    if (path === "api/send") return { status: 202, json: { result: "pending" } };
+    if (++checks === 1) { await g.wait; throw new Error("old page closed"); }
+    return { json: { result: "delivered" } };
+  };
+  const p = await w.open({ server, confirm: () => true });
+  await toReply(p, id);
+  p.press("deliver"); await settle();
+  assert.equal(checks, 1);
+  assert.match(p.find(".over").textContent, /Sending/);
+  const q = await w.open({ server, session: p.session });
+  assert.equal(checks, 2);
+  assert.deepEqual(q.sent(), []);
+  assert.ok(!("text" in q.calls.find(([key]) => key === "api/receipt")[1]));
+  assert.equal(JSON.parse(q.session.getItem("waitdeck.round"))[id].how, "sent");
+  g.free(); await settle();
+});
+
+test("a CLI confirmed before a server restart is not sent on the replacement run", async () => {
+  const id = "claude:alpha", w = world({ ...A(), harness: "claude", id });
+  let run = "first";
+  const p = await w.open({ confirm: () => true, server: path => path === "api/state"
+    ? { json: stateOf(w.sessions, { run }) } : w.onSend() });
+  await toReply(p, id);
+  run = "replacement";
+  p.press("deliver"); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.equal(p.find(".q textarea").value, "Yes");
+});
+
+test("a dropped CLI request never offers to start another turn automatically", async () => {
+  const id = "codex:alpha", w = world({ ...A(), harness: "codex", id });
+  const p = await w.open({ confirm: () => true });
+  w.onSend = async () => { throw new Error("offline"); };
+  await toReply(p, id);
+  p.press("deliver"); await settle();
+  p.press("leave"); p.press("round", id); p.wait(1000);
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.act("deliver"), undefined);
+});
+
+test("a slow CLI failure keeps the reply and never auto-retries", async () => {
+  const id = "claude:alpha", w = world({ ...A(), harness: "claude", id }), g = gate();
+  const p = await w.open({ confirm: () => true });
+  w.onSend = async () => { await g.wait; return { json: { result: "failed", detail: "check_thread_before_retry" } }; };
+  await toReply(p, id);
+  p.press("deliver"); await settle();
+  assert.match(p.find(".over").textContent, /Sending/);
+  assert.doesNotMatch(p.text(), /1 reply sent/i);
+  g.free(); await settle();
+  assert.match(p.text(), /original conversation|original chat/i);
+  assert.doesNotMatch(p.find(".over").textContent, /left for later|Not sent/i);
+  p.press("leave"); p.press("round", id);
+  assert.equal(p.find(".q textarea").value, "Yes");
+  assert.equal(p.act("deliver"), undefined);
+  assert.equal(p.sent().length, 1);
+});
+
+test("reloading during a CLI turn asks for a receipt without sending the reply again", async () => {
+  const id = "codex:alpha", w = world({ ...A(), harness: "codex", id }), g = gate();
+  const server = async (path, body) => {
+    if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
+    if (path === "api/send") { await g.wait; throw new Error("old page closed"); }
+    return { json: { result: "delivered" } };
+  };
+  const p = await w.open({ server, confirm: () => true });
+  await toReply(p, id);
+  p.press("deliver"); await settle();
+  const q = await w.open({ server, session: p.session });
+  assert.deepEqual(q.sent(), []);
+  assert.deepEqual(q.calls.filter(([path]) => path === "api/receipt"), [["api/receipt", {
+    id, rev: p.sent()[0].rev, run: "one", attempt: p.sent()[0].attempt,
+  }]]);
+  assert.equal(JSON.parse(q.session.getItem("waitdeck.round"))[id].how, "sent");
+  g.free(); await settle();
+});
+
+test("two long CLI turns can finish out of order without spending a newer question", async () => {
+  const a = { ...A(), harness: "claude", id: "claude:alpha" }, b = { ...B(), harness: "codex", id: "codex:beta" };
+  const w = world(a, b), first = gate(), second = gate();
+  const p = await w.open({ confirm: () => true });
+  w.onSend = async ({ id }) => { await (id === a.id ? first : second).wait; return { json: { result: "delivered" } }; };
+  await toReply(p, a.id);
+  p.press("deliver"); await settle();
+  p.press("pick", "no"); p.press("confirm"); p.wait(1000);
+  p.press("deliver"); await settle();
+  assert.deepEqual(p.sent().map(t => t.id), [a.id, b.id]);
+  second.free(); await settle();
+  assert.match(p.find(".over").textContent, /Sending/);
+  assert.match(p.find(".over").textContent, /1 reply sent/);
+  w.sessions = [{ ...a, lastText: "Ready. Should I send invoices?" }, b];
+  await p.poll();
+  first.free(); await settle();
+  p.press("leave");
+  assert.match(p.find(".sign")?.textContent ?? "", /send invoices/);
+  assert.equal(p.sent().length, 2);
+});
+
+test("a negative receipt keeps this tab's draft without asking whether it arrived", async () => {
+  const s = { ...A(), harness: "claude", id: "claude:alpha" };
+  const w = world(s), state = stateOf([s], { run: "one" });
+  for (const fail of [{ status: 404, json: { error: "unknown_session" } },
+    { status: 409, json: { error: "changed", detail: "not_sent" } },
+    { json: { result: "failed", detail: "send_failed" } }]) {
+    const session = storage(), rev = state.sessions[0].rev;
+    session.setItem("waitdeck.drafts", JSON.stringify({ [s.id]: { text: "Other tab", rev } }));
+    session.setItem("waitdeck.attempts", JSON.stringify({ [s.id]: { n: "other", text: "Other tab", cli: true, run: "one", rev, doubt: "retry" } }));
+    const p = await w.open({ session, server: path => path === "api/state" ? { json: state } : fail });
+    p.press("toggle", s.id);
+    assert.equal(p.find(".reply textarea").value, "Other tab");
+    assert.ok(!p.act("cardArrived"));
+    assert.ok(!p.find(".reply textarea").hasAttribute("readonly"));
+    assert.deepEqual(p.sent(), []);
+  }
+});
+
 test("a draft stays visible when a CLI chat opens elsewhere and is no longer writable", async () => {
   const s = { ...A(), id: "claude:alpha", harness: "claude" }, w = world(s), p = await w.open();
   p.press("toggle", s.id);

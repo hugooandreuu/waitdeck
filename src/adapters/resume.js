@@ -7,7 +7,8 @@ import { parseJson, unsupported, UUID } from "./util.js";
 const before = { result: "failed", detail: "send_failed" };
 const uncertain = { result: "failed", detail: "check_thread_before_retry" };
 const delivered = { result: "delivered", detail: null };
-const limit = 120_000;
+// Print mode and turn/completed acknowledge a whole generation. Bound hung tools separately from setup.
+const turnLimit = 30 * 60_000;
 
 export function localTools(cwd, path, home) {
   function binary(name) {
@@ -49,7 +50,7 @@ export async function resume(env, name, id, text) {
   const args = ["-p", "--resume", id, "--safe-mode", "--permission-mode", "dontAsk", "--tools", "",
     "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"];
   try {
-    const result = await env.run(local.claude, args, { cwd: local.cwd, input: text, timeoutMs: limit, maxBytes: 4 * 1024 * 1024 });
+    const result = await env.run(local.claude, args, { cwd: local.cwd, input: text, timeoutMs: turnLimit, maxBytes: 4 * 1024 * 1024 });
     const row = parseJson(result.stdout);
     return result.code === 0 && !result.timedOut && row?.type === "result" && row.session_id === id &&
       row.subtype === "success" && row.is_error === false ? delivered : uncertain;
@@ -64,7 +65,7 @@ function codexTurn({ local, target, startCodex = spawn }, threadId, text) {
       cwd: local.cwd, windowsHide: true, shell: false, stdio: ["pipe", "pipe", "ignore"],
     });
     let buffer = "", step = 0, started = false, finished = false, turnId;
-    const timer = setTimeout(() => stop(), limit);
+    let timer = setTimeout(() => stop(), 120_000);
     function stop(answer = started ? uncertain : before) {
       if (finished) return;
       finished = true;
@@ -107,8 +108,11 @@ function codexTurn({ local, target, startCodex = spawn }, threadId, text) {
         ask("turn/start", { threadId, input: [{ type: "text", text, text_elements: [] }],
           sandboxPolicy: { type: "readOnly", networkAccess: false }, approvalPolicy: "never" });
       } else if (step === 4 && !turnId && typeof result.turn?.id === "string" && UUID.test(result.turn.id) &&
-                 result.turn.id !== target.moment.turnId) turnId = result.turn.id;
-      else stop();
+                 result.turn.id !== target.moment.turnId) {
+        turnId = result.turn.id;
+        clearTimeout(timer);
+        timer = setTimeout(() => stop(), turnLimit);
+      } else stop();
     }
     for (const stream of [child, child.stdin, child.stdout]) stream.on("error", () => stop());
     child.once("close", () => stop());
@@ -122,6 +126,6 @@ function codexTurn({ local, target, startCodex = spawn }, threadId, text) {
         receive(parseJson(line));
       }
     });
-    ask("initialize", { clientInfo: { name: "waitdeck", title: "Waitdeck", version: "0.3.0" } });
+    ask("initialize", { clientInfo: { name: "waitdeck", title: "Waitdeck", version: "0.3.1" } });
   });
 }

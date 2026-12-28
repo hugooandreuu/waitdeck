@@ -292,7 +292,7 @@ globalThis.WAITDECK_I18N.sv = {
     zip: "Ladda ner zip-filen",
     code: "Koden på GitHub",
     round: "Rundan",
-    roundText: "Tryck på den svarta knappen och svara. De här agenterna är påhittade och inget skickas.",
+    roundText: "Tryck på knappen och svara. De här agenterna är påhittade och inget skickas.",
     map: "Kartan",
     mapText: "Alla öppna trådar som ett träd, där vägen till dem som behöver dig lyser. De här trådarna är också påhittade.",
     full: "Öppna på egen sida",

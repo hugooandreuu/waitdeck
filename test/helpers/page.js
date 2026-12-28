@@ -68,7 +68,7 @@ export const tick = () => new Promise((ok) => setImmediate(ok));
 export const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 
 /** server(path, body) -> { status, json } or a promise of it; throwing is a dropped connection. */
-export function openPage({ server, demo, session = storage(), local = storage(), clipboard = async () => {}, lang, confirm }) {
+export function openPage({ server, demo, session = storage(), local = storage(), clipboard = async () => {}, lang, confirm, timer = setTimeout }) {
   const heard = {}, around = {}, scriptsAsked = [], doc = { nodeName: "#document", hidden: false, title: "", currentScript: { src: "http://127.0.0.1/i18n.js" }, execCommand: () => false };
   const el = (tag) => new Element(tag, doc);
   doc.createElement = el;
@@ -87,7 +87,7 @@ export function openPage({ server, demo, session = storage(), local = storage(),
     document: doc, sessionStorage: session, localStorage: local, WAITDECK_DEMO: demo, console, URL, URLSearchParams, AbortSignal, Date: Clock,
     navigator: { language: lang ?? "en", clipboard: { writeText: (t) => clipboard(t) } }, location: { hash: "#t=k", pathname: "/", search: "" }, history: { replaceState() {} },
     crypto: { randomUUID: () => crypto.randomUUID() }, scrollY: 0, innerHeight: 900, scrollTo() {}, scrollBy() {}, getSelection: () => "", matchMedia: () => ({ matches: false }),
-    addEventListener(type, f) { around[type] = f; }, setInterval: (f) => { poll = f; }, setTimeout,
+    addEventListener(type, f) { around[type] = f; }, setInterval: (f) => { poll = f; }, setTimeout: timer,
     fetch: async (path, { body } = {}) => {
       const data = body && JSON.parse(body);
       calls.push([path, data]);

@@ -49,16 +49,13 @@ node bin/waitdeck.js
 
 ## What you get
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/waitdeck-dark.png">
-  <img alt="One card per session, grouped by project, with how long it has waited and a timeline" src="docs/waitdeck.png">
-</picture>
+[Try the round with invented sessions](https://hugooandreuu.github.io/waitdeck/preview/)
 
 - One card per session, grouped by project, with a timeline of what you asked and the helpers it launched.
 - An urgency for each one and the sentence that explains it. "Urgent: it asks you to confirm the merchant name, for today."
-- Advice when something is off: two agents editing the same file, one waiting for you for a long time, a quota about to run out, a large change nobody reviewed, a conversation compacted several times.
+- Advice when something is off: two agents editing the same file, one waiting for you for a long time, an exhausted quota, a large change nobody reviewed, a conversation compacted several times.
 - Nothing is sent until you have read the reply and pressed send.
-- In the language you chose in T3 Code or Claude Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. You can change it on the page. It finds the questions of agents that write in any of them, best in English and Spanish; in the others some may be missed. Light and dark.
+- In the language you chose in T3 Code or Claude Code: English, Spanish, German, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. You can change it on the page. It finds the questions of agents that write in any of them, best in English and Spanish; in the others some may be missed. The interface uses a dark background.
 
 ## What works with each agent
 
@@ -68,7 +65,9 @@ node bin/waitdeck.js
 | Claude Code | yes | yes, while the session is open | CLI with `--allow-replies --resume-here` |
 | Codex | yes | no | CLI with `--allow-replies --resume-here` |
 
-### Reply in the same chat · 0.3.0 experimental
+### Reply in the same chat · 0.3.1 experimental
+
+Filter by project, agent or search before pressing **Answer** or **A**. Status tabs only change the cards. If you copy part of a reply, the next round picks up the skipped questions and their drafts. “Copied” only means the reply reached the clipboard.
 
 Try `node bin/waitdeck.js --demo` first. Answer Claude Code's three questions about rate limits and Codex's question about the weekly report. Nothing is sent.
 
@@ -79,6 +78,8 @@ node /path/to/waitdeck/bin/waitdeck.js --allow-replies --resume-here
 ```
 
 The first flag enables T3 Code replies. The second adds supported Claude Code and Codex chats in that directory. Check the destination and confirm each send. This starts a new turn and may use quota or incur charges. Claude runs without tools and Codex uses a read-only sandbox. Continue in your terminal to request file changes.
+
+While Claude Code or Codex responds, you can continue the round or go back to the board. Reloading the tab checks the pending attempt without sending the text again. If a turn reaches the 30-minute limit, check the original chat.
 
 Only recent CLI chats with an identifiable completed turn qualify. A compatible executable must be on PATH or in `~/.local/bin` (a native `.exe` on Windows). Waitdeck cannot detect every open Codex window. If delivery is uncertain, check the original chat before pasting anything. Waitdeck blocks a second send to that turn even after restarting.
 
@@ -100,7 +101,7 @@ The local catalog starts empty. Import a newer v2 JSON file in the guide to see 
 
 ![The map: projects, groups and threads as a tree on black, each branch in the colour of its state](docs/map.png)
 
-An extra, apart from the round. All your open threads as a live tree: project, group, thread, and one line with how each one ended. Each branch has the colour of its state, in the tones T3 Code uses: amber if it needs your permission, indigo if it asks you, blue if it is working, green if it finished and you have not seen it, red if it was cut off. It updates by itself, with no agent running and no model reading anything.
+An extra, apart from the round. All your open threads as a live tree: project, group, thread, and one line with how each one ended. Each branch has the colour of its state, orange if it needs your permission, peach if it asks you, blue if it is working, green if it finished and you have not seen it, red if it was cut off. It updates by itself, with no agent running and no model reading anything.
 
 It needs a copy on your computer, from the zip or from Git:
 
