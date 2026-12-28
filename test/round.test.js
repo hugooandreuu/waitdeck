@@ -934,6 +934,102 @@ test("todo requests show no fake Done option, focus the answer box, and send dir
   assert.match(p.find(".q").textContent, /deploy beta/, "advances straight to next agent");
 });
 
+test("a legacy Done draft can be overwritten without silently keeping Done", async () => {
+  const w = world(make("alpha", "Send me the logo.")), p = await w.open();
+  p.press("round", "t3:alpha"); p.type("#ra", "old note");
+  const saved = JSON.parse(p.session.getItem("waitdeck.round")), rec = saved["t3:alpha"];
+  assert.equal(rec.asks[0].kind, "todo");
+  rec.a[rec.asks[0].id].done = true;
+  p.session.setItem("waitdeck.round", JSON.stringify(saved));
+  const q = await w.open({ session: p.session });
+  q.press("round", "t3:alpha");
+  assert.equal(q.find("#ra").value, "Done. old note");
+  q.type("#ra", "No, blocked"); q.wait(1000); q.press("deliver"); await settle();
+  assert.equal(q.sent()[0].text, "No, blocked");
+});
+
+test("when the question has no detectable language, preview and delivery use the page language", async () => {
+  const p = await world(make("alpha", "Ready?")).open({ lang: "de" });
+  await toReply(p, "t3:alpha");
+  assert.equal(p.find(".preview-out").textContent, "→ Ja");
+  p.press("deliver"); await settle();
+  assert.equal(p.sent()[0].text, "Ja");
+});
+
+test("Enter on a direct choice or heading never sends the answer", async () => {
+  const p = await world(A()).open();
+  await toReply(p, "t3:alpha");
+  p.act("pick", "yes").focus();
+  p.key("Enter"); await settle();
+  assert.deepEqual(p.sent(), []);
+  p.key("Enter"); p.find("#rq").focus();
+  p.key("Enter"); await settle();
+  assert.deepEqual(p.sent(), []);
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.equal(p.sent()[0].text, "Yes");
+});
+
+test("direct answers cannot change or advance by keyboard during a send", async () => {
+  const w = world(A(), B()), g = gate(), p = await w.open();
+  w.onSend = () => g.wait;
+  await toReply(p, "t3:alpha");
+  p.press("deliver"); await settle();
+  const editable = p.type("#ra", "new note");
+  p.find("#rq").focus(); p.key("n"); p.key("ArrowRight");
+  const title = p.find(".who2 strong")?.textContent;
+  const pick = p.act("pick", "yes")?.getAttribute("aria-pressed");
+  g.free({ json: { result: "delivered" } }); await settle();
+  assert.equal(editable, false);
+  assert.equal(title, "alpha");
+  assert.equal(pick, "true");
+  assert.equal(p.find(".who2 strong").textContent, "beta");
+});
+
+test("clipboard fallback copies the full direct choice with its note", async () => {
+  const p = await world(A()).open({ clipboard: async () => { throw Error("denied"); } });
+  let copied;
+  p.doc.execCommand = () => { copied = p.doc.activeElement.value; return true; };
+  await toReply(p, "t3:alpha");
+  p.type("#ra", "only in staging");
+  p.press("copy"); await settle();
+  assert.equal(copied, "Yes. only in staging");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("when both clipboard methods fail, manual copy and reload show exactly what will go out", async () => {
+  const w = world(A()), p = await w.open({ clipboard: async () => { throw Error("denied"); } });
+  await toReply(p, "t3:alpha");
+  p.press("copy"); await settle();
+  assert.equal(p.doc.activeElement, p.find(".reply2 textarea"));
+  assert.equal(p.doc.activeElement.value, "Yes");
+  assert.deepEqual(p.sent(), []);
+  p.type(".reply2 textarea", "Not yet");
+  const q = await w.open({ session: p.session });
+  q.press("round", "t3:alpha");
+  assert.equal(q.find(".reply2 textarea").value, "Not yet");
+  q.press("back");
+  assert.equal(q.press("deliver"), false);
+  q.press("confirm"); q.wait(1000);
+  assert.equal(q.find(".reply2 textarea").value, "Not yet");
+  q.press("deliver"); await settle();
+  assert.equal(q.sent()[0].text, "Not yet");
+});
+
+test("jumping ahead never finishes the round with untouched agents behind", async () => {
+  const p = await world(A(), B()).open();
+  p.press("round", "t3:alpha");
+  p.type("#ra", "Not yet");
+  const progress = p.find(".rtop .count").textContent;
+  assert.match(p.act("jump", "1").getAttribute("aria-label"), /beta/);
+  p.press("jump", "1");
+  assert.equal(p.find(".rtop .count").textContent, progress);
+  p.press("pick", "yes"); p.wait(1000); p.press("deliver"); await settle();
+  assert.equal(p.find(".who2 strong")?.textContent, "alpha");
+  assert.equal(p.find("#ra").value, "Not yet");
+  p.press("skip");
+  assert.ok(p.find(".over"));
+});
+
 test("top track tabs and upcoming pile jump directly to another pending agent", async () => {
   const w = world(A(), B(), make("gamma", "Ready. Should I deploy gamma?")), p = await w.open();
   p.press("round", "t3:alpha");

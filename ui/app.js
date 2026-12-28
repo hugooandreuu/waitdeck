@@ -729,7 +729,8 @@
     return !!holdFor(e) || (!!doubt && (doubt === "check" || !s || !canReply(s)));
   };
   // Single-question agents need no intermediate preview screen: the question card sends or copies directly.
-  const isDirect = (e) => !!e && (e.all ?? e.asks).length === 1 && !doubtIn(e) && !onlyTold(e);
+  // An existing hand-edited message must still be reviewed: it may differ from the pick.
+  const isDirect = (e) => !!e && (e.all ?? e.asks).length === 1 && record(e).text == null && !doubtIn(e) && !onlyTold(e);
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
   function startRound(first) {
@@ -752,7 +753,7 @@
   // The first question without an answer; the reply, if they all have one (except single-question direct cards).
   function resumeAt(e) {
     if (doubtOf(e.id)) return e.asks.length; // first, what became of the last one
-    if (e.asks.length === 1 && (e.all ?? e.asks).length === 1) return 0;
+    if (isDirect(e)) return 0;
     const i = e.asks.findIndex((ask) => { const a = answerOf(e, ask); return !a.skip && !answered(e, ask); });
     return i >= 0 ? i : anyAnswered(e) ? e.asks.length : 0;
   }
@@ -763,6 +764,7 @@
     Object.assign(R, { at, pos, dir, note, hint: "", shown: Date.now() });
     render();
     if (note) live.textContent = note.text;
+    root.querySelector(".track .here")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     scrollTo({ top: 0, behavior: "instant" });
     focusRound();
   }
@@ -773,15 +775,18 @@
   }
   function nextAgent(note) {
     const R = S.round;
-    let at = R.at + 1;
-    for (; at < R.queue.length; at++) {
-      const e = R.queue[at], c = changed(e);
-      if (OVER.has(e.how)) continue;
-      if (!c || written(e) || record(e).lost) break;
-      if (c === "new") { R.queue[at] = strip(liveOf(e)); break; } // nothing written yet: just ask what it asks now
-      e.how = "gone";
+    // A jump can leave unfinished agents on either side. Visit each at most once.
+    for (let step = 1; step <= R.queue.length; step++) {
+      const i = (R.at + step) % R.queue.length, e = R.queue[i];
+      if (e.how) continue;
+      const c = changed(e);
+      if (c && !written(e) && !record(e).lost) {
+        if (c !== "new") { e.how = "gone"; continue; }
+        R.queue[i] = strip(liveOf(e)); // nothing written yet: just ask what it asks now
+      }
+      return goTo(i, resumeAt(R.queue[i]), "on", note);
     }
-    goTo(at, R.queue[at] ? resumeAt(R.queue[at]) : 0, "on", note);
+    goTo(R.queue.length, 0, "on", note);
   }
   function forward() {
     const { R, e } = here();
@@ -794,7 +799,7 @@
     const { R } = here(), at = before();
     if (R.busy || at < 0) return;
     const target = R.queue[at];
-    const pos = at === R.at ? R.pos - 1 : (target.all ?? target.asks).length === 1 && !doubtOf(target.id) ? 0 : anyAnswered(target) ? target.asks.length : target.asks.length - 1;
+    const pos = at === R.at ? R.pos - 1 : isDirect(target) ? 0 : anyAnswered(target) ? target.asks.length : target.asks.length - 1;
     goTo(at, pos, "back");
   }
   function say(text) { S.round.hint = text; render(); live.textContent = text; }
@@ -809,7 +814,7 @@
   }
   function choose(v) {
     const { R, e, ask } = here();
-    if (!ask) return;
+    if (!ask || R.busy) return;
     reopenCopy(e);
     const a = answerOf(e, ask), k = { choice: "option", yesno: "yes", todo: "done" }[ask.kind], to = ask.kind === "choice" ? Number(v) : v === "yes" || v === "done";
     if (a[k] === to) delete a[k]; else a[k] = to;
@@ -817,16 +822,16 @@
     keepSaid(); render();
   }
   function confirm() {
-    const { e, ask } = here();
-    if (!ask) return;
+    const { R, e, ask } = here();
+    if (!ask || R.busy) return;
     const a = answerOf(e, ask);
     if (!answerText(ask, a, e.lang)) return say(T.round.nothing);
     a.ok = true; delete a.skip;
     keepSaid(); forward();
   }
   function skip() {
-    const { e, ask } = here();
-    if (!ask) return;
+    const { R, e, ask } = here();
+    if (!ask || R.busy) return;
     reopenCopy(e);
     Object.assign(answerOf(e, ask), { skip: true, ok: false }); // what was written stays, in case you come back
     keepSaid(); forward();
@@ -928,11 +933,20 @@
       a.ok = true; delete a.skip;
       keepSaid();
     }
-    const text = finalText(e), area = root.querySelector(".q textarea");
+    const text = finalText(e);
     if (!text.trim()) return say(T.round.emptyReply);
     let ok = false;
     R.busy = "copy"; render();
-    try { await navigator.clipboard.writeText(text); ok = true; } catch { area?.focus(); area?.select(); try { ok = document.execCommand("copy"); } catch { /* told below */ } }
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {
+      if (S.round !== R) return;
+      // The direct textarea holds only the note. Select the complete reply, also for manual Ctrl+C.
+      if (ask) { R.pos = e.asks.length; render(); }
+      const area = root.querySelector(".reply2 textarea");
+      if (area && area.value === text) {
+        area.focus(); area.select();
+        try { ok = document.execCommand("copy"); } catch { /* told below */ }
+      }
+    }
     R.busy = null;
     if (S.round !== R) return;
     if (!ok) return say(T.round.copyFailed);
@@ -986,11 +1000,12 @@
 
   function roundTop() {
     const { R } = here(), kind = (e, ask) => (e.how === "gone" ? "out" : answerOf(e, ask).skip ? "skip" : answered(e, ask) ? "done" : "");
-    const all = R.queue.flatMap((e, i) => e.asks.map((ask) => kind(e, ask) || (i < R.at ? "skip" : ""))), n = (k) => all.filter((x) => x === k).length;
+    const all = R.queue.flatMap((e) => e.asks.map((ask) => kind(e, ask) || (e.how === "left" ? "skip" : ""))), n = (k) => all.filter((x) => x === k).length;
     return h("header.rtop", { k: "rtop" }, h("h1", null, T.round.name, h("small", null, T.destinations(R.queue.length)), " ", mode()),
       h("nav.track", { "aria-label": T.round.name }, R.queue.map((e, i) => {
         const over = OVER.has(e.how), cur = i === R.at;
-        return button("jump", { k: e.id, "data-v": i, class: [cur && "here", over && "over-tab"].filter(Boolean).join(" "), disabled: !!R.busy || over, "aria-current": cur ? "step" : null, style: { "--n": e.asks.length } },
+        const label = [e.title, e.project, appName(e.harness), e.branch].filter(Boolean).join(" · ");
+        return button("jump", { k: e.id, "data-v": i, class: [cur && "here", over && "over-tab"].filter(Boolean).join(" "), disabled: !!R.busy || over, "aria-current": cur ? "step" : null, "aria-label": label, title: label },
           h("span", null, e.title),
           h("p", { "aria-hidden": "true" }, e.asks.map((ask, j) => h("i", { class: `${kind(e, ask)} ${cur && j === R.pos ? "now" : ""}`.trim() }))));
       })),
@@ -1026,12 +1041,14 @@
   function questionCard(e, ask) {
     const { R } = here(), a = answerOf(e, ask), { lead, point } = splitLead(ask, e.asks), n = countAsks(R.queue.slice(0, R.at)) + R.pos + 1, total = countAsks(R.queue);
     const s = liveOf(e)?.s, direct = isDirect(e), app = appName(e.harness), can = !!s && canReply(s), c = R.busy ? null : changed(e);
-    const row = (v, key, on, name, rest, tag) => button("pick", { "data-v": v, "aria-pressed": String(!!on), k: `p${v}`, class: tag ? "agent" : null }, h("kbd", { "aria-hidden": "true" }, key), h("span", null, h("b", null, name), rest && h("span", null, rest)), tag && h("em", null, tag));
+    const row = (v, key, on, name, rest, tag) => button("pick", { "data-v": v, disabled: !!R.busy, "aria-pressed": String(!!on), k: `p${v}`, class: tag ? "agent" : null }, h("kbd", { "aria-hidden": "true" }, key), h("span", null, h("b", null, name), rest && h("span", null, rest)), tag && h("em", null, tag));
     const rows = ask.kind === "choice" ? splitOptions(ask.options).map((o, i) => row(i, i + 1, a.option === i, o.name, o.rest, ask.options[i].recommended && T.agentChoice))
       : ask.kind === "yesno" ? [row("yes", T.round.yesKey, a.yes === true, T.round.yes), row("no", T.round.noKey, a.yes === false, T.round.no)]
       : null;
-    const draftOut = answerText(ask, a, e.lang), hasAns = !!draftOut;
-    const showPreview = direct && hasAns && draftOut !== str(a.text).trim();
+    const draftOut = answerText(ask, a, e.lang ?? S.lang), hasAns = !!draftOut;
+    // Older drafts had a Done toggle. Expose its full text for editing instead.
+    const input = ask.kind === "todo" && a.done ? draftOut : str(a.text);
+    const showPreview = direct && hasAns && draftOut !== input.trim();
     const hint = R.hint || (direct && !c && !holdFor(e) ? (can ? (demoMode() ? T.round.demoHint : "")
       : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app)) : "");
     const primary = direct
@@ -1053,7 +1070,7 @@
         rows && h("div.picks", { role: "group", "aria-labelledby": "rq", class: ask.kind }, rows),
         h("div.ans", { class: rows ? "ans-note" : "ans-main" },
           h("label", { for: "ra" }, ask.kind === "todo" ? T.round.label.open : T.round.label[ask.kind]),
-          h("textarea", { id: "ra", "data-act": "answer", rows: rows ? "1" : "3", maxlength: String(MAX_REPLY), "aria-labelledby": !rows ? "rq" : null, value: str(a.text) })),
+          h("textarea", { id: "ra", "data-act": "answer", readonly: !!R.busy, rows: rows ? "1" : "3", maxlength: String(MAX_REPLY), "aria-labelledby": !rows ? "rq" : null, value: input })),
         showPreview && h("p.preview-out", { k: "preview" }, h("span", { "aria-hidden": "true" }, "→ "), draftOut),
         h("div.guide-slot", { k: "guide" }, h("div", { k: "guide-slot" })),
         hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e),
@@ -1121,7 +1138,7 @@
   function roundKey(ev) {
     const t = ev.target, area = t.nodeName === "TEXTAREA", { R, e, ask } = here(), k = ev.key.toLowerCase(), act = t.closest?.("[data-act]")?.dataset.act;
     const direct = isDirect(e);
-    if (composing(ev)) return;
+    if (composing(ev) || R.busy) return;
     if (k === "enter" && ev.repeat && !(area && !ev.ctrlKey && !ev.metaKey && (!ask || direct || ev.shiftKey))) return ev.preventDefault(); // held down, it only writes new lines
     if (k === "enter" && (ev.ctrlKey || ev.metaKey) && e) {
       ev.preventDefault();
@@ -1138,8 +1155,9 @@
       return ev.preventDefault();
     }
     if (k === "enter") {
+      if (direct) return; // activate only the focused button, never implicitly send a pick
       if (t.closest("button, a") && !(act === "pick" && t.closest("button").getAttribute("aria-pressed") === "true")) return; // the button does its own thing
-      if (ask) direct ? (onlyCopy(e) ? copyReply(false) : deliver()) : confirm();
+      if (ask) confirm();
       else if (!e) leave();
     } else if (ev.repeat) return;
     else if (k === "escape") leave();
@@ -1526,7 +1544,13 @@
     const { act, id } = ev.target.dataset;
     if (act === "search") setFilter({ q: ev.target.value });
     else if (act === "draft") { setDraft(id, ev.target.value); if (!S.sending.has(id)) S.notes.delete(id); render(); }
-    else if (act === "answer") { const { R, e, ask } = here(); reopenCopy(e); answerOf(e, ask).text = ev.target.value; R.hint = ""; keepSaid(); render(); }
+    else if (act === "answer") {
+      const { R, e, ask } = here(), a = answerOf(e, ask);
+      reopenCopy(e);
+      delete a.done;
+      a.text = ev.target.value;
+      R.hint = ""; keepSaid(); render();
+    }
     else if (act === "final") {
       const { R, e } = here(), rec = record(e);
       reopenCopy(e);

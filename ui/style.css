@@ -332,8 +332,8 @@ nav.bar :focus-visible { outline-offset: -4px; }
 .rtop > button, .changed button { text-decoration: underline; text-underline-offset: 3px; }
 .rtop kbd { display: inline-block; margin-left: 4px; }
 .count { font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
-.track { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
-.track button { flex: var(--n) 1 0; min-width: 0; min-height: 44px; padding: 6px 8px; border-radius: 7px; display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+.track { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.track button { flex: 1 0 120px; min-width: 0; min-height: 44px; padding: 6px 8px; border-radius: 7px; display: flex; flex-direction: column; justify-content: center; gap: 5px; }
 .track button:hover:not(:disabled) { background: var(--strip); }
 .track button:hover:not(:disabled) span { color: var(--ink); }
 .track button:disabled { cursor: default; opacity: .55; }
@@ -520,7 +520,7 @@ nav.bar :focus-visible { outline-offset: -4px; }
   .destination .due { grid-column: 3; grid-row: 1; }
   .destination .where { grid-column: 2 / -1; }
   .rtop { padding: 12px 0; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto; overflow-wrap: anywhere; }
-  .rtop h1 { font-size: 18px; } .rtop .count { font-size: 13px; } .rtop > button { min-width: 44px; text-align: right; } .rtop kbd, .track span { display: none; }
+  .rtop h1 { font-size: 18px; } .rtop .count { font-size: 13px; } .rtop > button { min-width: 44px; text-align: right; } .rtop kbd { display: none; }
   .track { gap: 4px; }
   .track button { padding: 6px 4px; }
   .q, .q.with { grid-template-columns: minmax(0, 1fr); }
