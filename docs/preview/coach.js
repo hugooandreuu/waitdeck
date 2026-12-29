@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   function assess(facts, { size, split, risk }) {
-    if (facts.permission) return "clarify";
+    if (facts.permission || facts.input) return "clarify";
     if (facts.blocked) return "pause";
     if (facts.collisions?.length || split === "shared") return "contract";
     if (facts.review) return "review";
@@ -26,7 +26,7 @@
   // input/output tokens, not a quote, an entitlement, a timing estimate or a benchmark.
   const checked = "2026-12-29";
   function plan(facts, mode) {
-    if (facts.permission || facts.blocked || facts.collisions?.length || !["solo", "isolate", "parallel", "review"].includes(mode)) return null;
+    if (facts.permission || facts.input || facts.blocked || facts.collisions?.length || !["solo", "isolate", "parallel", "review"].includes(mode)) return null;
     if (mode === "solo") return { effort: "low", examples: [] };
     const review = mode === "review";
     const examples = [];

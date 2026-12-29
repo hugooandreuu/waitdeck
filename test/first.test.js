@@ -1,12 +1,37 @@
 // The same page as --demo. No send, storage, timer or mock provider to fake a reply.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openPage, settle } from "./helpers/page.js";
+import { openPage, settle, storage } from "./helpers/page.js";
 import { buildState } from "../src/state.js";
 import { demoSessions } from "../src/demo.js";
 const now = Date.now();
 const demo = { ...buildState({ sessions: demoSessions(now), version: "0", adapters: [], demo: true, repliesEnabled: false, now }), firstSteps: true, practice: true };
 const press = (p, value) => { p.wait(600); assert.ok(p.press("lesson", value), value); };
+
+test("the fictional map opens only the chosen question and never carries an action into a real inbox", async () => {
+  const hash = "#question=claude%3Alimits";
+  const session = storage();
+  session.setItem("waitdeck.token", "k");
+  for (const page of [openPage({ demo, hash }), openPage({ server: () => ({ json: demo }), hash, session })]) {
+    await settle();
+    assert.match(page.find(".q h2").textContent, /Which algorithm/);
+    assert.match(page.find(".q .who2").textContent, /Rate limits per customer/);
+    page.press("leave");
+    assert.ok(page.find(".board"));
+    assert.deepEqual(page.sent(), []);
+  }
+  for (const bad of ["#question=t3%3Agone", "#question=codex%3Azoom", "#question=claude%3Alimits&send=Yes", "#question=%ZZ"]) {
+    const p = openPage({ demo, hash: bad });
+    assert.ok(p.find(".lesson"));
+    assert.deepEqual(p.sent(), []);
+  }
+  const real = { ...demo, demo: false, repliesEnabled: true, run: "invented" };
+  const p = openPage({ hash, session, server: () => ({ json: real }) });
+  await settle();
+  assert.ok(p.find(".board"));
+  assert.equal(p.find(".round"), null);
+  assert.deepEqual(p.sent(), []);
+});
 
 test("a first task works in each client, opens a helper thread and lets the person approve the correction", () => {
   for (const agent of ["t3", "claude", "codex"]) {

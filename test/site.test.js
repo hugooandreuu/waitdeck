@@ -63,6 +63,9 @@ test("the map of the preview asks nobody, and its days move with the calendar", 
   const map = (await world.WAITDECK_STILL()).json();
   const rows = map.projects.flatMap(p => p.groups).flatMap(g => g.threads);
   assert.ok(rows.length && rows.every(t => !t.command && !t.href && !t.resume), "a demo thread has no native action");
+  assert.deepEqual(Array.from(rows.filter(t => t.question), t => t.question).sort(),
+    ["claude:limits", "codex:report", "t3:checkout", "t3:tags", "t3:talk"]);
+  assert.ok(rows.every(t => !!t.question === (t.state === "asks")));
   at += 3000;
   assert.ok(JSON.stringify((await world.WAITDECK_STILL()).json()) === JSON.stringify(map),
     "a background refresh must not replace the thread under a pointer on the demo");

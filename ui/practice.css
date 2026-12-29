@@ -76,3 +76,7 @@ html:has(.pr-dialog[open]) { overflow: hidden }
   .pr-advice p { margin-top: 4px }
   .pr-results table { font-size: 15px }
 }
+a.thread[data-question] { color: inherit; text-decoration: none; }
+a.thread[data-question] .state { text-decoration: underline; text-underline-offset: 3px; }
+a.thread[data-question] .state::after { content: " →"; }
+a.thread[data-question]:focus-visible { outline-offset: -2px; }

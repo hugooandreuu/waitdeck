@@ -366,6 +366,20 @@
   let first = null, exploring = false;
   const lessonAvailable = () => !memoryOnly && !!S.data?.demo && !!S.data.firstSteps && !S.round;
   const inLesson = () => lessonAvailable() && !exploring;
+  function fromSampleMap() {
+    if (!lessonAvailable()) return;
+    const hash = location.hash;
+    if (hash === "#inbox") exploring = true;
+    else {
+      const id = new URLSearchParams(hash.slice(1)).get("question");
+      if (!id || hash !== "#question=" + encodeURIComponent(id) ||
+          !pending(view()).some(x => x.s.id === id && !x.r.blocked)) return;
+      exploring = true;
+      startRound(id);
+    }
+    // Keep the map in browser history. Reloading cannot repeat the navigation.
+    try { history.replaceState(null, "", location.pathname + location.search); } catch { /* local file */ }
+  }
   function lessonAction(value) {
     if (!lessonAvailable()) return;
     if (value === "all" || value === "start") {
@@ -1674,7 +1688,8 @@
       page.append(first.draw(T));
       document.title = T.firstTask.name + " · " + T.appTitle;
     }
-    else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo), unsaved(), trouble(), ...roundPage()].filter(Boolean));
+    else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo,
+      S.data.firstSteps && h("a", { href: "map.html" }, T.practice.mapLink)), unsaved(), trouble(), ...roundPage()].filter(Boolean));
     else if (liveMode) page.append(...[trouble(), liveInbox()].filter(Boolean));
     else if (privateCopy) {
       const [x] = view().all;
@@ -2325,6 +2340,7 @@
     const first = !S.data;
     S.data = data; S.readAt = Date.now();
     if (liveMode) return syncLive(first);
+    if (first && data.demo) fromSampleMap();
     if (S.terminalDraft && S.terminalDraft.key !== data.terminalKey) delete S.terminalDraft;
     if (first && !demoMode()) for (const [id, t] of Object.entries(S.attempts)) {
       if (t?.cli && t.run && t.run === data.run && t.doubt === "retry") recoverReceipt(id, t);

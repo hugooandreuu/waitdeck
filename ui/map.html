@@ -268,8 +268,13 @@ function showGuide(id) {
   }
 }
 function threadNode(t) {
-  const still = LOOSE && !t.href && !t.command; // in a browser, a row that can do nothing does not look like a button
-  const node = el(still ? "div" : "button", `thread ${t.state}${t.yours ? " yours" : ""}${still ? " still" : ""}`), top = el("div", "top");
+  const sample = globalThis.WAITDECK_ROUND && t.question;
+  const still = LOOSE && !t.href && !t.command && !sample;
+  const node = el(sample ? "a" : still ? "div" : "button", `thread ${t.state}${t.yours ? " yours" : ""}${still ? " still" : ""}`), top = el("div", "top");
+  if (sample) {
+    node.href = globalThis.WAITDECK_ROUND + "#question=" + encodeURIComponent(sample);
+    node.dataset.question = sample;
+  }
   node.dataset.key = t.id; if (t.href) node.dataset.href = t.href; node.title = t.title;
   if (LOOSE && t.command) node.dataset.command = t.command;
   top.append(el("span", "title", t.title), el("span", "state", `${t.app ? `${t.app} · ` : ""}${w()[t.state]}`));

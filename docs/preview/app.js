@@ -33,9 +33,10 @@
   // What the page shows for a session: the server's reading, plus two things only the page knows:
   // a helper that is stuck (its parent has to surface it) and what the person has corrected by hand.
   function reading(s, hand) {
-    const stuck = !BLOCKED.has(s.state) && (s.children.find((c) => c.id === s.urgency.childId) ?? s.children.find((c) => BLOCKED.has(c.state)));
+    const stuck = s.children.find((c) => c.id === s.urgency.childId && BLOCKED.has(c.state))
+      ?? (!BLOCKED.has(s.state) && s.children.find((c) => BLOCKED.has(c.state)));
     if (stuck || (!BLOCKED.has(s.state) && s.urgency.code !== "permission" && s.urgency.code !== "input")) {
-      if (stuck) return { level: 3, code: stuck.state === "waiting_permission" ? "helper_permission" : "helper_input", due: null, quote: stuck.title, blocked: true, since: stuck.since };
+      if (stuck) return { level: 3, code: stuck.state === "waiting_permission" ? "helper_permission" : "helper_input", due: s.urgency.due, quote: stuck.title, blocked: true, since: stuck.since };
       const mine = hand?.[s.id];
       if (mine && mine[0] === mark(s) && s.state !== "working")
         return mine[1] === "done" ? { level: 0, code: "none", due: null, quote: "", byHand: true } : { level: 2, code: "by_hand", due: null, quote: s.urgency.quote, byHand: true };
@@ -365,6 +366,20 @@
   let first = null, exploring = false;
   const lessonAvailable = () => !memoryOnly && !!S.data?.demo && !!S.data.firstSteps && !S.round;
   const inLesson = () => lessonAvailable() && !exploring;
+  function fromSampleMap() {
+    if (!lessonAvailable()) return;
+    const hash = location.hash;
+    if (hash === "#inbox") exploring = true;
+    else {
+      const id = new URLSearchParams(hash.slice(1)).get("question");
+      if (!id || hash !== "#question=" + encodeURIComponent(id) ||
+          !pending(view()).some(x => x.s.id === id && !x.r.blocked)) return;
+      exploring = true;
+      startRound(id);
+    }
+    // Keep the map in browser history. Reloading cannot repeat the navigation.
+    try { history.replaceState(null, "", location.pathname + location.search); } catch { /* local file */ }
+  }
   function lessonAction(value) {
     if (!lessonAvailable()) return;
     if (value === "all" || value === "start") {
@@ -1673,7 +1688,8 @@
       page.append(first.draw(T));
       document.title = T.firstTask.name + " · " + T.appTitle;
     }
-    else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo), unsaved(), trouble(), ...roundPage()].filter(Boolean));
+    else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo,
+      S.data.firstSteps && h("a", { href: "map.html" }, T.practice.mapLink)), unsaved(), trouble(), ...roundPage()].filter(Boolean));
     else if (liveMode) page.append(...[trouble(), liveInbox()].filter(Boolean));
     else if (privateCopy) {
       const [x] = view().all;
@@ -2324,6 +2340,7 @@
     const first = !S.data;
     S.data = data; S.readAt = Date.now();
     if (liveMode) return syncLive(first);
+    if (first && data.demo) fromSampleMap();
     if (S.terminalDraft && S.terminalDraft.key !== data.terminalKey) delete S.terminalDraft;
     if (first && !demoMode()) for (const [id, t] of Object.entries(S.attempts)) {
       if (t?.cli && t.run && t.run === data.run && t.doubt === "retry") recoverReceipt(id, t);

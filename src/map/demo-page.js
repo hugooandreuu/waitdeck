@@ -32,6 +32,11 @@ export function demoMapPage(now, site = false) {
     return { ...s, cwd, place: { projectId: s.project, projectName: s.project, groupId: group, groupName: group } };
   });
   const map = { ...buildMap({ sessions: placed, now }), failed: [] };
+  // Only fictional questions have a page route. Never turn a live thread id or a command into a URL.
+  const ids = new Map(placed.map(s => [s.nativeId, s.id]));
+  for (const t of map.projects.flatMap(p => p.groups).flatMap(g => g.threads)) {
+    if (t.state === "asks") t.question = ids.get(t.id);
+  }
   const scenes = JSON.stringify(exercises(now)).replaceAll("<", "\\u003c");
   const setup = `<script>
 const chosen = () => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } };
@@ -40,6 +45,7 @@ addEventListener("storage", (ev) => { if (ev.key === "waitdeck.lang") { lang = l
 // Shift dates once on entry. Recreating the timeline on every focus replaces the
 // button underneath a pending click and makes the sample threads look newly active.
 const fictionalMap = ${alive(map, now)};
+globalThis.WAITDECK_ROUND = ${JSON.stringify(site ? "index.html" : "./")};
 globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => fictionalMap });
 </script>`;
   const practice = `<script src="i18n.js"></script>
