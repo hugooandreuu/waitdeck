@@ -6,6 +6,12 @@ Esta candidata sirve para evaluar decisiones entre hilos. Las recomendaciones de
 
 Empieza con la demo. Después, si cuentas con permiso, `node bin/waitdeck.js --snapshot --port 0` admite un único extracto anonimizado. Elige el origen y pega el último mensaje de un turno terminado. Solo se procesa la copia que confirmes. El filtro puede pasar datos sensibles por alto. [Pasos de inicio, límites y retirada en Windows](CANDIDATA-LOCAL.md).
 
+### Un encargo sin salir de la práctica
+
+1. Abre [el ejercicio](preview/index.html) o inicia `Start-Waitdeck.cmd` y pulsa Intro. Verás «Práctica · Sin envíos». Selecciona T3 Code y contesta a la pregunta. Comprueba qué cambió en el cartel.
+2. Prueba «Revisarlo yo» y contrasta el cartel con el encargo de arriba. Repite el ejercicio y elige «Pedir revisión…». Edita la instrucción y comprueba que todavía puedes volver sin crear un segundo hilo.
+3. Envía la petición ficticia. Abre el hilo del ayudante y vuelve al principal. La práctica presenta un resultado fijo. Comprueba que el cartel solo se corrige cuando tú lo decides. «Usar mis chats» muestra instrucciones, sin acceder a tu perfil.
+
 ## Lectura amplia opcional de T3 Code
 
 Este modo accede al índice de T3. Los filtros de proyecto solo cambian la vista. Úsalo únicamente si tienes autorización sobre todos los hilos que pueda leer. Con T3 abierto en el mismo ordenador, ejecuta `node bin/waitdeck.js --t3-only --port 0` desde esta copia. Se abrirá una pestaña local. Busca **Solo lectura** bajo Waitdeck. Comprueba los pendientes de un proyecto conocido, abre una ronda y revisa el destino.
@@ -14,7 +20,7 @@ Esta opción limita las fuentes a T3 Code, incluidos los modelos que uses dentro
 
 ## Reproducción local
 
-Desde la rama de la beta, con Node 22.15 o posterior, ejecuta `node bin/waitdeck.js --demo --port 0`. Se abre una instancia aislada en un puerto libre. La [vista previa](preview/index.html) también usa datos inventados. La demo simula las respuestas y no necesita permisos de envío.
+Desde la rama de la beta, con Node 22.15 o posterior, ejecuta `node bin/waitdeck.js --demo --port 0` y pulsa **Todos los hilos**. Se abre una instancia aislada en un puerto libre. La [vista previa](preview/index.html) también usa datos inventados. La demo simula las respuestas y no necesita permisos de envío.
 
 1. Comprueba las siete preguntas en cinco destinos. Hay tres preguntas de T3 Code, tres de Claude Code y una de Codex. Filtra por `tide-api`. Deben quedar cuatro preguntas en dos destinos. En *Rate limits per customer*, la opción sugerida lleva la atribución del agente y empieza sin marcar. Comprueba el destino antes de contestar.
 2. Filtra por `orchard-shop` y abre *Avisos*. Codex y T3 han editado `gallery.tsx` en los últimos 15 minutos. Elige un responsable de escritura y deja al otro la revisión. El hilo que espera permiso queda fuera del aviso. Al filtrar por Codex, la otra sesión cuenta sin revelar su título. Silenciar el aviso no detiene los hilos.

@@ -15,7 +15,9 @@ You start five coding agents and look away. An hour later three have finished, a
 
 It works with the T3 Code, Claude Code and Codex sessions you already have. No plugin, no account, no model reading your chats. The agents in these pictures are invented.
 
-To try **0.4.0-beta.1** on this branch, run `node bin/waitdeck.js --demo --port 0`. Filter the local demo by `tide-api` for four questions across two destinations, or by `orchard-shop` to see who edited `gallery.tsx`. All sessions are fictional.
+**New to subagents?** Open the [local exercise](docs/preview/index.html) in a browser or run `node bin/waitdeck.js --demo --port 0`. Choose the hours on a workshop poster. Check it yourself or use the review button, edit the request and compare the helper’s findings with the brief. You choose what changes. The replies are scripted. Nothing is sent.
+
+**On Windows**, with Node.js 22.15 or later, double-click [Start-Waitdeck.cmd](Start-Waitdeck.cmd) in the extracted folder. On any platform run `node bin/waitdeck.js --start --port 0`. Press Enter to practice, or choose 2 to read your T3 threads. Only use this with a profile you can read in full. Project filters only affect the view. For the larger demo choose **All threads** and search for `tide-api` or `orchard-shop`.
 
 **To review just one message**, run `node bin/waitdeck.js --snapshot --port 0`. Paste only an authorized excerpt you have already redacted. The filter can miss sensitive information. This mode works in memory, with history readers and replies disabled. Reloading discards the draft. For an optional Windows copy, run `node scripts/portable.mjs install "%LOCALAPPDATA%\Waitdeck-local"` in Command Prompt from this checkout. Open `Waitdeck.cmd` for a private excerpt or `Demo.cmd` for fictional threads. Stop with Ctrl+C, then run `node scripts/portable.mjs rollback "%LOCALAPPDATA%\Waitdeck-local"` from the same checkout to remove the unmodified copy.
 
@@ -68,7 +70,22 @@ node bin/waitdeck.js
 |---|---|---|---|
 | T3 Code | yes | yes | yes, with `--allow-replies` |
 | Claude Code | yes | yes, while the session is open | `--allow-replies` plus `--claude-live` for open chats, or `--resume-here` / `--resume-tree` for inactive CLI chats |
-| Codex | yes | no | CLI with `--allow-replies` and either `--resume-here` or `--resume-tree` |
+| Codex | yes | no | local CLI with `--allow-replies` and `--codex-live ID` for an open chat, or `--resume-here` / `--resume-tree` for an idle one |
+
+### When your chat is in T3
+
+If you use Claude or Codex inside T3, **choose T3**. Leave T3 Code open, select **3** and confirm with `OK`, or run `node bin/waitdeck.js --t3-only --allow-replies --port 0`. Open the main thread and read the full message. For a single clear question in an idle chat, choose **Send “Yes”** or **Send “No”**. That sends the word shown and can start work using your quota. You can also write your own reply or go through several questions together.
+
+The review button drafts a request to the main chat. Say what the helper should compare and what it should leave alone. Check the recipient and text before sending. Whether the chat can delegate depends on its tools. For a single detail, checking the original yourself is often enough. Resolve permission requests in the original app.
+
+### Open Codex CLI chats · experimental
+
+1. Choose **5** and confirm with `OK` in the same profile as Codex CLI. Waitdeck creates a temporary `hooks.json` only if none exists. You can start Codex now. The inbox accepts nothing until you select a chat.
+2. In your chat, open [`/hooks`](https://developers.openai.com/codex/cli/slash-commands/). Inspect the Waitdeck Stop command before trusting it. Some clients load configuration at startup. If Waitdeck is missing, press Enter in Waitdeck to cancel and stay in Codex. There is no need to close the chat.
+3. Copy just the session ID from `/status` and paste it into the Waitdeck terminal. If you already know the ID, you can instead run `node bin/waitdeck.js --codex-live ID --allow-replies --port 0` with that ID and check `/hooks`. Wait for the first signal. Only new questions can appear.
+4. Reply in one place. Each question waits up to five minutes, with one reply per turn and a 600-character limit. To answer in Codex, choose **Continue in Codex** first. A receipt indicates a local handoff. Check the chat for the continuation. If in doubt, avoid sending again.
+
+This mode requires [local command hooks in Codex CLI](https://developers.openai.com/codex/hooks/). The filter runs on Stops across the profile. Only the chosen chat can pass questions to the inbox. Tool permissions stay in Codex. Ctrl+C in Waitdeck removes its unchanged temporary file. Codex may keep your trust decision. [Privacy and cleanup](SECURITY.md#open-codex-cli-chats).
 
 ### Answer an open Claude Code chat · experimental
 
@@ -88,7 +105,7 @@ Only linked text questions appear here. The link does not read history, start a 
 
 Filter by project, agent or search before pressing **Answer** or **A**. Status tabs only change the cards. If you copy part of a reply, the next round picks up the skipped questions and their drafts. “Copied” only means the reply reached the clipboard.
 
-Try `node bin/waitdeck.js --demo` first. Answer Claude Code's three questions about rate limits and Codex's question about the weekly report. Nothing is sent.
+Try `node bin/waitdeck.js --demo`, choose **All threads** and filter by `tide-api`. Answer Claude Code's three questions about rate limits and Codex's question about the weekly report. Nothing is sent.
 
 To **resume an inactive Claude Code or Codex CLI chat**, close that conversation in other windows first. In **the trusted directory where you started the chat**, run your local copy of Waitdeck.
 

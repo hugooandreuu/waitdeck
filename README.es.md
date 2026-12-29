@@ -15,7 +15,9 @@ Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de u
 
 Funciona con las sesiones de T3 Code, Claude Code y Codex que ya tienes. Sin complementos, sin cuenta y sin un modelo que lea tus chats. Los agentes de estas imágenes son inventados.
 
-Para probar la **0.4.0-beta.1** desde esta rama, ejecuta `node bin/waitdeck.js --demo --port 0`. La demo local usa hilos inventados. Filtra por `tide-api` para ver cuatro preguntas en dos destinos o por `orchard-shop` para ver quién ha editado `gallery.tsx`. [Prueba de la beta](docs/BETA-04.md).
+**Primera vez con subagentes.** Abre [el ejercicio local](docs/preview/index.html) en el navegador o ejecuta `node bin/waitdeck.js --demo --port 0`. Decide qué horario poner en un cartel. Compruébalo tú o pulsa **Pedir revisión…**, edita el encargo y compara lo que vio el ayudante con el original. Tú eliges qué se corrige. Es una simulación con respuestas preparadas. Nadie recibe tus mensajes.
+
+**En Windows**, con Node.js 22.15 o posterior, haz doble clic en [Start-Waitdeck.cmd](Start-Waitdeck.cmd) desde la carpeta descomprimida. En cualquier sistema puedes usar `node bin/waitdeck.js --start --port 0`. Intro abre la práctica. La opción 2 muestra tus hilos de T3 en solo lectura. Úsala solo si puedes leer todo ese perfil. El filtro por proyecto cambia la vista. Para probar con datos ficticios de varios proyectos, elige **Todos los hilos** y busca `tide-api` u `orchard-shop`. [Prueba de la beta](docs/BETA-04.md).
 
 **Para leer un solo mensaje**, ejecuta `node bin/waitdeck.js --snapshot --port 0`. Pega únicamente un extracto propio o autorizado que hayas anonimizado. El filtro avisa de algunos datos sensibles y puede pasar otros por alto. Esta ventana trabaja en memoria, sin abrir historiales ni admitir envíos. Al recargar se pierde el borrador. [Inicio y retirada en Windows](docs/CANDIDATA-LOCAL.md).
 
@@ -68,7 +70,22 @@ node bin/waitdeck.js
 |---|---|---|---|
 | T3 Code | sí | sí | sí, con `--allow-replies` |
 | Claude Code | sí | sí, con la sesión abierta | `--allow-replies` con `--claude-live` para chats abiertos, o `--resume-here` / `--resume-tree` para chats de terminal inactivos |
-| Codex | sí | no | terminal con `--allow-replies` y `--resume-here` o `--resume-tree` |
+| Codex | sí | no | terminal local con `--allow-replies` y `--codex-live ID` para un chat abierto, o `--resume-here` / `--resume-tree` para uno inactivo |
+
+### Cuando el chat está en T3
+
+Si trabajas con Claude o Codex dentro de T3, **usa T3**. Deja abierto T3 Code, elige **3** y confirma con `OK` o ejecuta `node bin/waitdeck.js --t3-only --allow-replies --port 0`. Abre el hilo principal y lee el mensaje. Si hay una sola pregunta clara y el hilo está libre, pulsa **Enviar «Sí»** o **Enviar «No»**. El botón envía la palabra indicada al hilo, que puede empezar a trabajar y consumir cuota. Las otras opciones permiten escribir o preparar una respuesta a varias preguntas.
+
+**Pedir revisión…** prepara un borrador para el hilo principal. Edita qué debe contrastar el ayudante y qué debe dejar intacto. Antes de enviar, comprueba el texto y el destino. El chat decide si puede delegar. Para comprobar un solo dato suele bastar con leer el original. Si un ayudante necesita permiso, resuélvelo en su aplicación.
+
+### Codex en una terminal local · experimental
+
+1. En el menú elige **5** y confirma con `OK` en el mismo perfil que tu Codex. Waitdeck crea un `hooks.json` temporal solo si no existe. Puedes abrir Codex ahora. Hasta que elijas un chat, la bandeja no recibe preguntas.
+2. En ese chat mira [`/hooks`](https://developers.openai.com/codex/cli/slash-commands/). Revisa el comando de Waitdeck para el evento Stop antes de autorizarlo. Algunos clientes cargan la configuración al arrancar. Si no aparece, pulsa Intro en Waitdeck y sigue en Codex. No hace falta cerrar el chat.
+3. En `/status`, copia solo el identificador de sesión y pégalo en la terminal de Waitdeck. Si ya conoces el identificador, la alternativa desde la carpeta del proyecto es `node bin/waitdeck.js --codex-live ID --allow-replies --port 0`. Sustituye `ID` y revisa igualmente `/hooks`. Espera la primera señal. El enlace solo recoge preguntas nuevas.
+4. Contesta en un solo sitio. La pregunta espera cinco minutos y admite una respuesta de hasta 600 caracteres por turno. Para contestar en Codex pulsa antes **Seguir en Codex**. Un recibo confirma el paso al enlace local. Verifica la continuación en el chat. Ante una duda, evita repetir el envío.
+
+Este modo requiere los [hooks locales de Codex CLI](https://developers.openai.com/codex/hooks/). El filtro se ejecuta al final de los turnos de todo el perfil. Solo pasa a Waitdeck las preguntas del chat elegido. Los permisos de herramientas se gestionan en Codex. Ctrl+C en Waitdeck retira el archivo temporal intacto. Codex puede conservar tu decisión de confianza. [Privacidad y retirada](SECURITY.md#open-codex-cli-chats).
 
 ### Contestar en un chat abierto de Claude Code · experimental
 
@@ -88,7 +105,7 @@ La bandeja solo muestra preguntas de texto de los chats vinculados. El enlace fu
 
 Filtra por proyecto, agente o búsqueda antes de pulsar **Contestar** o la tecla **A**. Las pestañas de estado solo cambian las tarjetas. Si copias parte de una respuesta, la siguiente ronda recupera las preguntas que saltaste y sus borradores. La marca «Copiada» solo indica que la respuesta llegó al portapapeles.
 
-Para ensayar sin enviar nada, abre `node bin/waitdeck.js --demo`. En la ronda puedes contestar las tres preguntas de Claude Code sobre los límites y la de Codex sobre el informe semanal.
+Para ensayar sin enviar nada, abre `node bin/waitdeck.js --demo`, elige **Todos los hilos** y filtra por `tide-api`. En la ronda puedes contestar las tres preguntas de Claude Code sobre los límites y la de Codex sobre el informe semanal.
 
 Para **reanudar un chat inactivo de Claude Code o Codex en la terminal**, cierra esa conversación en las demás ventanas. Abre otra terminal en **la carpeta de confianza donde iniciaste el chat** y ejecuta tu copia local.
 
