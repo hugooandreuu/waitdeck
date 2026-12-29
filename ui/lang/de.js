@@ -68,6 +68,16 @@ globalThis.WAITDECK_I18N.de = {
     choose: "Hole die Sitzungs-ID mit /status in Codex. Ersetze ID und prüfe /hooks. Bleib in Codex, falls der Eintrag fehlt.",
     stop: "Im Waitdeck-Ordner mit Node.js ab 22.15 ausführen. Strg+C beendet das Programm.",
   },
+  startMenu: {
+    read: "Nur lesen",
+    send: "Lesen und antworten",
+    live: "Offenen Chat verknüpfen",
+    approve: "OK erlaubt Antworten. Eingabe bricht ab.",
+    skill: "Fügt einen temporären Befehl in skills hinzu. Gib ihn im gewählten Chat ein. Strg+C entfernt ihn.",
+    hook: "Erstellt eine temporäre hooks.json in diesem Profil. Ein lokaler Filter läuft nach jeder Runde. Nur Fragen des gewählten Chats gelangen hierher. Strg+C entfernt die Datei.",
+    selected: "Füge die Sitzungs-ID aus /status in Codex ein.",
+    guide: "Zahl wählen. Eingabe öffnet die Übung.",
+  },
   liveChat: {
     title: "Claude Code live",
     link: "Gib diesen Befehl im gewünschten Claude Code-Chat ein.",

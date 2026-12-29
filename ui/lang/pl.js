@@ -73,6 +73,16 @@ globalThis.WAITDECK_I18N.pl = (() => {
     choose: "Odszukaj identyfikator sesji pod /status w Codex. Zastąp ID i sprawdź /hooks. Jeśli nie widać połączenia, zostań w Codex.",
     stop: "Uruchom w folderze Waitdeck przy użyciu Node.js 22.15 lub nowszego. Ctrl+C zatrzymuje program.",
   },
+  startMenu: {
+    read: "Tylko odczyt",
+    send: "Odczyt i odpowiedzi",
+    live: "Połącz otwarty czat",
+    approve: "Wpisz OK, aby zezwolić na odpowiedzi. Enter anuluje.",
+    skill: "Dodaje tymczasowe polecenie w skills. Wpisz je na wybranym czacie. Ctrl+C usuwa polecenie.",
+    hook: "Tworzy tymczasowy plik hooks.json w tym profilu. Lokalny filtr działa po każdej turze. Przekazuje tylko pytania z wybranego czatu. Ctrl+C usuwa plik.",
+    selected: "Wklej ID sesji z /status w Codex.",
+    guide: "Wybierz numer. Enter rozpoczyna ćwiczenie.",
+  },
   liveChat: {
     title: "Claude Code na żywo",
     link: "Wpisz to polecenie na czacie Claude Code, który chcesz połączyć.",

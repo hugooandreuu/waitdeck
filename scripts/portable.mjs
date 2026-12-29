@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const folders = ["bin", "src", "src/adapters", "src/core", "src/live", "src/map", "ui", "ui/lang"];
 const files = [
   "package.json", "LICENSE", "bin/waitdeck.js",
-  ...["demo", "lang", "process-lock", "sent-marks", "server", "state"].map(f => "src/" + f + ".js"),
+  ...["demo", "lang", "process-lock", "sent-marks", "server", "start", "state"].map(f => "src/" + f + ".js"),
   ...["claude", "codex", "index", "resume", "t3", "util"].map(f => "src/adapters/" + f + ".js"),
   ...["bridge", "skill", "stop", "wire"].map(f => "src/live/" + f + ".js"),
   ...["advice", "ask-words", "asks", "catalog", "coach", "due-words", "observed", "practice", "urgency"].map(f => "src/core/" + f + ".js"),

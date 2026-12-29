@@ -68,6 +68,16 @@ globalThis.WAITDECK_I18N.zh = {
     choose: "在 Codex 的 /status 中查找会话 ID。替换 ID 并检查 /hooks。若没有显示连接，请在 Codex 中继续。",
     stop: "请使用 Node.js 22.15 或更高版本在 Waitdeck 文件夹中运行。按 Ctrl+C 停止。",
   },
+  startMenu: {
+    read: "只读",
+    send: "查看和回复",
+    live: "连接已打开的对话",
+    approve: "输入 OK 允许回复。按回车取消。",
+    skill: "在 skills 中添加临时命令。在所选对话中输入该命令。按 Ctrl+C 移除。",
+    hook: "在当前配置下创建临时 hooks.json。每轮结束时运行本地过滤器，只传递所选对话的问题。按 Ctrl+C 移除文件。",
+    selected: "请粘贴 Codex 的 /status 中显示的会话 ID。",
+    guide: "选择编号。按回车开始练习。",
+  },
   liveChat: {
     title: "Claude Code 实时对话",
     link: "在要连接的 Claude Code 对话中输入此命令。",

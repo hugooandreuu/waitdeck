@@ -68,6 +68,16 @@ globalThis.WAITDECK_I18N.sv = {
     choose: "Hämta sessions-ID via /status i Codex. Ersätt ID och kontrollera /hooks. Om anslutningen saknas, fortsätt i Codex.",
     stop: "Kör från mappen Waitdeck med Node.js 22.15 eller senare. Ctrl+C stoppar programmet.",
   },
+  startMenu: {
+    read: "Endast läsa",
+    send: "Läsa och svara",
+    live: "Länka öppen chatt",
+    approve: "Skriv OK för att tillåta svar. Enter avbryter.",
+    skill: "Lägger till ett tillfälligt kommando i skills. Skriv det i den valda chatten. Ctrl+C tar bort det.",
+    hook: "Skapar en tillfällig hooks.json i profilen. Ett lokalt filter körs efter varje tur. Bara frågor från vald chatt släpps igenom. Ctrl+C tar bort filen.",
+    selected: "Klistra in sessions-ID från /status i Codex.",
+    guide: "Välj ett nummer. Enter startar övningen.",
+  },
   liveChat: {
     title: "Claude Code live",
     link: "Skriv kommandot i den Claude Code-chatt du vill ansluta.",

@@ -68,6 +68,16 @@ globalThis.WAITDECK_I18N.fr = {
     choose: "Récupérez l’identifiant de session dans /status de Codex. Remplacez ID puis vérifiez /hooks. Si la connexion manque, restez dans Codex.",
     stop: "Exécutez la commande dans le dossier Waitdeck avec Node.js 22.15 ou plus récent. Ctrl+C pour arrêter.",
   },
+  startMenu: {
+    read: "Lecture seule",
+    send: "Lire et répondre",
+    live: "Relier un fil ouvert",
+    approve: "Tapez OK pour autoriser les réponses. Entrée annule.",
+    skill: "Ajoute une commande temporaire dans skills. Saisissez-la dans le fil choisi. Ctrl+C la retire.",
+    hook: "Crée un fichier hooks.json temporaire dans ce profil. Un filtre local traite chaque fin de tour. Seules les questions du fil choisi passent. Ctrl+C retire le fichier.",
+    selected: "Collez l’identifiant de session affiché dans /status de Codex.",
+    guide: "Choisissez un numéro. Entrée lance l’exercice.",
+  },
   liveChat: {
     title: "Claude Code en direct",
     link: "Saisissez cette commande dans la conversation Claude Code à connecter.",

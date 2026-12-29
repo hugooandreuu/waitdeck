@@ -71,6 +71,16 @@
       choose: "In Codex, get the session ID from /status. Replace ID, then review /hooks. If unavailable, stay in Codex.",
       stop: "Run from the Waitdeck folder with Node.js 22.15 or later. Ctrl+C stops it.",
     },
+    startMenu: {
+      read: "View only",
+      send: "View and reply",
+      live: "Link an open chat",
+      approve: "To allow replies, type OK. Enter cancels.",
+      skill: "Adds a temporary command under skills. Type it in the chosen chat. Ctrl+C removes the command.",
+      hook: "Creates a temporary hooks.json in this profile. A local filter runs after every turn. Only the chosen chat can pass its question. Ctrl+C removes the file.",
+      selected: "Paste the session ID from /status in Codex.",
+      guide: "Choose a number. Enter starts practice.",
+    },
     liveChat: {
       title: "Claude Code live",
       link: "Type this command in the Claude Code chat you want to connect.",
@@ -610,6 +620,16 @@
       link: "En tu chat abierto de Claude Code, escribe el comando temporal /waitdeck-… que aparece en Waitdeck.",
       choose: "Busca el identificador de sesión en /status de Codex. Sustituye ID y revisa /hooks. Si no aparece la conexión, sigue en Codex.",
       stop: "Ejecuta el comando desde la carpeta de Waitdeck con Node.js 22.15 o posterior. Ctrl+C lo detiene.",
+    },
+    startMenu: {
+      read: "Solo lectura",
+      send: "Ver y responder",
+      live: "Enlazar un chat abierto",
+      approve: "Escribe OK para permitir respuestas. Intro cancela.",
+      skill: "Añade un comando temporal en skills. Escríbelo en el chat elegido. Ctrl+C lo retira.",
+      hook: "Crea un hooks.json temporal en este perfil. Un filtro local se ejecuta tras cada turno. Solo pasan las preguntas del chat elegido. Ctrl+C retira el archivo.",
+      selected: "Pega el identificador de sesión que muestra /status en Codex.",
+      guide: "Elige un número. Intro abre la práctica.",
     },
     liveChat: {
       title: "Claude Code en directo",

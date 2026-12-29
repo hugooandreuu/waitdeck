@@ -68,6 +68,16 @@ globalThis.WAITDECK_I18N.ja = {
     choose: "Codex の /status でセッション ID を確認してください。ID を置き換えて /hooks を確認します。表示されなければ Codex で続けてください。",
     stop: "Node.js 22.15 以降で Waitdeck フォルダーから実行します。Ctrl+C で停止します。",
   },
+  startMenu: {
+    read: "読み取り専用",
+    send: "閲覧と返信",
+    live: "開いているチャットを接続",
+    approve: "返信を許可するには OK と入力します。Enter でキャンセルします。",
+    skill: "skills に一時コマンドを追加します。選んだチャットで入力します。Ctrl+C で削除します。",
+    hook: "このプロファイルに一時的な hooks.json を作成します。各ターンの終了時にローカルで判別し、選んだチャットの質問だけを渡します。Ctrl+C で削除します。",
+    selected: "Codex の /status に表示されるセッション ID を貼り付けてください。",
+    guide: "番号を選んでください。Enter で練習を開始します。",
+  },
   liveChat: {
     title: "Claude Code ライブ",
     link: "接続したい Claude Code のチャットでこのコマンドを入力します。",

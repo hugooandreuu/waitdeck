@@ -68,6 +68,16 @@ globalThis.WAITDECK_I18N.ko = {
     choose: "Codex의 /status에서 세션 ID를 확인하세요. ID를 바꾸고 /hooks를 확인하세요. 없으면 Codex에서 계속하세요.",
     stop: "Node.js 22.15 이상으로 Waitdeck 폴더에서 실행하세요. Ctrl+C로 중지합니다.",
   },
+  startMenu: {
+    read: "읽기 전용",
+    send: "보기 및 답장",
+    live: "열린 채팅 연결",
+    approve: "답장을 허용하려면 OK를 입력하세요. Enter로 취소합니다.",
+    skill: "skills에 임시 명령을 추가합니다. 선택한 채팅에 입력하세요. Ctrl+C로 제거합니다.",
+    hook: "이 프로필에 임시 hooks.json을 만듭니다. 매 턴 종료 시 로컬 필터가 실행되고 선택한 채팅의 질문만 전달됩니다. Ctrl+C로 제거합니다.",
+    selected: "Codex의 /status에 표시된 세션 ID를 붙여 넣으세요.",
+    guide: "번호를 선택하세요. Enter로 연습을 시작합니다.",
+  },
   liveChat: {
     title: "Claude Code 실시간",
     link: "연결할 Claude Code 채팅에 이 명령을 입력하세요.",

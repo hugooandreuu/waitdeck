@@ -12,6 +12,7 @@ const HELP = `waitdeck ${version}
 See every coding agent you have running and what each one needs from you.
 
   waitdeck                   open the deck in your browser
+  waitdeck --start           choose practice, T3 or a live link (replies need OK)
   waitdeck --demo            the same with invented sessions
   waitdeck --snapshot        review one manually anonymized message in memory.
                             No history, live tools or reply permissions.
@@ -49,6 +50,7 @@ try {
   options = parseArgs({
     allowNegative: true,
     options: {
+      start: { type: "boolean", default: false },
       "t3-only": { type: "boolean", default: false }, snapshot: { type: "boolean", default: false },
       demo: { type: "boolean", default: false }, "allow-replies": { type: "boolean", default: false },
       "resume-here": { type: "boolean", default: false },
@@ -66,6 +68,14 @@ try {
 }
 if (options.help) { console.log(HELP); process.exit(0); }
 if (options.version) { console.log(version); process.exit(0); }
+if (options.start) {
+  if (Object.entries(options).some(([k, v]) => !["start", "port", "open"].includes(k) && (Array.isArray(v) ? v.length : v)))
+    fail("Use --start by itself. Pick a mode in the menu.");
+  const { chooseStart } = await import("../src/start.js");
+  const choice = await chooseStart();
+  if (!choice) process.exit(0);
+  Object.assign(options, choice);
+}
 const codexSession = options["codex-live"], codexLive = codexSession !== undefined;
 if (codexLive && options["claude-live"]) fail("Use separate windows for --codex-live and --claude-live.");
 if (codexLive && !(await import("../src/live/wire.js")).isSession(codexSession)) fail("Use the Session ID shown by /status in Codex CLI.");
