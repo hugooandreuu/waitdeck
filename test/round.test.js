@@ -898,6 +898,53 @@ test("a draft written to an answer that has changed waits for the person to look
   assert.equal(p.sent()[0].rev, stateOf(w.sessions).sessions[0].rev);
 });
 
+test("reviewing an old draft cannot authorise it after reload, timeout or a change of action", async () => {
+  for (const [action, lapse] of [["send", "reload"], ["send", "timeout"], ["terminal", "reload"], ["terminal", "send"], ["send", "terminal"]]) {
+    const cli = action === "terminal" || lapse === "terminal";
+    const s = cli ? { ...A(), harness: "claude", id: "claude:alpha" } : A();
+    const w = world(s), session = storage();
+    const open = async () => {
+      const p = await w.open({ session, confirm: () => true, server: path => path === "api/state" ?
+        { json: { ...stateOf(w.sessions, { run: "fixed" }), terminalEnabled: cli } } : { json: { result: "delivered" } } });
+      p.press("toggle", s.id);
+      return p;
+    };
+    const click = async (p, what) => {
+      if (what === "terminal") p.press("terminal"); else p.submit(".reply");
+      await settle();
+    };
+    const count = p => p.calls.filter(([path]) => path !== "api/state").length;
+    let p = await open();
+    p.type(".reply textarea", "Keep the old time");
+    const original = session.getItem("waitdeck.drafts");
+    w.sessions = [{ ...s, lastText: "Should I change the date too?" }];
+    await p.poll();
+    await click(p, action);
+    assert.equal(count(p), 0);
+    if (lapse === "reload") p = await open();
+    p.wait(lapse === "timeout" ? 300_000 : 1500);
+    const next = ["send", "terminal"].includes(lapse) ? lapse : action;
+    await click(p, next);
+    assert.equal(count(p), 0, action + " / " + lapse);
+    assert.equal(session.getItem("waitdeck.drafts"), original);
+    assert.equal(p.find(".reply textarea").value, "Keep the old time");
+    p.wait(1200);
+    await click(p, next);
+    assert.equal(count(p), 1);
+  }
+});
+
+test("a draft stays readable on a T3 card if its reply permission is withdrawn", async () => {
+  const w = world(A()), p = await w.open();
+  p.press("toggle", "t3:alpha"); p.type(".reply textarea", "Only my draft");
+  w.sessions = [{ ...A(), reply: "none" }];
+  await p.poll();
+  assert.equal(p.find(".where textarea")?.value, "Only my draft");
+  assert.equal(p.find(".where textarea").hasAttribute("readonly"), true);
+  assert.equal(p.find(".send"), null);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("asking again about a try keeps the moment it was written for", async () => {
   const w = world(A()), p = await w.open();
   p.press("toggle", "t3:alpha");

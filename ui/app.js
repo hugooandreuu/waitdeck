@@ -713,9 +713,12 @@
         doubt && t.rev !== sigOf(s) && h("p", null, T.round.older),
         text && h("textarea", { readonly: true, "aria-label": T.reply, value: text }));
     }
-    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app));
+    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("div.where", { k: "no" },
+      h("p", null, doubt ? unknown(s) : s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app)),
+      text && h("textarea", { readonly: true, "aria-label": T.draft, value: text }));
     const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
+      !doubt && own && S.draftRevs[s.id] !== sigOf(s) && h("p.review-note", { k: "older", role: "status" }, T.round.older),
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
       h("div.reply-tools", null, reviewButton(s), trigger, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
@@ -1909,6 +1912,17 @@
   }
   const sendTrouble = (got, app) => ({ token: T.token, forbidden: T.sendForbidden, changed: T.sendChanged, unknown: T.sendUnknown(app), unsupported: T.sendUnsupported(app), unkept: T.sendUnkept })[got] ?? T.sendFailed;
 
+  // A warning is not a permanent change of the draft's addressee. Keep the original revision on disk.
+  // A second click only confirms that one action, in this tab, on this exact turn.
+  function reviewedDraft(s, action, force = false) {
+    const last = S.notes.get(s.id), elapsed = Date.now() - last?.t;
+    if (!force && last?.look && elapsed >= 0 && elapsed < 1000) return false;
+    if (!force && (S.draftRevs[s.id] === sigOf(s) || (last?.look === action && last.mark === mark(s) &&
+      last.run === S.data.run && elapsed >= 1000 && elapsed < 5 * MIN))) return true;
+    S.notes.set(s.id, { bad: true, text: T.sendChanged, look: action, mark: mark(s), run: S.data.run, t: Date.now() });
+    render();
+    return false;
+  }
   async function send(id, quick) {
     const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? quick?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
     if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
@@ -1916,15 +1930,10 @@
       if (s.rev !== S.draftRevs[id] || (S.guided.has(id) && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n")))) return;
       return liveAction({ id, rev: s.rev, run: S.data.run }, "text", text);
     }
-    const note = (t, bad, look = false) => S.notes.set(id, { text: t, bad, look, mark: mark(s), t: Date.now() });
+    const note = (t, bad) => S.notes.set(id, { text: t, bad, mark: mark(s), t: Date.now() });
     if (demoMode()) { note(T.sendDemo); return render(); }
-    const last = S.notes.get(id), rev = quick?.rev ?? S.draftRevs[id];
-    if (last?.look && Date.now() - last.t < 1000) return; // the second half of a double click
-    const lookFirst = () => {
-      if (!quick) { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); }
-      note(T.sendChanged, true, true); render();
-    };
-    if (rev !== sigOf(s) && !t) return lookFirst(); // it was written to an answer that is no longer the last one
+    const rev = quick?.rev ?? t?.rev ?? sigOf(s);
+    if (!t && (quick ? rev !== sigOf(s) : !reviewedDraft(s, "send"))) return;
     if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n"))) return;
     if (!checkResume(s)) return;
     S.sending.add(id); S.notes.delete(id); render();
@@ -1939,7 +1948,8 @@
     // The next press answers what the page shows by then, so it has to be showing it.
     if (got !== "changed") return;
     await load();
-    if (doubtOf(id)) { S.notes.delete(id); render(); } else if (!S.problem) lookFirst();
+    if (doubtOf(id)) { S.notes.delete(id); render(); }
+    else if (!S.problem && sessionOf(id)) reviewedDraft(sessionOf(id), "send", true);
   }
   function cardDoubt(id, arrived) {
     const t = S.attempts[id];
@@ -1952,13 +1962,7 @@
   async function toTerminal({ id, rev, run }, startYes = false) {
     const s = sessionOf(id), { R, e, ask } = here();
     if (!canOpen(s) || (R && (R.busy || unread() || e?.id !== id || changed(e) || (ask && !isDirect(e))))) return;
-    const last = S.notes.get(id);
-    if (!R && last?.look && Date.now() - last.t < 1000) return;
-    if (!R && S.draftRevs[id] !== sigOf(s)) {
-      S.draftRevs[id] = sigOf(s); keepDrafts();
-      S.notes.set(id, { bad: true, text: T.sendChanged, look: true, t: Date.now() });
-      return render();
-    }
+    if (!R && !reviewedDraft(s, "terminal")) return;
     const text = !R ? str(S.drafts.get(id)) : ask ? answerText(ask, answerOf(e, ask), e.lang ?? S.lang) : finalText(e);
     if (startYes) {
       if (!R || !canStart(s, e, ask) || rev !== s.rev || run !== S.data.run) return;
