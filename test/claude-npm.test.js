@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
@@ -103,12 +103,15 @@ if (process.platform === "win32") {
       const env = { home: f.home, now: Date.now, platform: "win32", local: f.tools(),
         run: async (cmd, args) => { calls.push([cmd, ...args]); return { code: 0, stdout: "[]" }; },
         terminal: (cmd, args, opts) => { assert.equal(opts.shell, false); calls.push([cmd, ...args]); } };
+      // TEMP can use an 8.3 alias like RUNNER~1. Both calls must use the exact resolved file.
+      const script = realpathSync.native(f.script);
+      assert.equal(env.local.claude, script);
       const [s] = await claude.list(env);
       assert.equal(s.reply, "now");
       openTerminal(env, s, true);
       assert.equal(calls.length, 1);
       openTerminal({ ...env, startOnYes: true }, s, true);
-      const program = entry.endsWith(".js") ? [process.execPath, f.script] : [f.script];
+      const program = entry.endsWith(".js") ? [process.execPath, script] : [script];
       assert.deepEqual(calls, [[...program, "agents", "--json"], [...program, "--resume", f.id, "Sí"]]);
       renameSync(f.script, f.script + ".old");
       writeFileSync(f.script, "a different binary");
