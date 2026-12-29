@@ -319,7 +319,15 @@
 
   const inScope = (s) => (!S.project || s.project === S.project) && (!S.agent || s.harness === S.agent) && matches(s, S.q, appName(s.harness));
   function view() {
-    const all = arr(S.data?.sessions).filter((s) => s && s.id != null).map((raw) => { const s = normalise(raw), r = reading(s, S.hand); return { s, r, b: bucket(s, r) }; }).sort(byUrgency);
+    const all = arr(S.data?.sessions).filter((s) => s && s.id != null).map((raw) => {
+      const s = normalise(raw), r = reading(s, S.hand), b = bucket(s, r);
+      // The original question can still be in the next snapshot. A receipt belongs to
+      // just that revision, never to a permission request or a waiting child.
+      const how = b === "waiting" && !r.blocked && !r.byHand && s.state === "done" &&
+        s.harness === "t3" && !demoMode() && told(s);
+      const answered = how === "sent" || how === "queued" ? how : null;
+      return { s, r, b: answered ? "done" : b, answered };
+    }).sort(byUrgency);
     const near = all.filter(({ s }) => inScope(s));
     const shown = near.filter((x) => S.filter === "all" || x.b === S.filter || (S.filter === "done" && x.b === "closed") || S.kept.has(x.s.id));
     return { all, near, shown };
@@ -543,7 +551,7 @@
   function card(x, span) {
     const { s, r, b } = x, open = S.open.has(s.id), slim = (b === "done" || b === "closed") && !open, w = b === "working";
     const [n, u] = figure(now() - startOf(x), T), id = `c-${s.id}`;
-    const word = b === "waiting" ? T[`level${r.level}`] : w ? T.working : b === "unknown" ? T.unknown : T.finished;
+    const word = x.answered ? T.round.how[x.answered] : b === "waiting" ? T[`level${r.level}`] : w ? T.working : b === "unknown" ? T.unknown : T.finished;
     const said = !r.blocked && turnNotice(s) ? "" : b === "waiting" ? r.quote || gist(s.lastText) : gist(s.lastText);
     const act = w && (s.activity && T.activity[s.activity.code] ? T.activity[s.activity.code](s.activity.detail) : T.working);
     const draft = !open && str(S.drafts.get(s.id)).trim();
@@ -1133,6 +1141,7 @@
   // in progress. Never reuse a previous draft, attempt, or retry permission.
   const inboxReady = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
     s.harness === "t3" && !s.parentId && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
+    !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
     !s.closed && !s.queued && s.reply === "now" && canReply(s) && S.open.has(s.id) && !S.attempts[s.id] &&
     !S.absent.has(s.id) && !S.sending.has(s.id) && !S.drafts.get(s.id) && !handled(s) && !pendingWriting(S.said[s.id]);
   function pendingWriting(rec) {
@@ -1145,8 +1154,9 @@
     const s = sessionOf(d.id);
     if (!inboxQuick(s) || d.rev !== s.rev || d.run !== S.data.run || Date.now() - quickShown < 400 ||
       !["yes", "no"].includes(d.v) || !view().shown.some(x => x.s.id === d.id && x.s.rev === d.rev && x.b === "waiting" && !x.r.blocked)) return;
-    writeBox(s.id, quickWords(s, d.v === "yes"));
-    send(s.id);
+    // Keep a quick answer out of the editor and draft storage. post() is responsible
+    // for a durable attempt on THIS revision, including an uncertain delivery.
+    send(s.id, { text: quickWords(s, d.v === "yes"), rev: s.rev });
   }
   function reviewReady(s) {
     return liveMode ? liveReady(s) && !S.drafts.get(s.id) && !S.said[s.id] : inboxReady(s);
@@ -1870,8 +1880,8 @@
   }
   const sendTrouble = (got, app) => ({ token: T.token, forbidden: T.sendForbidden, changed: T.sendChanged, unknown: T.sendUnknown(app), unsupported: T.sendUnsupported(app), unkept: T.sendUnkept })[got] ?? T.sendFailed;
 
-  async function send(id) {
-    const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
+  async function send(id, quick) {
+    const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? quick?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
     if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
     if (liveMode) {
       if (s.rev !== S.draftRevs[id] || (S.guided.has(id) && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n")))) return;
@@ -1879,9 +1889,12 @@
     }
     const note = (t, bad, look = false) => S.notes.set(id, { text: t, bad, look, mark: mark(s), t: Date.now() });
     if (demoMode()) { note(T.sendDemo); return render(); }
-    const last = S.notes.get(id), rev = S.draftRevs[id];
+    const last = S.notes.get(id), rev = quick?.rev ?? S.draftRevs[id];
     if (last?.look && Date.now() - last.t < 1000) return; // the second half of a double click
-    const lookFirst = () => { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); note(T.sendChanged, true, true); render(); };
+    const lookFirst = () => {
+      if (!quick) { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); }
+      note(T.sendChanged, true, true); render();
+    };
     if (rev !== sigOf(s) && !t) return lookFirst(); // it was written to an answer that is no longer the last one
     if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n"))) return;
     if (!checkResume(s)) return;

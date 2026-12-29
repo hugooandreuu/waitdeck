@@ -99,6 +99,63 @@ test("T3 inbox keeps quick replies away from blocked, busy, subagent, multi-ques
   assert.ok(!p.act("inboxAnswer"));
   assert.equal(p.find(".reply textarea").value, "Don't lose me");
 });
+test("an answer rejected as stale never becomes a draft for the next question", async () => {
+  const session = storage();
+  let state = stateOf([make("alpha", "Should I change the date?")], { run: "inbox" });
+  const server = path => {
+    if (path === "api/state") return { json: state };
+    state = stateOf([make("alpha", "Should I publish now?")], { run: "inbox" });
+    return { status: 409, json: { error: "changed", detail: "not_sent" } };
+  };
+  const p = openPage({ server, session });
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  assert.ok(p.press("inboxAnswer", "yes"));
+  await settle();
+  assert.equal(p.sent().length, 1);
+  assert.match(p.find(".asklist").textContent, /publish now/);
+  assert.equal(p.find(".reply textarea").value, "");
+  const q = openPage({ server, session });
+  await settle();
+  q.press("toggle", "t3:alpha");
+  assert.equal(q.find(".reply textarea").value, "");
+  assert.equal(q.sent().length, 0);
+});
+test("a parent with a busy or blocked child never offers shortcuts, even at level 3", async () => {
+  for (const state of ["working", "waiting_permission", "waiting_input"]) {
+    const parent = make("alpha", "¿Incluyo la fecha hoy?");
+    const child = make("helper", "Help", { parentId: parent.id, state, reply: "none" });
+    const snapshot = stateOf([parent, child], { run: "inbox" });
+    const p = openPage({ server: () => ({ json: snapshot }) });
+    await settle();
+    p.press("toggle", parent.id);
+    p.wait(600);
+    assert.ok(p.find(".inner"));
+    assert.ok(!p.act("inboxAnswer"), state);
+    assert.ok(!p.act("reviewDraft"), state);
+  }
+});
+test("one confirmed T3 reply clears that turn from the waiting count, never a new request", async () => {
+  const { page: p, state } = quickPage();
+  await settle();
+  const count = () => p.act("filter", "waiting").textContent.trim()[0];
+  assert.equal(count(), "1");
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  p.press("inboxAnswer", "yes");
+  await settle();
+  assert.equal(count(), "0");
+  state.sessions = stateOf([make("alpha", "Can I use a different picture?")]).sessions;
+  await p.poll();
+  assert.equal(count(), "1");
+  state.sessions[0].turnReceipt = "delivered";
+  await p.poll();
+  assert.equal(count(), "0");
+  state.sessions[0].state = "waiting_permission";
+  await p.poll();
+  assert.equal(count(), "1");
+});
 test("the next question needs a fresh click and cannot reuse a doubtful delivery", async () => {
   const { page: p, state } = quickPage();
   await settle();
