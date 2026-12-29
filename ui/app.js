@@ -354,6 +354,24 @@
         button("clear", null, T.clearFilters, " ×")));
   }
   const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
+  let first = null, exploring = false;
+  const lessonAvailable = () => !memoryOnly && !!S.data?.demo && !!S.data.firstSteps && !S.round;
+  const inLesson = () => lessonAvailable() && !exploring;
+  function lessonAction(value) {
+    if (!lessonAvailable()) return;
+    if (value === "all" || value === "start") {
+      activeGuide?.close(false);
+      exploring = value === "all";
+      render();
+      root.querySelector(exploring ? ".lesson-start" : "#lesson-focus")?.focus({ preventScroll: true });
+      scrollTo(0, 0);
+    } else if (inLesson() && first.choose(value, T)) {
+      render();
+      const target = value === "help" ? first.help && ".lesson-setup h2" : value === "review" ? ".lesson-draft" :
+        ["t3", "claude", "codex", "room3"].includes(value) ? null : "#lesson-focus";
+      if (target) root.querySelector(target)?.focus();
+    }
+  }
 
   // The answer to "what do I do now?": one sign with the first in line, and the queue behind it.
   /** What waits behind the first one, three at most, and the way to the rest. */
@@ -1627,6 +1645,11 @@
     if (privateCopy && S.data) page.append(h("div.snapshot-bar", { k: "private" },
       h("span.mode", null, T.readOnly), h("p", null, T.snapshot.notice), languages(), button("forgetSnapshot", {}, T.snapshot.close)));
     if (!S.data) page.append(trouble() ?? (privateCopy ? snapshotForm() : message("loading", T.loading)));
+    else if (inLesson()) {
+      first ??= WaitdeckFirst({ h, button, languages });
+      page.append(first.draw(T));
+      document.title = T.firstTask.name + " · " + T.appTitle;
+    }
     else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo), unsaved(), trouble(), ...roundPage()].filter(Boolean));
     else if (liveMode) page.append(...[trouble(), liveInbox()].filter(Boolean));
     else if (privateCopy) {
@@ -1642,6 +1665,7 @@
       const ages = v.near.filter((x) => x.b !== "closed").flatMap((x) => x.s.turns.map((t) => now() - (ms(t.endedAt) || ms(t.startedAt)))).filter(Number.isFinite), span = spanFor(Math.max(0, ...ages));
       // Older self-contained exercises only ship the inbox.
       const demoBar = demoMode() && h("p.demo", { k: "demo" }, T.demo,
+        lessonAvailable() && button("lesson", { class: "lesson-start", "data-v": "start" }, T.firstTask.name),
         (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
       const cards = deck(v, span), parts = [demoBar, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors()];
       if (!v.all.length) parts.push(empty());
@@ -2058,6 +2082,7 @@
     liveAnswer: d => liveAction(d, d.v),
     inboxAnswer: answerFromCard,
     reviewDraft: prepareReview,
+    lesson: (d, ev) => { if (ev.detail <= 1) lessonAction(d.v); },
     liveRelease: d => liveAction(d, "release"),
     liveOption: d => {
       const s = sessionOf(d.id), o = s?.asks[0]?.options[d.v];
@@ -2186,7 +2211,8 @@
   document.addEventListener("submit", (ev) => { ev.preventDefault(); if (privateCopy) reviewSnapshot(); else send(ev.target.dataset.id); });
   document.addEventListener("input", (ev) => {
     const { act, id } = ev.target.dataset;
-    if (act === "search") setFilter({ q: ev.target.value });
+    if (act === "lessonText" && inLesson()) { first.edit(ev.target.value); render(); }
+    else if (act === "search") setFilter({ q: ev.target.value });
     else if (act === "draft") { setDraft(id, ev.target.value); if (!S.sending.has(id)) S.notes.delete(id); render(); }
     else if (act === "answer") {
       const { R, e, ask } = here(), a = answerOf(e, ask);
@@ -2205,6 +2231,7 @@
     else if (act === "lang") { store.set("lang", ev.target.value); speak(ev.target.value); }
   });
   document.addEventListener("keydown", (ev) => {
+    if (inLesson()) return;
     if ((privateCopy && !S.data) || ev.target.nodeName === "SELECT") return;
     if (ev.target.closest?.(".guide")) return;
     if (ev.key === "Escape" && !composing(ev) && !ev.repeat) {

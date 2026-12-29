@@ -3,7 +3,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 
 const load = (f) => [f, readFileSync(new URL(`../../ui/${f}`, import.meta.url), "utf8")];
-const scripts = ["i18n.js", "reply.js", "../src/core/coach.js", "../src/core/catalog.js", "guide-words.js", "guide.js", "app.js"].map(load);
+const scripts = ["i18n.js", "reply.js", "../src/core/coach.js", "../src/core/catalog.js", "guide-words.js", "guide.js", "first.js", "app.js"].map(load);
 
 class Node {
   parentNode = null; childNodes = [];

@@ -114,6 +114,7 @@ if (resume && !options.demo) {
   }
 }
 const demo = options.demo && {
+  firstSteps: !options["t3-only"],
   adapters: adapters.map(({ id, name }) => ({ id, name, found: true, detail: null, error: null })),
   sessions: options["t3-only"] ? now => demoSessions(now).filter(s => s.harness === "t3") : demoSessions,
 };

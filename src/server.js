@@ -15,6 +15,8 @@ const UI = new URL("../ui/", import.meta.url);
 const FILES = {
   "/": ["index.html", "text/html"],
   "/style.css": ["style.css", "text/css"],
+  "/first.css": ["first.css", "text/css"],
+  "/first.js": ["first.js", "text/javascript"],
   "/catalog.js": ["../src/core/catalog.js", "text/javascript"],
   "/coach.js": ["../src/core/coach.js", "text/javascript"],
   "/guide.js": ["guide.js", "text/javascript"],
@@ -78,6 +80,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
         letGo(g);
       }
       const state = buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now });
+      if (demo?.firstSteps) state.firstSteps = true;
       if (live) return { state: { ...state, live: live.info() }, sessions: found.sessions };
       cache = { at: now, sessions: found.sessions, state };
       return cache;

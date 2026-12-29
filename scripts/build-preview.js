@@ -17,14 +17,14 @@ const state = buildState({
 
 await mkdir(out, { recursive: true });
 for (const f of ["catalog.js", "coach.js"]) await cp(new URL(`src/core/${f}`, root), new URL(f, out));
-for (const f of ["guide.css", "guide.js", "guide-words.js", "style.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
+for (const f of ["guide.css", "guide.js", "guide-words.js", "style.css", "first.js", "first.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
 await cp(new URL("ui/lang/", root), new URL("lang/", out), { recursive: true });
 const html = await readFile(new URL("ui/index.html", root), "utf8");
 const withData = html.replace(/<script[^>]*src="\/?i18n\.js"/, '<script src="demo-state.js"></script>\n$&');
 if (withData === html) throw new Error("ui/index.html no longer loads i18n.js the way this script expects");
 const NAV = '<script src="nav.js"></script>\n</body>'; // the bar that joins the two previews, written by hand
 await writeFile(new URL("index.html", out), withData.replace(/(src|href)="\/(?=[a-z])/g, '$1="').replace("</body>", NAV));
-await writeFile(new URL("demo-state.js", out), `globalThis.WAITDECK_DEMO = ${alive({ ...state, practice: true }, now)};\n`);
+await writeFile(new URL("demo-state.js", out), `globalThis.WAITDECK_DEMO = ${alive({ ...state, practice: true, firstSteps: true }, now)};\n`);
 await writeFile(new URL("map.html", out), demoMapPage(now, true));
 
 // The words of the public page, so that it can be read before its script runs and by search engines.

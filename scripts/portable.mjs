@@ -13,7 +13,7 @@ const files = [
   ...["bridge", "skill", "stop", "wire"].map(f => "src/live/" + f + ".js"),
   ...["advice", "ask-words", "asks", "catalog", "coach", "due-words", "observed", "practice", "urgency"].map(f => "src/core/" + f + ".js"),
   ...["data", "demo-page", "mcp", "open", "practice", "service", "sign"].map(f => "src/map/" + f + ".js"),
-  ...["app.js", "guide.css", "guide.js", "guide-words.js", "i18n.js", "index.html", "map.html", "practice.css", "practice.js", "reply.js", "style.css"].map(f => "ui/" + f),
+  ...["app.js", "first.js", "first.css", "guide.css", "guide.js", "guide-words.js", "i18n.js", "index.html", "map.html", "practice.css", "practice.js", "reply.js", "style.css"].map(f => "ui/" + f),
   ...["de", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"].flatMap(l => ["ui/lang/" + l + ".js", "ui/lang/" + l + ".map.js"]),
 ];
 const marker = ".waitdeck-portable", launchers = ["Waitdeck.cmd", "Demo.cmd"];
