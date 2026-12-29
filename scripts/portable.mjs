@@ -17,6 +17,8 @@ const files = [
   ...["de", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"].flatMap(l => ["ui/lang/" + l + ".js", "ui/lang/" + l + ".map.js"]),
 ];
 const marker = ".waitdeck-portable", launchers = ["Waitdeck.cmd", "Demo.cmd"];
+// Early v1 receipts used this exact order, before the launcher and the first exercise.
+const legacy = files.filter(name => !["src/start.js", "ui/first.css", "ui/first.js"].includes(name)).concat(launchers);
 const entries = [...files, ...launchers];
 const hash = data => createHash("sha256").update(data).digest("hex");
 
@@ -51,7 +53,11 @@ function install(target) {
 
 function rollback(target) {
   // No paths come from the receipt. Refuse even a single new, modified or linked entry.
-  const allowed = new Set([...folders, marker, ...entries]), present = new Set();
+  folder(target);
+  const receipt = String(read(join(target, marker)));
+  const original = JSON.parse(receipt);
+  const inventory = original?.hashes?.length === legacy.length ? legacy : entries;
+  const allowed = new Set([...folders, marker, ...inventory]), present = new Set();
   for (const dir of ["", ...folders]) {
     const path = join(target, dir);
     folder(path);
@@ -61,17 +67,15 @@ function rollback(target) {
       present.add(key);
     }
   }
-  const receipt = String(read(join(target, marker)));
-  const original = JSON.parse(receipt);
-  if (original.target !== target || !Array.isArray(original.hashes) || original.hashes.length !== entries.length ||
+  if (original.target !== target || !Array.isArray(original.hashes) || original.hashes.length !== inventory.length ||
       original.hashes.some(h => typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h)))
     throw Error("This is not the original portable folder.");
   // Install creates the complete directory tree and manifest before copying.
   // A missing file needs no deletion. Recheck every surviving byte before the first unlink.
   const expected = { format: "waitdeck-portable-1", target,
-    hashes: entries.map((f, i) => present.has(f) ? hash(read(join(target, f))) : original.hashes[i]) };
+    hashes: inventory.map((f, i) => present.has(f) ? hash(read(join(target, f))) : original.hashes[i]) };
   if (receipt !== JSON.stringify(expected)) throw Error("This copy has changed. Left untouched.");
-  for (const name of [...entries, marker]) if (present.has(name)) unlinkSync(join(target, name));
+  for (const name of [...inventory, marker]) if (present.has(name)) unlinkSync(join(target, name));
   for (const dir of folders.toReversed()) rmdirSync(join(target, dir));
   rmdirSync(target);
 }

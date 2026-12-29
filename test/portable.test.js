@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolated } from "./helpers/entry.js";
@@ -16,6 +17,25 @@ function installation(t) {
   assert.equal(result.status, 0, result.stderr);
   return { ...box, target, run };
 }
+
+test("rollback accepts the previous inventory, but not a file it never owned", t => {
+  const { target, run } = installation(t);
+  const marker = join(target, ".waitdeck-portable"), old = JSON.parse(readFileSync(marker, "utf8"));
+  for (const added of ["src/start.js", "ui/first.css", "ui/first.js"]) {
+    const path = join(target, added);
+    const i = old.hashes.indexOf(createHash("sha256").update(readFileSync(path)).digest("hex"));
+    assert.ok(i >= 0);
+    old.hashes.splice(i, 1);
+    if (added !== "ui/first.js") unlinkSync(path);
+  }
+  writeFileSync(marker, JSON.stringify(old));
+  assert.notEqual(run("rollback").status, 0);
+  assert.ok(existsSync(join(target, "bin/waitdeck.js")));
+  unlinkSync(join(target, "ui/first.js"));
+  const result = run("rollback");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(target), false);
+});
 
 test("portable copy starts both private modes away from the repo and rollback leaves the parent intact", async t => {
   const { home, target, run, open } = installation(t);
