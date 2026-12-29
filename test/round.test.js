@@ -173,6 +173,8 @@ test("one confirmed T3 reply clears that turn from the waiting count, never a ne
   p.press("inboxAnswer", "yes");
   await settle();
   assert.equal(count(), "0");
+  assert.ok(!p.find(".sign"));
+  assert.equal(p.act("filter", "done").textContent.trim()[0], "0", "handoff is not completion");
   state.sessions = stateOf([make("alpha", "Can I use a different picture?")]).sessions;
   await p.poll();
   assert.equal(count(), "1");

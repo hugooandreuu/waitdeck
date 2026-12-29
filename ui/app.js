@@ -326,7 +326,7 @@
       const how = b === "waiting" && !r.blocked && !r.byHand && s.state === "done" &&
         s.harness === "t3" && !demoMode() && told(s);
       const answered = how === "sent" || how === "queued" ? how : null;
-      return { s, r, b: answered ? "done" : b, answered };
+      return { s, r, b: answered ? "answered" : b, answered };
     }).sort(byUrgency);
     const near = all.filter(({ s }) => inScope(s));
     const shown = near.filter((x) => S.filter === "all" || x.b === S.filter || (S.filter === "done" && x.b === "closed") || S.kept.has(x.s.id));
@@ -392,7 +392,9 @@
     if (Q.length) return invitation(v, Q);
     if (!v.near.length) return null;
     const W = v.near.filter((x) => x.b === "waiting" && (x.r.blocked || (!S.sending.has(x.s.id) && !told(x.s)))), k = v.near.filter((x) => x.b === "working").length;
-    if (!W.length) return v.near.some((x) => x.b === "waiting") ? null : h("section.sign.calm", { k: "sign", "aria-label": T.first }, h("div.first", null, h("div.say", null, h("h2", null, T.calm), h("p", null, k ? T.calmWorking(k) : T.calmIdle))));
+    // The local handoff settles a question, not the agent's work. Its next
+    // snapshot decides whether there is anything running.
+    if (!W.length) return v.near.some((x) => x.b === "waiting" || x.answered) ? null : h("section.sign.calm", { k: "sign", "aria-label": T.first }, h("div.first", null, h("div.say", null, h("h2", null, T.calm), h("p", null, k ? T.calmWorking(k) : T.calmIdle))));
     const [{ s, r }, ...rest] = W, [n, u] = figure(now() - waitStart(s, r), T), quote = !r.blocked && turnNotice(s) ? turnNotice(s) : r.quote || gist(s.lastText);
     return h("section.sign", { k: "sign", class: `l${r.level}`, "aria-label": T.first },
       h("div.first", { "data-act": "reveal", "data-id": s.id },
@@ -589,7 +591,7 @@
     const mine = adviceList({ near: [x] }).live.filter((a) => a.code === "same_file" || (arr(a.sessionIds).includes(s.id) && a.code !== "waiting_long"));
     const so = [...facts(s), s.compactions > 0 && T.compactions(s.compactions)].filter(Boolean);
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
-    const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed";
+    const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed" && !x.answered;
     const first = singleInbox(x);
     const composer = h("footer", { k: "composer" }, leftover(s), cardReply(x),
       h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)));
@@ -736,8 +738,8 @@
   }
 
   function deck(v, span) {
-    const out = [], live = v.shown.filter((x) => ["waiting", "working", "unknown"].includes(x.b)), groups = new Map();
-    const rank = { waiting: 0, working: 1, unknown: 2 };
+    const out = [], live = v.shown.filter((x) => ["waiting", "working", "answered", "unknown"].includes(x.b)), groups = new Map();
+    const rank = { waiting: 0, working: 1, answered: 2, unknown: 3 };
     for (const x of [...live].sort((a, b) => rank[a.b] - rank[b.b])) groups.has(x.s.project) ? groups.get(x.s.project).push(x) : groups.set(x.s.project, [x]);
     for (const [p, xs] of groups) {
       const c = (b) => xs.filter((x) => x.b === b).length;
