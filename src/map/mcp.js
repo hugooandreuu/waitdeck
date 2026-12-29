@@ -33,7 +33,9 @@ export function mapPage({ port, token, lang }) {
   // static source only, before inserting any keys, URLs or dynamic values.
   if (lang && lang !== "es") page = page.replace(/\/\/ begin-es[\s\S]*?\/\/ end-es/g, "");
   page = withGuide(page, lang);
-  if (lang) page = page.replace(/^[ \t]*\/\/[^\n]*\n/gm, "").replace(/^[ \t]+/gm, "");
+  if (lang) page = page.replace(/^[ \t]*\/\/[^\n]*\n/gm, "").replace(/^[ \t]+/gm, "")
+    // Keep the installed, localized map under the host's size limit. Only compact static CSS.
+    .replace(/<style>[\s\S]*?<\/style>/g, css => css.replace(/\s*([{};,])\s*/g, "$1").replace(/:\s+/g, ":"));
   return page
     .replace("__WAITDECK_URL__", `http://127.0.0.1:${port}/map/v1/state`).replace("__WAITDECK_KEY__", token).replace("__WAITDECK_LANG__", lang ?? "")
     .replace("/*__WAITDECK_WORDS__*/", () => words.map((l) => readFileSync(new URL(`../../ui/lang/${l}.map.js`, import.meta.url), "utf8")).join("\n"));

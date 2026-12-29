@@ -78,12 +78,13 @@
     top.append(title, button(w.close, close));
     const facts = element("p", "", "guide-facts"), flags = element("div"), stale = element("p", "", "guide-warning");
     stale.setAttribute("role", "alert");
-    const id = JSON.stringify([initial.coach.harness, initial.id, initial.rev, initial.question, initial.coach.permission]);
+    const id = JSON.stringify([initial.coach.harness, initial.id, initial.rev, initial.question, initial.coach.permission, initial.coach.input]);
     const saved = edits.get(id);
     const settings = saved?.settings ?? { size: "unknown", split: "unknown", risk: "unknown" };
     const fields = element("div", "", "guide-fields"), result = element("div", "", "guide-result");
     result.setAttribute("aria-live", "polite");
     let current = initial, dirty = saved?.text != null, previous = saved?.mode, invalid = false;
+    const context = f => JSON.stringify([!!f.blocked, [...f.collisions].sort()]);
     for (const [key, values] of Object.entries({ size: ["small", "large"], split: ["separate", "shared", "explore"], risk: ["routine", "critical"] })) {
       const [name, ...labels] = w[key], label = element("label", name), select = element("select");
       select.name = key;
@@ -116,17 +117,22 @@
     });
     editor.addEventListener("input", () => {
       dirty = true;
-      edits.set(id, { text: editor.value, settings, mode: previous });
+      edits.set(id, { text: editor.value, settings, mode: previous, context: context(current.coach) });
+      if (!invalid) {
+        copy.disabled = transfer.disabled = false;
+        changed.textContent = "";
+      }
       reset.hidden = false;
       status.textContent = "";
     });
     const copy = button(w.copy, async () => {
-      if (invalid) return;
+      if (invalid || copy.disabled) return;
       try { await navigator.clipboard.writeText(editor.value); status.textContent = w.copied; }
       catch { editor.focus(); editor.select(); status.textContent = w.manual; }
     });
     const actions = element("div", "", "guide-actions");
-    if (use) actions.append(button(w.use, () => { if (!invalid && editor.value.trim() && use(editor.value)) edits.delete(id); }));
+    const transfer = button(w.use, () => { if (!invalid && !transfer.disabled && editor.value.trim() && use(editor.value)) edits.delete(id); });
+    if (use) actions.append(transfer);
     actions.append(copy);
     if (open) actions.append(button(initial.command ? w.command : w.open, () => { if (!invalid) open(); }));
     const refs = element("p", w.sources + " · ", "guide-links");
@@ -139,7 +145,8 @@
     const hint = element("p", w.separate);
     const info = [fields, hint, result, why];
     const controls = [editor, changed, actions, reset, status], tools = privateCopy ? [] : [catalogTools(w, refresh)];
-    const note = element("p");
+    const note = element("p"), label = element("strong", w.draft);
+    changed.setAttribute("role", "status");
     section.append(top, stale);
     if (initial.quote) section.append(element("p", initial.quote, "guide-quote"));
     section.append(flags);
@@ -147,7 +154,7 @@
       const more = element("details");
       more.append(element("summary", reply.adjust), ...info, ...tools);
       section.append(note, ...controls, more);
-    } else section.append(...info, element("strong", w.draft), ...controls, ...tools);
+    } else section.append(...info, label, ...controls, ...tools);
     section.addEventListener("keydown", event => {
       if (event.key === "Escape") { event.preventDefault(); close(); }
       event.stopPropagation();
@@ -168,21 +175,26 @@
       if (visible.length && mute) flags.append(button(w.mute, () => mute(visible, true)));
       if (current.muted?.length && mute) flags.append(button(w.undo, () => mute(current.muted, false)));
       if (restore) (flags.querySelector("button") ?? title).focus({ preventScroll: true });
-      fields.hidden = hint.hidden = !!(f.collisions.length || f.blocked || f.permission);
+      const wait = f.permission ? w.permit : f.input ? w.input : "";
+      fields.hidden = hint.hidden = !!(f.collisions.length || f.blocked || wait);
       const e = evidence(catalog, f);
       const proof = e ? [w.local, e.date, "n=" + e.sampleSize, w.tokens + " " + e.outputTokens,
         w.quota + " " + (e.quotaImpact ?? w.unmeasured)].join(" · ") : w.pending;
       proofLine.textContent = proof;
       limits.textContent = w.caveat + " · " + exception;
-      result.replaceChildren(element("h3", name, "guide-mode"), element("p", f.permission ? w.permit : reason));
+      result.replaceChildren(element("h3", wait || name, "guide-mode"));
+      if (!wait) result.append(element("p", reason));
       if (mode === "contract") result.append(element("p", w.alternative, "guide-step"));
       const model = profile(f, mode, w);
       if (model) result.append(model);
-      const help = reply?.text && mode === "clarify" && !f.permission;
-      note.textContent = f.permission ? w.permit : help ? "" : name;
-      if (!dirty) editor.value = help ? reply.text : draft(mode, w);
-      if (dirty && previous !== mode) changed.textContent = w.edited;
-      if (!dirty) changed.textContent = "";
+      const help = reply?.text && mode === "clarify" && !wait;
+      note.textContent = wait || (help ? "" : name);
+      if (!dirty) editor.value = wait ? "" : help ? reply.text : draft(mode, w);
+      // The writing survives a new conflict. It must be edited or rebuilt before reuse, even after reopening.
+      const edit = dirty && edits.get(id), outdated = dirty && edit.context !== context(f);
+      copy.disabled = transfer.disabled = !!wait || outdated;
+      label.hidden = editor.hidden = copy.hidden = transfer.hidden = !!wait;
+      changed.textContent = dirty && (outdated || edit.mode !== mode) ? w.edited : "";
       reset.hidden = !dirty;
       previous = mode;
       status.textContent = "";
@@ -191,7 +203,8 @@
     function update(next) {
       if (invalid) return;
       if (!next || next.id !== initial.id || !initial.rev || next.rev !== initial.rev || next.coach.harness !== initial.coach.harness
-        || next.coach.permission !== initial.coach.permission || JSON.stringify(next.question) !== JSON.stringify(initial.question)) {
+        || next.coach.permission !== initial.coach.permission || next.coach.input !== initial.coach.input
+        || JSON.stringify(next.question) !== JSON.stringify(initial.question)) {
         invalid = true;
         stale.textContent = w.stale;
         for (const b of [...actions.children, ...fields.querySelectorAll("select"), reset]) b.disabled = true;

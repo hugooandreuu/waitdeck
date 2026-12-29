@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { UUID } from "../adapters/util.js";
 import { readAsks } from "../core/asks.js";
 import { withoutCode } from "../core/urgency.js";
-import { observed } from "../core/observed.js";
+import { observed, waitingOn } from "../core/observed.js";
 import { readAdvice } from "../core/advice.js";
 import { revisionOf } from "../state.js";
 
@@ -69,7 +69,7 @@ export function lineOf(text) {
 
 /** Where a thread stands, from most to least pressing. `state` is a word the page translates. */
 function standing(s, helpers, now) {
-  const stuck = [s, ...helpers].find((x) => x.state === "waiting_permission" || x.state === "waiting_input");
+  const stuck = waitingOn(s, helpers);
   if (stuck) return { state: stuck.state === "waiting_input" ? "input" : "permission", yours: true, since: stuck.since, line: "" };
   if (s.stopped || s.pendingSteer) return { state: s.stopped ? "stopped" : "pendingSteer", yours: false, since: s.since, line: "" };
   const [ask] = s.state === "done" ? readAsks(s, now) : [];

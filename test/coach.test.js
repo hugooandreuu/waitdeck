@@ -139,6 +139,34 @@ test("shared edits show the other thread even when it has a held queue and canno
   assert.deepEqual(globalThis.WaitdeckCoach.peers(zoom, threads), [peer.title]);
 });
 
+test("the parent sees collisions between helpers, also across projects, without exposing their paths on the map", () => {
+  const [a, b] = demoSessions(now).filter(s => !s.parentId).slice(0, 2).map((s, i) => ({
+    ...s, project: "project-" + i, state: "working", title: "owner-" + i, edits: [],
+  }));
+  const helper = (owner, id) => ({ ...a, id, parentId: owner.id, title: "private-helper",
+    edits: [{ path: "/hidden/shared.ts", at: new Date(now).toISOString() }] });
+  const first = helper(a, "first");
+  for (const owner of [a, b, first]) {
+    const second = helper(owner, "second");
+    const sessions = [a, b, first, second, { ...helper(b, "third"), closed: true }];
+    const map = buildMap({ sessions, now });
+    assert.doesNotMatch(JSON.stringify(map), /private-helper|hidden|shared\.ts/);
+    for (const rows of [buildState({ sessions, now }).sessions, map.projects.flatMap(p => p.groups.flatMap(g => g.threads))]) {
+      const [x, y] = [a, b].map(s => rows.find(r => r.title === s.title));
+      assert.equal(x.coach.collisions.length, 1, "one file, regardless of the number of helpers");
+      assert.equal(assess(x.coach, big), "contract");
+      assert.equal(globalThis.WaitdeckCoach.plan(x.coach, "parallel"), null);
+      assert.equal(assess(y.coach, big), owner === b ? "contract" : "parallel");
+      assert.deepEqual(globalThis.WaitdeckCoach.peers(x, rows), owner === b ? [b.title] : []);
+    }
+    for (const c of [{ ...second, closed: true }, { ...second, state: "done" },
+      { ...second, edits: [{ ...second.edits[0], at: new Date(now - 16 * 60_000).toISOString() }] }]) {
+      const rows = buildState({ sessions: [a, b, first, c], now }).sessions;
+      assert.ok(rows.every(r => !r.coach.collisions.length));
+    }
+  }
+});
+
 test("a second helper waiting on permission overrides an earlier input request", () => {
   const parent = demoSessions(now).find(s => !s.parentId && s.harness === "t3");
   const child = (id, state) => ({ ...parent, id, parentId: parent.id, state });
@@ -147,6 +175,13 @@ test("a second helper waiting on permission overrides an earlier input request",
     const sessions = [parent, child("first", "waiting_input"), { ...permission, closed }];
     const map = buildMap({ sessions, now }).projects[0].groups[0].threads[0];
     const card = buildState({ sessions, now }).sessions[0];
-    for (const { coach } of [map, card]) assert.equal(coach.permission, !closed);
+    assert.equal(map.state, closed ? "input" : "permission");
+    assert.equal(card.urgency.childId, closed ? "first" : "second");
+    for (const { coach } of [map, card]) {
+      assert.equal(coach.permission, !closed);
+      assert.equal(coach.input, true);
+      assert.equal(assess(coach, big), "clarify");
+      assert.equal(globalThis.WaitdeckCoach.plan(coach, "parallel"), null);
+    }
   }
 });

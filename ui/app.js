@@ -33,9 +33,10 @@
   // What the page shows for a session: the server's reading, plus two things only the page knows:
   // a helper that is stuck (its parent has to surface it) and what the person has corrected by hand.
   function reading(s, hand) {
-    const stuck = !BLOCKED.has(s.state) && (s.children.find((c) => c.id === s.urgency.childId) ?? s.children.find((c) => BLOCKED.has(c.state)));
+    const stuck = s.children.find((c) => c.id === s.urgency.childId && BLOCKED.has(c.state))
+      ?? (!BLOCKED.has(s.state) && s.children.find((c) => BLOCKED.has(c.state)));
     if (stuck || (!BLOCKED.has(s.state) && s.urgency.code !== "permission" && s.urgency.code !== "input")) {
-      if (stuck) return { level: 3, code: stuck.state === "waiting_permission" ? "helper_permission" : "helper_input", due: null, quote: stuck.title, blocked: true, since: stuck.since };
+      if (stuck) return { level: 3, code: stuck.state === "waiting_permission" ? "helper_permission" : "helper_input", due: s.urgency.due, quote: stuck.title, blocked: true, since: stuck.since };
       const mine = hand?.[s.id];
       if (mine && mine[0] === mark(s) && s.state !== "working")
         return mine[1] === "done" ? { level: 0, code: "none", due: null, quote: "", byHand: true } : { level: 2, code: "by_hand", due: null, quote: s.urgency.quote, byHand: true };

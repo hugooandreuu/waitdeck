@@ -1350,6 +1350,44 @@ test("a muted conflict stays in the recommendation even when the user requests i
   assert.deepEqual(p.sent(), []);
 });
 
+test("a conflict that appears after editing preserves the suggestion but requires a fresh decision", async () => {
+  const w = world(A(), B()), p = await w.open();
+  p.press("round", "t3:alpha");
+  p.press("guide");
+  const fields = p.doc.body.querySelectorAll(".guide-fields select");
+  for (const [i, v] of ["large", "separate", "routine"].entries()) { fields[i].value = v; fields[i].listeners.change(); }
+  const edit = text => { const draft = p.find(".guide textarea"); draft.value = text; draft.listeners.input(); };
+  edit("Both may write");
+  const helper = owner => make("helper-" + owner, "", { parentId: "t3:" + owner, state: "working",
+    edits: [{ path: "/demo/app.ts", at: iso(2) }] });
+  w.sessions.push(helper("alpha"), helper("beta"));
+  await p.poll();
+  const check = () => {
+    assert.equal(p.find(".guide textarea").value, "Both may write");
+    assert.match(p.find(".guide").textContent, /beta/);
+    assert.equal(p.find(".guide-plan"), null);
+    assert.equal(p.find(".guide-actions button").disabled, true);
+  };
+  check();
+  p.press("guide"); p.press("guide"); check();
+  edit("Only one writer. Review without edits.");
+  assert.equal(p.find(".guide-actions button").disabled, false);
+  p.find(".guide-actions button").click();
+  assert.equal(p.find("#ra").value, "Only one writer. Review without edits.");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a pending helper question cannot turn into a delegation brief", async () => {
+  const p = await world(A(), make("question", "", { parentId: "t3:alpha", state: "waiting_input" })).open();
+  p.press("reveal", "t3:alpha");
+  p.press("guide", "t3:alpha");
+  assert.match(p.find(".guide-result").textContent, /pending question/i);
+  assert.equal(p.find(".guide-fields").hidden, true);
+  assert.equal(p.find(".guide textarea").hidden, true);
+  assert.equal(p.find(".guide-actions button").disabled, true);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("tailoring the suggestion survives closing this question without overwriting an edit", async () => {
   const p = await world(A(), B()).open();
   p.press("round", "t3:alpha");
