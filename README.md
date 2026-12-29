@@ -19,6 +19,8 @@ It works with the T3 Code, Claude Code and Codex sessions you already have. No p
 
 **On Windows**, with Node.js 22.15 or later, double-click [Start-Waitdeck.cmd](Start-Waitdeck.cmd) in the extracted folder. On any platform run `node bin/waitdeck.js --start --port 0`. Press Enter to practice, or choose 2 to read your T3 threads. Only use this with a profile you can read in full. Project filters only affect the view. For the larger demo choose **All threads** and search for `tide-api` or `orchard-shop`.
 
+**To coordinate several threads**, choose **All threads → Team**. Open a question in its thread or see which helper is waiting on the lead. In `orchard-shop`, choose **Same file →** on the Codex thread. Check who edited `gallery.tsx` and when. You can have one person write and another review. The draft stays yours to edit.
+
 **To review just one message**, run `node bin/waitdeck.js --snapshot --port 0`. Paste only an authorized excerpt you have already redacted. The filter can miss sensitive information. This mode works in memory, with history readers and replies disabled. Reloading discards the draft. For an optional Windows copy, run `node scripts/portable.mjs install "%LOCALAPPDATA%\Waitdeck-local"` in Command Prompt from this checkout. Open `Waitdeck.cmd` for a private excerpt or `Demo.cmd` for fictional threads. Stop with Ctrl+C, then run `node scripts/portable.mjs rollback "%LOCALAPPDATA%\Waitdeck-local"` from the same checkout to remove the unmodified copy.
 
 ## Run it

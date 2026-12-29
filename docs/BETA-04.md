@@ -12,6 +12,18 @@ Empieza con la demo. Después, si cuentas con permiso, `node bin/waitdeck.js --s
 2. Prueba «Revisarlo yo» y contrasta el cartel con el encargo de arriba. Repite el ejercicio y elige «Pedir revisión…». Edita la instrucción y comprueba que todavía puedes volver sin crear un segundo hilo.
 3. Envía la petición ficticia. Abre el hilo del ayudante y vuelve al principal. La práctica presenta un resultado fijo. Comprueba que el cartel solo se corrige cuando tú lo decides. «Usar mis chats» muestra instrucciones, sin acceder a tu perfil.
 
+### De la pregunta al hilo
+
+1. Pulsa **Todos los hilos → Equipo**. Abre *Rate limits per customer* pulsando la pregunta. Contesta la primera, empieza una nota en la segunda y pulsa **Salir**. La cola te muestra dónde te quedaste. Los permisos y las fechas urgentes van primero. A igual prioridad, la ronda retoma lo que ya estabas escribiendo.
+2. En **Mapa y práctica**, sigue la flecha de una pregunta ficticia y comprueba el nombre del hilo antes de decidir. Las preguntas del mapa de demostración enlazan solo con la demo. En la bandeja local, **Equipo** funciona con los mismos datos que **Hilos**.
+3. En **Equipo**, pulsa **Mismo archivo →** bajo *Gallery: zoom on double tap*. Comprueba el archivo y la antigüedad de cada edición. Si cambia quién escribe mientras preparas la sugerencia, el texto se conserva. Revísalo y edítalo o vuelve a generarlo antes de copiarlo.
+
+### Cuando un hilo desaparece
+
+En la bandeja local normal, vuelve a **Todas** y quita los filtros. **Borradores de hilos no disponibles** permite leer el texto que conserve esa pestaña para las fuentes seleccionadas. Comprueba en el hilo original si ya llegó. La recuperación no prepara un reenvío. Cerrar la pestaña puede perder el texto.
+
+Si un hilo cambió, vuelve a leerlo antes de reutilizar un borrador. Una comprobación caduca a los cinco minutos. Cambiar de acción o recargar obliga a revisar otra vez. Si el primer intento aún estaba en marcha, espera a conocer su resultado antes de decidir. La práctica, el extracto privado y los enlaces en vivo tienen su propio tratamiento de los borradores.
+
 ## Lectura amplia opcional de T3 Code
 
 Este modo accede al índice de T3. Los filtros de proyecto solo cambian la vista. Úsalo únicamente si tienes autorización sobre todos los hilos que pueda leer. Con T3 abierto en el mismo ordenador, ejecuta `node bin/waitdeck.js --t3-only --port 0` desde esta copia. Se abrirá una pestaña local. Busca **Solo lectura** bajo Waitdeck. Comprueba los pendientes de un proyecto conocido, abre una ronda y revisa el destino.

@@ -19,6 +19,8 @@ Funciona con las sesiones de T3 Code, Claude Code y Codex que ya tienes. Sin com
 
 **En Windows**, con Node.js 22.15 o posterior, haz doble clic en [Start-Waitdeck.cmd](Start-Waitdeck.cmd) desde la carpeta descomprimida. En cualquier sistema puedes usar `node bin/waitdeck.js --start --port 0`. Intro abre la práctica. La opción 2 muestra tus hilos de T3 en solo lectura. Úsala solo si puedes leer todo ese perfil. El filtro por proyecto cambia la vista. Para probar con datos ficticios de varios proyectos, elige **Todos los hilos** y busca `tide-api` u `orchard-shop`. [Prueba de la beta](docs/BETA-04.md).
 
+**Para coordinar varios hilos**, abre **Todos los hilos → Equipo**. Cada pregunta te lleva a su hilo. Los ayudantes aparecen bajo quien los llamó. En `orchard-shop`, abre **Mismo archivo →** en el hilo de Codex. Comprueba quién editó `gallery.tsx` y cuándo. Puedes dejar que uno escriba y pedir al otro que revise. El borrador se queda para que lo edites.
+
 **Para leer un solo mensaje**, ejecuta `node bin/waitdeck.js --snapshot --port 0`. Pega únicamente un extracto propio o autorizado que hayas anonimizado. El filtro avisa de algunos datos sensibles y puede pasar otros por alto. Esta ventana trabaja en memoria, sin abrir historiales ni admitir envíos. Al recargar se pierde el borrador. [Inicio y retirada en Windows](docs/CANDIDATA-LOCAL.md).
 
 ## Cómo se abre
