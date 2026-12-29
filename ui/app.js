@@ -2131,13 +2131,38 @@
     return button("guide", { class: "guide-trigger", disabled: !guideSnapshot(s.id), "data-id": s.id,
       "aria-controls": S.round ? "suggestion" : `guide-${s.id}`, "aria-expanded": String(activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide);
   }
+  // Evidence stays in the panel. As in the inbox warning, omit paths and count filtered editors anonymously.
+  function guideEditors(s) {
+    if (!s.coach.collisions.length) return [];
+    const near = view().near.map(x => x.s), authors = new Map();
+    for (const root of near) {
+      authors.set(root.id, root.title);
+      for (const c of root.children) authors.set(c.id, [c.title, root.title].filter(Boolean).join(" · "));
+    }
+    const keys = new Set(s.coach.collisions);
+    const files = arr(S.data.advice).filter(a => a.code === "same_file" && keys.has(a.id));
+    if (!files.length) return WaitdeckCoach.peers(s, near);
+    const lines = files.slice(0, 3).map(a => {
+      let outside = 0;
+      const editors = [];
+      arr(a.sessionIds).forEach((id, i) => {
+        if (!authors.has(id)) { outside++; return; }
+        const at = a.evidence?.at?.[i];
+        editors.push(authors.get(id) + (Number.isFinite(ms(at)) ? " (" + T.editedAgo(ago(at)) + ")" : ""));
+      });
+      return [baseName(a.evidence?.path), ...editors.slice(0, 4), editors.length > 4 && "+" + (editors.length - 4),
+        outside > 0 && T.otherEditors(outside)].filter(Boolean).join(" · ");
+    });
+    if (files.length > lines.length) lines.push("+" + (files.length - lines.length));
+    return lines;
+  }
   function guideSnapshot(id) {
     const s = sessionOf(id), { R, e, ask } = here();
     if (!s?.coach || turnNotice(s) || S.problem || s.closed || S.sending.has(id) || doubtOf(id) || (R && (R.busy || e?.id !== id || changed(e)))) return null;
     const muted = s.coach.collisions.filter(isMuted);
     return { id, question: R ? ["round", ask?.id ?? null] : null, title: s.title, rev: s.rev, stateLabel: T.childState[s.state]?.(ago(s.since)),
       agents: arr(s.children).filter(c => c.state === "working").length, muted,
-      peers: s.coach.collisions.length ? WaitdeckCoach.peers(s, view().near.map(x => x.s)) : [], coach: s.coach };
+      peers: guideEditors(s), coach: s.coach };
   }
   function openGuide(id, trigger) {
     const host = trigger.closest(".q, .card")?.querySelector('[data-k="guide-slot"]') ?? trigger.nextElementSibling;

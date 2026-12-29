@@ -1397,6 +1397,22 @@ test("a muted conflict stays in the recommendation even when the user requests i
   assert.deepEqual(p.sent(), []);
 });
 
+test("the guide grounds a collision in recent edits, never a path or a filtered author's name in the draft", async () => {
+  const editor = (id, mins) => make(id, "", { state: "working", edits: [{ path: "/demo/private/app.ts", at: iso(mins) }] });
+  const w = world(editor("writer", 2), editor("peer", 7)), p = await w.open();
+  p.press("reveal", "t3:writer"); p.press("guide", "t3:writer");
+  const warning = () => p.find(".guide").textContent;
+  assert.match(warning(), /app\.ts/);
+  assert.match(warning(), /writer.{0,6}2 min ago/);
+  assert.match(warning(), /peer.{0,6}7 min ago/);
+  assert.doesNotMatch(warning(), /private|t3:peer/);
+  assert.doesNotMatch(p.find(".guide textarea").value, /peer|app\.ts|private|7 min/);
+  p.type("#q", "writer");
+  assert.match(warning(), /1 outside the filter/);
+  assert.doesNotMatch(warning(), /peer|7 min/);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("a conflict that appears after editing preserves the suggestion but requires a fresh decision", async () => {
   const w = world(A(), B()), p = await w.open();
   p.press("round", "t3:alpha");
