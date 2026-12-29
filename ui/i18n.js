@@ -4,6 +4,7 @@
   "use strict";
   const en = {
     appTitle: "Waitdeck",
+    team: "Team",
     recovery: ["Drafts from unavailable threads","Read only. Check the original thread before using this text."],
     codexLive: {
       title: "Codex live",
@@ -565,6 +566,7 @@
 
   const es = {
     appTitle: "Waitdeck",
+    team: "Equipo",
     recovery: ["Borradores de hilos no disponibles","Solo lectura. Comprueba el hilo original antes de usar este texto."],
     codexLive: {
       title: "Codex en directo",

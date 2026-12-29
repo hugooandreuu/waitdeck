@@ -6,6 +6,7 @@ globalThis.WAITDECK_I18N.pl = (() => {
   const questions = (n) => `${n} ${p(n, "pytanie", "pytania", "pytań")}`, replies = (n) => `${n} ${p(n, "odpowiedź", "odpowiedzi", "odpowiedzi")}`;
   return {
     appTitle: "Waitdeck",
+    team: "Zespół",
     recovery: ["Szkice z niedostępnych wątków","Tylko do odczytu. Przed użyciem tekstu sprawdź oryginalny wątek."],
   codexLive: {
     title: "Codex na żywo",

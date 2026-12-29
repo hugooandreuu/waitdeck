@@ -1,6 +1,7 @@
 // 日本語. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.ja = {
   appTitle: "Waitdeck",
+  team: "チーム",
   recovery: ["表示できないスレッドの下書き","読み取り専用です。この文章を使う前に元のスレッドを確認してください。"],
   codexLive: {
     title: "Codex ライブ",

@@ -1,6 +1,7 @@
 // 简体中文. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.zh = {
   appTitle: "Waitdeck",
+  team: "团队",
   recovery: ["暂时不可用的会话草稿","只读。使用这段文字之前，请先检查原会话。"],
   codexLive: {
     title: "Codex 实时对话",

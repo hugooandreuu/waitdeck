@@ -278,6 +278,46 @@ test("a check, a helper permission, a paired conflict and a card draft each poin
   assert.deepEqual(p.sent(), []);
 });
 
+test("the team view connects a helper and its file conflict to the parent, with scoped peers", async () => {
+  const edit = { state: "working", edits: [{ path: "/demo/app.ts", at: iso(2) }] };
+  const w = await open([make("alpha", "", { state: "working" }), make("beta", "", edit),
+    make("child", "", { ...edit, parentId: "t3:alpha" }), make("ask", "", { parentId: "t3:alpha", state: "waiting_permission" })]);
+  const p = w.p;
+  assert.ok(p.press("layout", "team"));
+  const team = () => p.find('.team [data-id="t3:alpha"] .relations');
+  assert.match(team().textContent, /ask.*permission/i);
+  assert.match(team().textContent, /child.*working/i);
+  assert.match(team().textContent, /beta/);
+  assert.equal(p.find('.team .card[data-id="t3:child"]'), null);
+  assert.ok(!p.act("teamAsk", "t3:alpha"));
+  p.type("#q", "alpha");
+  assert.doesNotMatch(team().textContent, /beta|app\.ts/);
+  p.type("#q", "");
+  w.sessions.pop();
+  await p.poll();
+  assert.ok(p.press("teamConflict", "t3:alpha"));
+  assert.match(p.find(".guide").textContent, /beta/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("the team view opens the exact pending question and never starts a different round after a change", async () => {
+  const a = make("alpha", TWO), b = make("beta", "Should I select green?");
+  const w = await open([a, b]), p = w.p;
+  assert.ok(p.press("layout", "team"));
+  assert.ok(p.press("teamAsk", b.id));
+  assert.match(p.find("#rq").textContent, /green/);
+  p.type(".q textarea", "Keep this note"); p.press("leave");
+  assert.ok(p.find(".team"));
+  p.press("layout", "activity"); p.press("layout", "team");
+  assert.ok(p.press("teamAsk", b.id));
+  assert.equal(p.find(".q textarea").value, "Keep this note");
+  p.press("leave");
+  w.sessions = [a, { ...b, stopped: true }]; await p.poll();
+  assert.ok(!p.act("teamAsk", b.id));
+  assert.ok(p.act("teamAsk", a.id));
+  assert.deepEqual(p.sent(), []);
+});
+
 test("a permission stays ahead of another helper's question with or without a round", async () => {
   const w = await open([make("input", "", { state: "waiting_input" }),
     make("approval", "", { state: "waiting_permission", since: iso(30) })]);

@@ -269,7 +269,7 @@
     data: null, problem: null, readAt: 0, token: null,
     lang: LANGS.known(store.get("lang", null) ?? document.documentElement.dataset.lang ?? navigator.language) ?? "en", // chosen here, or the one of the person's tools, or the browser's
     filter: "all", project: "", agent: "", q: "",
-    activity: false, folded: new Set(),
+    layout: "list", folded: new Set(),
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
     clients: new Map(),
@@ -565,7 +565,31 @@
     return h("p.steps", null, h("span.boxes", { "aria-hidden": "true" }, s.tasks.map((t) => h("i", { class: t.status }))), h("span", null, T.steps(done, s.tasks.length)), cur.length > 0 && h("span.cur", null, T.stepNow(cur.join(", "))));
   }
 
-  function card(x, span) {
+  const helperStatus = c => [c.model, (T.childState[c.state] ?? T.childState.unknown)(ago(c.since))].filter(Boolean).join(", ");
+  const sharedFile = s => s.coach?.collisions?.some(key => !isMuted(key));
+  // The team view uses only the inbox snapshot. A helper has no independent reply target.
+  function relations({ s, r }, team) {
+    const list = [], target = { "data-id": s.id, "data-rev": s.rev };
+    const question = team.queue.get(s.id);
+    if (question && !r.blocked && !turnNotice(s)) {
+      list.push(button("teamAsk", { ...target, k: "question", class: "team-ask" },
+        h("b", null, T.round.asks(question.asks.length)), h("span", { dir: "auto" }, nextPrompt(question).prompt),
+        h("i", { "aria-hidden": "true" }, "→")));
+    }
+    if (sharedFile(s)) {
+      const peers = WaitdeckCoach.peers(s, team.visible);
+      const label = [WaitdeckGuide.words(S.lang).collision, ...peers].join(" · ");
+      list.push(turnNotice(s) || S.sending.has(s.id) || doubtOf(s.id) || r.blocked
+        ? h("p.team-file", null, label)
+        : button("teamConflict", { ...target, k: "file", class: "team-file" }, label, h("i", { "aria-hidden": "true" }, "→")));
+    }
+    const kids = [...s.children].sort((a, b) => Number(BLOCKED.has(b.state)) - Number(BLOCKED.has(a.state)));
+    if (kids.length) list.push(h("ul", { "aria-label": T.helpers }, kids.slice(0, 4).map(c =>
+      h("li", { k: c.id, class: BLOCKED.has(c.state) ? "blocked" : "" }, h("b", null, c.title), h("span", null, helperStatus(c)))),
+      kids.length > 4 && h("li", null, button("reveal", { "data-id": s.id }, T.moreHelpers(kids.length - 4)))));
+    return list.length > 0 && h("div.relations", { k: "links" }, list);
+  }
+  function card(x, span, team) {
     const { s, r, b } = x, open = S.open.has(s.id), slim = (b === "done" || b === "closed") && !open, w = b === "working";
     const [n, u] = figure(now() - startOf(x), T), id = `c-${s.id}`;
     const word = x.answered ? T.round.how[x.answered] : b === "waiting" ? T[`level${r.level}`] : w ? T.working : b === "unknown" ? T.unknown : T.finished;
@@ -573,9 +597,9 @@
     const act = w && (s.activity && T.activity[s.activity.code] ? T.activity[s.activity.code](s.activity.detail) : T.working);
     const draft = !open && str(S.drafts.get(s.id)).trim();
     const dealt = !open && b === "waiting" && !r.blocked && told(s);
-    const compact = !S.activity;
+    const compact = S.layout !== "activity";
     const why = b === "waiting" ? reason(r, s) : w ? turnNotice(s) ?? act : b === "unknown" ? turnNotice(s) ?? T.reason.unknown : "";
-    const preview = open ? "" : compact && said && s.asks.length && !r.blocked && b === "waiting" ? nextPrompt(s).prompt : said;
+    const preview = open || team ? "" : compact && said && s.asks.length && !r.blocked && b === "waiting" ? nextPrompt(s).prompt : said;
     const meta = [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length)];
     if (!open && !slim && !compact) meta.push(...facts(s));
     return h("article.card", { k: s.id, "data-id": s.id, class: `${b} ${b === "waiting" ? `l${r.level}` : ""} ${open ? "open" : ""} ${slim ? "slim" : ""}`, "aria-labelledby": id },
@@ -587,7 +611,8 @@
           w && !compact && !open && steps(s),
           h("p.meta", null, meta.filter(Boolean).map((f) => h("span", null, f)),
             S.sending.has(s.id) ? h("span", null, T.sending) : dealt && h("span", null, T.round.how[dealt]), draft && h("span.draft", null, T.draft))),
-        S.activity && timeline(x, span, slim)),
+        !compact && timeline(x, span, slim)),
+      team && !open && relations(x, team),
       open && detail(x));
   }
 
@@ -615,7 +640,7 @@
       h("aside", null,
         mine.length > 0 && h("section.advice.in", { k: "adv" }, h("ul", null, mine.map((a) => adviceRow(a, true)))),
         s.tasks.length > 0 && h("section", { k: "tasks" }, h("h4", null, T.tasks(done, s.tasks.length)), h("ul.tasks", null, s.tasks.map((t) => h("li", { class: t.status }, h("i", { "aria-hidden": "true" }), h("span", null, t.text, h("span.sr", null, `, ${T.task[t.status] ?? ""}`)))))),
-        s.children.length > 0 && h("section", { k: "kids" }, h("h4", null, T.helpers), h("ul.plain", null, s.children.map((c) => h("li", null, h("b", null, c.title), h("span", null, [c.model, (T.childState[c.state] ?? T.childState.unknown)(ago(c.since))].filter(Boolean).join(", ")))))),
+        s.children.length > 0 && h("section", { k: "kids" }, h("h4", null, T.helpers), h("ul.plain", null, s.children.map((c) => h("li", null, h("b", null, c.title), h("span", null, helperStatus(c)))))),
         so.length > 0 && h("section", { k: "so" }, h("h4", null, T.soFar), h("p", null, cap(so.join(", ")))),
         (s.cwd || s.branch) && h("section", { k: "where" }, h("h4", null, T.where), h("p.path", null, s.cwd, s.cwd && s.branch && ", ", s.branch && T.branch(s.branch))),
         quota && h("section", { k: "quota" }, h("h4", null, T.quota), h("p", null, quota))),
@@ -783,7 +808,7 @@
     if (check) return { s: check.s, kind: "check", label: T.stopClient.check };
     const blocked = active.find(x => x.r.blocked);
     if (blocked) return { s: blocked.s, kind: "block", label: reason(blocked.r, blocked.s) };
-    const conflict = active.find(({ s }) => !turnNotice(s) && s.coach?.collisions?.some(key => !isMuted(key)));
+    const conflict = active.find(({ s }) => !turnNotice(s) && sharedFile(s));
     if (conflict) {
       const peers = WaitdeckCoach.peers(conflict.s, active.map(x => x.s));
       return { s: conflict.s, kind: "file", label: WaitdeckGuide.words(S.lang).collision, peers };
@@ -806,36 +831,44 @@
   function inspectPriority(d) {
     const item = attention(view());
     if (!item || item.s.id !== d.id || item.s.rev !== d.rev || item.kind !== d.v || S.round) return;
+    if (d.v === "file") return inspectConflict(d);
     reveal(d.id);
-    if (d.v === "file") {
-      const trigger = cardEl(d.id)?.querySelector(".guide-trigger");
-      if (trigger && !trigger.disabled && activeGuide?.id !== d.id) openGuide(d.id, trigger);
-    } else if (d.v === "draft" || d.v === "check") {
+    if (d.v === "draft" || d.v === "check") {
       const area = box(d.id) ?? cardEl(d.id)?.querySelector(".where textarea");
       area?.focus({ preventScroll: true });
       area?.scrollIntoView({ block: "center", behavior: glide() });
     }
   }
-  function board(v, cards, span) {
+  function inspectConflict(d) {
+    const x = view().shown.find(x => x.s.id === d.id && x.s.rev === d.rev);
+    if (!x || S.round || !sharedFile(x.s)) return;
+    reveal(d.id);
+    const trigger = cardEl(d.id)?.querySelector(".guide-trigger");
+    if (trigger && !trigger.disabled && activeGuide?.id !== d.id) openGuide(d.id, trigger);
+  }
+  function board(v, span) {
     const notices = adviceList(v);
     const ahead = attention(v), Q = pending(v);
-    const layout = (value, label, active) => button("layout", { "data-v": value, "aria-pressed": String(active) }, label);
+    const timeline = S.layout === "activity";
+    const team = S.layout === "team" ? { visible: v.shown.map(x => x.s), queue: new Map(Q.map(({ s }) => [s.id, s])) } : null;
+    const cards = deck(v, span, team);
+    const layout = (value, label) => button("layout", { "data-v": value, "aria-pressed": String(S.layout === value) }, label);
     return h("div.workbench", { k: "workbench" },
       h("div.overview", { k: "overview" },
         Q.length ? invitation(v, Q, ahead) : [ahead?.kind !== "block" && priority(ahead), sign(v)], adviceBlock(notices)),
       h("div.board", { k: "board" },
         h("div.layouts", { role: "group", "aria-label": T.inbox.view },
-          layout("list", T.inbox.threads, !S.activity), layout("activity", T.inbox.activity, S.activity),
+          layout("list", T.inbox.threads), layout("team", T.team), layout("activity", T.inbox.activity),
           notices.live.length > 0 && button("showAdvice", { class: "only-wide", "aria-controls": "adv" }, T.advice, " · ", notices.live.length),
           (notices.live.length || notices.muted.length) > 0 && button("notesOpen", { class: "only-narrow fold", "aria-controls": "adv", "aria-expanded": String(S.notesOpen) }, T.advice, " · ", notices.live.length)),
-        h("main.deck", { k: "deck", class: S.activity ? "activity" : "threads", style: { "--grid": grid(span) } },
-          cards.length ? [S.activity && ruler(span), cards] : h("p.nomatch", { k: "nomatch", role: "status" }, T.noMatch, " ", !(S.q || S.agent || S.project) && button("clear", null, T.clearFilters))),
+        h("main.deck", { k: "deck", class: timeline ? "activity" : team ? "threads team" : "threads", style: { "--grid": grid(span) } },
+          cards.length ? [timeline && ruler(span), cards] : h("p.nomatch", { k: "nomatch", role: "status" }, T.noMatch, " ", !(S.q || S.agent || S.project) && button("clear", null, T.clearFilters))),
         h("footer.foot", { k: "foot" },
-          S.activity && h("p.legend", null, h("span", null, icon("worked"), T.keyWorked), h("span", null, icon("working"), T.keyWorking), h("span", null, icon("wait"), T.keyWaiting), h("span", null, icon("cut"), T.keyCut)),
-          h("p.shortcuts", null, [pending(v).length > 0 && ["a", T.round.keyStart], ["j k", T.keyMove], ["Enter", T.keyOpen], ["r", T.keyReply], ["Esc", T.keyEsc], ["/", T.keySearch]].filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))));
+          timeline && h("p.legend", null, h("span", null, icon("worked"), T.keyWorked), h("span", null, icon("working"), T.keyWorking), h("span", null, icon("wait"), T.keyWaiting), h("span", null, icon("cut"), T.keyCut)),
+          h("p.shortcuts", null, [Q.length > 0 && ["a", T.round.keyStart], ["j k", T.keyMove], ["Enter", T.keyOpen], ["r", T.keyReply], ["Esc", T.keyEsc], ["/", T.keySearch]].filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))));
   }
 
-  function deck(v, span) {
+  function deck(v, span, team) {
     const out = [], live = v.shown.filter((x) => ["waiting", "working", "answered", "unknown"].includes(x.b)), groups = new Map();
     const rank = { waiting: 0, working: 1, answered: 2, unknown: 3 };
     for (const x of [...live].sort((a, b) => rank[a.b] - rank[b.b])) groups.has(x.s.project) ? groups.get(x.s.project).push(x) : groups.set(x.s.project, [x]);
@@ -845,7 +878,7 @@
       out.push(h("h2.group", { k: `g:${p}` },
         button("foldProject", { "data-id": p || "", "aria-expanded": String(expanded) }, p || T.noProject,
           h("span", null, T.projectCount(c("waiting"), c("working"))))));
-      if (expanded) out.push(...xs.map((x) => card(x, span)));
+      if (expanded) out.push(...xs.map((x) => card(x, span, team)));
     }
     const recent = (a, b) => (ms(b.s.since) || 0) - (ms(a.s.since) || 0);
     const done = v.shown.filter((x) => x.b === "done").sort(recent), closed = v.shown.filter((x) => x.b === "closed").sort(recent);
@@ -1802,10 +1835,10 @@
       const demoBar = demoMode() && h("p.demo", { k: "demo" }, T.demo,
         lessonAvailable() && button("lesson", { class: "lesson-start", "data-v": "start" }, T.firstTask.name),
         (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
-      const cards = deck(v, span), parts = [demoBar, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors(), missingDrafts(v)];
+      const parts = [demoBar, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;
       if (!v.all.length) parts.push(empty());
-      else parts.push(board(v, cards, span), bottom(v));
+      else parts.push(board(v, span), bottom(v));
       page.append(...parts.filter(Boolean));
       document.title = W ? `(${W}) ${T.appTitle}` : T.appTitle;
       if (T.liveWaiting(W) !== said) live.textContent = said = T.liveWaiting(W);
@@ -1818,7 +1851,7 @@
     const layout = [...root.querySelectorAll(".card")].map(c => [c.dataset.id,
       c.querySelector("[data-act=inboxAnswer]")?.dataset.rev, c.className]);
     const ahead = root.querySelector(".priority button")?.dataset;
-    const next = JSON.stringify([S.data?.run, S.lang, layout, ahead?.id, ahead?.v, S.missing, S.recovery]);
+    const next = JSON.stringify([S.data?.run, S.lang, S.layout, layout, ahead?.id, ahead?.v, S.missing, S.recovery]);
     if (next !== quickLayout) { quickLayout = next; quickShown = Date.now(); }
     if (activeGuide) {
       if (!activeGuide.host.isConnected) activeGuide = null;
@@ -2254,7 +2287,12 @@
       target?.scrollIntoView({ block: "nearest", behavior: glide() });
     },
     barOpen: () => { S.barOpen = !S.barOpen; render(); },
-    layout: (d) => { S.activity = d.v === "activity"; render(); },
+    layout: (d) => { S.layout = d.v; render(); },
+    teamConflict: inspectConflict,
+    teamAsk: d => {
+      const item = pending(view(), d.id)[0];
+      if (!S.round && S.layout === "team" && item?.s.id === d.id && item.s.rev === d.rev && !item.r.blocked && !turnNotice(item.s)) startRound(d.id);
+    },
     showAdvice: () => {
       const title = document.getElementById("adv");
       title?.focus({ preventScroll: true });

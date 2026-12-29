@@ -1,6 +1,7 @@
 // 한국어. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.ko = {
   appTitle: "Waitdeck",
+  team: "팀",
   recovery: ["볼 수 없는 대화의 초안","읽기 전용입니다. 사용하기 전에 원래 대화를 확인하세요."],
   codexLive: {
     title: "Codex 실시간",

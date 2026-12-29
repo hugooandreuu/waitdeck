@@ -666,11 +666,41 @@ nav.bar :focus-visible { outline-offset: -4px; }
 .threads .l3 .stub em { color: var(--you); }
 .threads .meta { flex-wrap: wrap; white-space: normal; font-size: 12.5px; }
 .threads .inner { padding-left: 26px; gap: 20px 30px; }
+.team .group button { color: var(--ink); }
+.team .card:not(.open) { margin-left: 10px; padding-left: 12px; border-top-color: transparent; border-left: 1px solid var(--rule); }
+.team .card:not(.open) .head::before { content: ""; position: absolute; top: 19px; left: -13px; width: 21px; border-top: 1px solid var(--rule); }
+.team .card:not(.open) .head { padding-bottom: 5px; }
+.team .head .why { color: var(--soft); }
+.relations { display: grid; gap: 4px; padding: 0 8px 8px 26px; font-size: 13px; }
+.relations :is(ul, li, button, span) { min-width: 0; overflow-wrap: anywhere; }
+.relations :is(ul, li) { position: relative; }
+.relations ul { padding-left: 20px; }
+.relations li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; color: var(--soft); padding: 5px 0; }
+.relations li::before, .relations li::after { content: ""; position: absolute; left: -16px; }
+.relations li::before { top: 0; bottom: 0; border-left: 1px solid var(--rule); }
+.relations li:last-child::before { bottom: auto; height: 15px; }
+.relations li::after { top: 14px; width: 10px; border-top: 1px solid var(--rule); }
+.relations li b { color: var(--ink); font-weight: 500; }
+.relations li.blocked, .relations button:hover { color: var(--you); }
+.relations button, .team-file { display: flex; gap: 10px; align-items: center; padding: 6px 12px; border-radius: 6px; min-height: 44px; }
+.relations button { background: var(--strip); text-align: left; }
+.relations button:hover { background: var(--you-soft); }
+.relations .team-ask b { color: var(--you); font-weight: 600; flex: none; }
+.relations .team-ask span { font-size: 14px; }
+.relations i { font-style: normal; color: var(--you); margin-left: auto; font-size: 17px; }
+.team-file { color: var(--you); }
+.relations p.team-file { min-height: 0; padding-block: 0; }
 @container (min-width: 610px) {
   .threads .what { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); gap: 3px 14px; align-items: baseline; }
   .threads .meta { grid-area: 1 / 2; justify-content: flex-end; }
 }
 @container (max-width: 609px) {
+  .relations { padding: 2px 0 8px 10px; }
+  .relations button { padding: 8px; gap: 2px 7px; }
+  .relations .team-ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .relations .team-ask i { grid-row: 1 / 3; grid-column: 2; }
+  .team .card:not(.open) { margin-left: 5px; padding-left: 6px; }
+  .team .card:not(.open) .head::before { width: 9px; left: -7px; }
   .threads .summary .why:not(:empty) + .said { display: none; }
   .threads .summary .why { color: var(--soft); }
   .threads .inner { padding: 14px; }
@@ -706,7 +736,7 @@ nav.bar :focus-visible { outline-offset: -4px; }
   .top h1::before { width: 14px; height: 3px; margin-right: 8px; vertical-align: 4px; }
   .top .mode { padding-left: 22px; max-width: 20ch; }
   .find .lang { max-width: 33%; }
-  .layouts { flex-wrap: wrap; gap: 0 8px; }
+  .layouts { flex-wrap: wrap; gap: 0 clamp(0px, 1vw, 8px); }
   .layouts button { padding-inline: 4px; }
   .layouts [data-act=notesOpen] { margin-left: auto; font-size: 13px; }
   .overview > .advice:not(.expanded) { display: none; }

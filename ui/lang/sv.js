@@ -1,6 +1,7 @@
 // Svenska. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.sv = {
   appTitle: "Waitdeck",
+  team: "Team",
   recovery: ["Utkast från otillgängliga trådar","Skrivskyddat. Kontrollera ursprungstråden innan du använder texten."],
   codexLive: {
     title: "Codex live",
