@@ -13,6 +13,30 @@ test("the public preview is the interface as it is now (npm run build:preview)",
   for (const f of ["style.css", "app.js", "first.css", "first.js", "i18n.js", "reply.js", "guide.css", "guide.js", "guide-words.js", ...words]) assert.ok(read(`docs/preview/${f}`) === read(`ui/${f}`), f);
 });
 
+test("the downloaded practice uses a real file for home and startup, not a directory listing", () => {
+  for (const protocol of ["file:", "https:"]) {
+    let links;
+    const document = {
+      documentElement: { lang: "en" }, head: { append() {} }, body: { prepend() {} },
+      createElement: () => ({ children: [], setAttribute() {}, replaceChildren(...items) { links = items.map(a => a.href); } }),
+    };
+    const world = {
+      document, location: { pathname: "/waitdeck/preview/index.html", protocol }, self: 1, top: 1,
+      WAITDECK_LANGS: { known: l => l, latest: () => (l, fn) => fn(l) }, WAITDECK_I18N: { en },
+      MutationObserver: class { observe() {} },
+    };
+    vm.runInNewContext(read("docs/preview/nav.js"), world);
+    const home = protocol === "file:" ? "../index.html" : "../";
+    assert.deepEqual(links, [home, "index.html", "map.html", home + "#start"]);
+  }
+});
+
+test("the first command opens the choice of profiles and practice instead of reading all chats", () => {
+  const commands = [...read("docs/index.html").matchAll(/<code>([^<]+)<\/code>/g)].map(m => m[1]).filter(x => x.includes("npx ") || x.includes("bin/waitdeck.js"));
+  assert.equal(commands.length, 4);
+  for (const cmd of commands) assert.match(cmd, / --start --port 0$/);
+});
+
 test("the public page has its English words written in", () => {
   const found = [...read("docs/index.html").matchAll(/data-t="(\w+)"[^>]*>([^<]*)/g)];
   assert.ok(found.length > 20);
