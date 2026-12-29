@@ -1431,7 +1431,8 @@
       h("h1", null, T.appTitle, " ", h("span", null, w.title)), languages());
     const link = h("div.link-command", { k: "command" }, h("code", { dir: "ltr" }, command),
       button("liveCopy", { class: "send", "aria-label": T.site.copy + " " + command }, L.copied === true ? T.site.copied : T.site.copy));
-    const label = L.status?.previous ? w.previous : L.status?.label;
+    const label = L.status?.previous || L.status?.kind === "ok"
+      ? [w.previous, L.status.label].filter(Boolean).join(" · ") : L.status?.label;
     const status = L.status && h("p.link-status", { k: "status", role: "status", class: L.status.kind === "unknown" ? "bad" : "" },
       label && h("bdi", null, label, " · "), w[L.status.kind]);
     const why = { limit: w.stopLimit, long: w.stopLong }[lastSeen?.reason];
@@ -1441,7 +1442,7 @@
     const setup = h("section.link-intro", { k: "intro" }, h("h2", null, w.link), link, h("p", null, w.help),
       h("ul", null, [w.does, w.esc, w.limits, w.permissions, w.reload].map((t, i) => h("li", { k: String(i) }, t))));
     if (!chats.length) return h("div.link-page", { k: "chat" }, top,
-      h("main.link-empty", null, status, stop, liveLost(), lastSeen && h("h2", { k: "waiting" }, w.waiting), signal, setup));
+      h("main.link-empty", null, status, stop, liveLost(), lastSeen && !why && h("h2", { k: "waiting" }, w.waiting), signal, setup));
     const rail = h("nav.link-rail", { "aria-label": T.inbox.threads, k: "rail" },
       h("h2", null, T.inbox.threads, " · ", chats.length),
       chats.map(t => button("liveChat", { k: t.id, "data-id": t.id, "aria-current": t.id === L.selected ? "true" : null, disabled: L.busy },

@@ -362,6 +362,22 @@ test("a list that has just moved under the pointer takes no answer for a moment"
   assert.equal(p.sent().length, 1);
 });
 
+test("a continuation limit cannot look like the handoff of the unanswered question", async () => {
+  const { page: p, state } = open([chat()]);
+  await settle();
+  p.wait(600);
+  assert.ok(p.press("liveAnswer", "yes"));
+  await settle();
+  assert.match(p.find(".link-status").textContent, /local link/);
+  state.live.lastSeen = { at: new Date().toISOString(), project: "studio", tag: "one", reason: "limit" };
+  await p.poll();
+  assert.match(p.find(".link-stop").textContent, /8 replies/);
+  assert.doesNotMatch(p.text(), /Waiting for a question/);
+  assert.match(p.find(".link-status").textContent, /Previous reply.*#one.*local link/);
+  assert.ok(!p.act("liveAnswer"));
+  assert.equal(p.sent().length, 1);
+});
+
 test("the page says why it can no longer answer, what Enter does in Claude, and only that the local link has the reply", async () => {
   for (const [reason, said] of [["limit", /8 replies/], ["long", /20,000/]]) {
     for (const chats of [[], [chat()]]) {
