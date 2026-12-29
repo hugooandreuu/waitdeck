@@ -272,7 +272,7 @@
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
     clients: new Map(),
     absent: new Map(), // session -> the try that the person says did not arrive
-    guided: new Set(),
+    guided: new Set(), review: new Set(),
     draftRevs: {}, // the moment of the session each draft was started on
     round: null, said: temp.read("round"), // the round in progress, and what has been answered in it
     filters: false, queueOpen: false, fullQueue: false, notesOpen: false, barOpen: false,
@@ -319,7 +319,15 @@
 
   const inScope = (s) => (!S.project || s.project === S.project) && (!S.agent || s.harness === S.agent) && matches(s, S.q, appName(s.harness));
   function view() {
-    const all = arr(S.data?.sessions).filter((s) => s && s.id != null).map((raw) => { const s = normalise(raw), r = reading(s, S.hand); return { s, r, b: bucket(s, r) }; }).sort(byUrgency);
+    const all = arr(S.data?.sessions).filter((s) => s && s.id != null).map((raw) => {
+      const s = normalise(raw), r = reading(s, S.hand), b = bucket(s, r);
+      // The original question can still be in the next snapshot. A receipt belongs to
+      // just that revision, never to a permission request or a waiting child.
+      const how = b === "waiting" && !r.blocked && !r.byHand && s.state === "done" &&
+        s.harness === "t3" && !demoMode() && told(s);
+      const answered = how === "sent" || how === "queued" ? how : null;
+      return { s, r, b: answered ? "answered" : b, answered };
+    }).sort(byUrgency);
     const near = all.filter(({ s }) => inScope(s));
     const shown = near.filter((x) => S.filter === "all" || x.b === S.filter || (S.filter === "done" && x.b === "closed") || S.kept.has(x.s.id));
     return { all, near, shown };
@@ -354,6 +362,24 @@
         button("clear", null, T.clearFilters, " ×")));
   }
   const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
+  let first = null, exploring = false;
+  const lessonAvailable = () => !memoryOnly && !!S.data?.demo && !!S.data.firstSteps && !S.round;
+  const inLesson = () => lessonAvailable() && !exploring;
+  function lessonAction(value) {
+    if (!lessonAvailable()) return;
+    if (value === "all" || value === "start") {
+      activeGuide?.close(false);
+      exploring = value === "all";
+      render();
+      root.querySelector(exploring ? ".lesson-start" : "#lesson-focus")?.focus({ preventScroll: true });
+      scrollTo(0, 0);
+    } else if (inLesson() && first.choose(value, T)) {
+      render();
+      const target = value === "help" ? first.help && ".lesson-setup h2" : value === "review" ? ".lesson-draft" :
+        ["t3", "claude", "codex", "room3"].includes(value) ? null : "#lesson-focus";
+      if (target) root.querySelector(target)?.focus();
+    }
+  }
 
   // The answer to "what do I do now?": one sign with the first in line, and the queue behind it.
   /** What waits behind the first one, three at most, and the way to the rest. */
@@ -366,7 +392,9 @@
     if (Q.length) return invitation(v, Q);
     if (!v.near.length) return null;
     const W = v.near.filter((x) => x.b === "waiting" && (x.r.blocked || (!S.sending.has(x.s.id) && !told(x.s)))), k = v.near.filter((x) => x.b === "working").length;
-    if (!W.length) return v.near.some((x) => x.b === "waiting") ? null : h("section.sign.calm", { k: "sign", "aria-label": T.first }, h("div.first", null, h("div.say", null, h("h2", null, T.calm), h("p", null, k ? T.calmWorking(k) : T.calmIdle))));
+    // The local handoff settles a question, not the agent's work. Its next
+    // snapshot decides whether there is anything running.
+    if (!W.length) return v.near.some((x) => x.b === "waiting" || x.answered) ? null : h("section.sign.calm", { k: "sign", "aria-label": T.first }, h("div.first", null, h("div.say", null, h("h2", null, T.calm), h("p", null, k ? T.calmWorking(k) : T.calmIdle))));
     const [{ s, r }, ...rest] = W, [n, u] = figure(now() - waitStart(s, r), T), quote = !r.blocked && turnNotice(s) ? turnNotice(s) : r.quote || gist(s.lastText);
     return h("section.sign", { k: "sign", class: `l${r.level}`, "aria-label": T.first },
       h("div.first", { "data-act": "reveal", "data-id": s.id },
@@ -525,7 +553,7 @@
   function card(x, span) {
     const { s, r, b } = x, open = S.open.has(s.id), slim = (b === "done" || b === "closed") && !open, w = b === "working";
     const [n, u] = figure(now() - startOf(x), T), id = `c-${s.id}`;
-    const word = b === "waiting" ? T[`level${r.level}`] : w ? T.working : b === "unknown" ? T.unknown : T.finished;
+    const word = x.answered ? T.round.how[x.answered] : b === "waiting" ? T[`level${r.level}`] : w ? T.working : b === "unknown" ? T.unknown : T.finished;
     const said = !r.blocked && turnNotice(s) ? "" : b === "waiting" ? r.quote || gist(s.lastText) : gist(s.lastText);
     const act = w && (s.activity && T.activity[s.activity.code] ? T.activity[s.activity.code](s.activity.detail) : T.working);
     const draft = !open && str(S.drafts.get(s.id)).trim();
@@ -563,8 +591,12 @@
     const mine = adviceList({ near: [x] }).live.filter((a) => a.code === "same_file" || (arr(a.sessionIds).includes(s.id) && a.code !== "waiting_long"));
     const so = [...facts(s), s.compactions > 0 && T.compactions(s.compactions)].filter(Boolean);
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
-    const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed";
-    return h("div.detail", { k: "detail" }, h("div.inner", null, asksOfCard(x),
+    const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed" && !x.answered;
+    const first = singleInbox(x);
+    const composer = h("footer", { k: "composer" }, leftover(s), cardReply(x),
+      h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)));
+    return h("div.detail", { k: "detail" }, h("div.inner", { class: first ? "reply-first" : "" }, asksOfCard(x),
+      first && composer,
       h("aside", null,
         mine.length > 0 && h("section.advice.in", { k: "adv" }, h("ul", null, mine.map((a) => adviceRow(a, true)))),
         s.tasks.length > 0 && h("section", { k: "tasks" }, h("h4", null, T.tasks(done, s.tasks.length)), h("ul.tasks", null, s.tasks.map((t) => h("li", { class: t.status }, h("i", { "aria-hidden": "true" }), h("span", null, t.text, h("span.sr", null, `, ${T.task[t.status] ?? ""}`)))))),
@@ -573,14 +605,15 @@
         (s.cwd || s.branch) && h("section", { k: "where" }, h("h4", null, T.where), h("p.path", null, s.cwd, s.cwd && s.branch && ", ", s.branch && T.branch(s.branch))),
         quota && h("section", { k: "quota" }, h("h4", null, T.quota), h("p", null, quota))),
       h("section.convo", null, h("h4", null, T.conversation), convo.length ? h("ol", null, convo) : h("p", null, T.noTurns)),
-      h("footer", null, leftover(s), cardReply(x), h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)))));
+      !first && composer));
   }
 
   const MAX_REPLY = 20_000; // what the server takes
   // A live chat takes less, in UTF-16 units as the server counts them. No maxlength there: it would cut what is pasted.
-  const limit = () => (liveMode ? 9900 : MAX_REPLY);
+  const liveWordsForChat = () => S.data?.live?.harness === "codex" ? { ...T.liveChat, ...T.codexLive } : T.liveChat;
+  const limit = () => liveMode ? S.data.live.maxReply ?? 9900 : MAX_REPLY;
   const maxLength = () => (liveMode ? null : String(MAX_REPLY));
-  const overLimit = (text) => liveMode && text.length > limit() && h("p.link-over", { k: "over", role: "alert" }, T.liveChat.over(text.length));
+  const overLimit = (text) => liveMode && text.length > limit() && h("p.link-over", { k: "over", role: "alert" }, liveWordsForChat().over(text.length));
   // In the demo you can write to it too: it is only pretended, and it says so.
   const receiptOf = (s) => s?.turnReceipt === "delivered" ? "sent" : s?.turnReceipt === "queued" ? "queued" : null;
   function terminalNotice() {
@@ -633,12 +666,15 @@
   const native = (s) => !liveMode && (s?.harness === "claude" || s?.harness === "codex");
   const checkResume = (s, prompt = T.resumeHere) => !native(s) || globalThis.confirm([prompt, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
   const cliHint = (s) => native(s) && !demoMode() ? T.cli[s.resumeBlock] ?? (canReply(s) ? T.cli.limited : "") : "";
+  function disabledHint(s) {
+    return [s?.harness === "t3" && T.entryHints.enable + " ", T.repliesOff + " ", h("code", null, "--allow-replies"), "."];
+  }
   function replyHint(s, e, can) {
     if (privateCopy) return "";
-    if (liveMode) return T.liveChat.permissions;
+    if (liveMode) return liveWordsForChat().permissions;
     if (demoMode()) return T.round.demoHint;
     if (can || cliHint(s)) return cliHint(s);
-    if (e.reply && e.reply !== "none") return [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."];
+    if (e.reply && e.reply !== "none") return disabledHint(e);
     return T.round.pasteIn(appName(e.harness));
   }
   const canOpen = s => native(s) && S.data?.terminalEnabled && !S.data.terminalId && !demoMode() && !S.problem && canReply(s) && !doubtOf(s.id) && !S.sending.has(s.id);
@@ -662,15 +698,16 @@
         doubt && t.rev !== sigOf(s) && h("p", null, T.round.older),
         text && h("textarea", { readonly: true, "aria-label": T.reply, value: text }));
     }
-    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : cliHint(s) || T.answerThere(app));
+    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app));
     const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
-      h("div.reply-tools", null, trigger, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
+      h("div.reply-tools", null, reviewButton(s), trigger, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), needsCheck(s) ? heldCopy(s) : button("cardAbsent", { "data-id": s.id }, T.round.absent)],
         terminalButton(s, !text.trim()),
-        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)));
+        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)),
+      S.review.has(s.id) && !doubt && !busy && h("p.review-note", { role: "status" }, T.review.draft));
   }
 
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
@@ -701,8 +738,8 @@
   }
 
   function deck(v, span) {
-    const out = [], live = v.shown.filter((x) => ["waiting", "working", "unknown"].includes(x.b)), groups = new Map();
-    const rank = { waiting: 0, working: 1, unknown: 2 };
+    const out = [], live = v.shown.filter((x) => ["waiting", "working", "answered", "unknown"].includes(x.b)), groups = new Map();
+    const rank = { waiting: 0, working: 1, answered: 2, unknown: 3 };
     for (const x of [...live].sort((a, b) => rank[a.b] - rank[b.b])) groups.has(x.s.project) ? groups.get(x.s.project).push(x) : groups.set(x.s.project, [x]);
     for (const [p, xs] of groups) {
       const c = (b) => xs.filter((x) => x.b === b).length;
@@ -999,7 +1036,7 @@
     if (!canReply(s)) return doubt ? undefined : copyReply(true);
     const text = finalText(e), app = appName(e.harness);
     if (!text.trim()) return say(T.round.emptyReply);
-    if (text.length > limit()) return say(liveMode ? T.liveChat.over(text.length) : T.tooLong);
+    if (text.length > limit()) return say(liveMode ? liveWordsForChat().over(text.length) : T.tooLong);
     if (demoMode()) return finish(e, "demo", T.round.demoSent);
     if (liveMode) return liveAction({ id: s.id, rev: e.sig, run: S.data.run }, "text", text);
     if (!checkResume(s)) return;
@@ -1091,7 +1128,7 @@
       h("div.first", null,
         h("div.lead", null, h("h2", null, `${T.round.asks(n)} · ${T.destinations(Q.length)}`),
           h("ul.tools", null, [...tools].map(([id, c]) => h("li", { k: id }, h("b", null, appName(id)), " ", T.round.asks(c)))),
-          button("round", { class: "go-round" }, needsCheck(Q[0].s) ? T.stopClient.check : begun ? T.round.resume : T.round.start(n)),
+          button("round", { class: "go-round" }, needsCheck(Q[0].s) ? T.stopClient.check : begun ? T.round.resume : roundLabel(n)),
           h("p.sr", null, T.round.pitch)),
         button("queueOpen", { class: "only-narrow fold", "aria-expanded": String(S.queueOpen) },
           WaitdeckGuide.words(S.lang).pendingList),
@@ -1109,13 +1146,58 @@
   }
 
   // The questions of a card, loose, with the way into the round from that session.
-  function asksOfCard({ s, b }) {
+  // Only an open parent, with a single unambiguous question and no other work
+  // in progress. Never reuse a previous draft, attempt, or retry permission.
+  const inboxReady = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
+    s.harness === "t3" && !s.parentId && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
+    !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
+    !s.closed && !s.queued && s.reply === "now" && canReply(s) && S.open.has(s.id) && !S.attempts[s.id] &&
+    !S.absent.has(s.id) && !S.sending.has(s.id) && !S.drafts.get(s.id) && !handled(s) && !pendingWriting(S.said[s.id]);
+  function pendingWriting(rec) {
+    return rec && (rec.lost?.length || (rec.text && !DONE.has(rec.how)) ||
+      arr(rec.asks).some(q => !usedUp(rec, q) && answerText(q, rec.a[q.id], rec.lang)));
+  }
+  const inboxQuick = s => inboxReady(s) && singleYes(s.lastText, s.asks);
+  let quickLayout = "", quickShown = 0;
+  function answerFromCard(d) {
+    const s = sessionOf(d.id);
+    if (!inboxQuick(s) || d.rev !== s.rev || d.run !== S.data.run || Date.now() - quickShown < 400 ||
+      !["yes", "no"].includes(d.v) || !view().shown.some(x => x.s.id === d.id && x.s.rev === d.rev && x.b === "waiting" && !x.r.blocked)) return;
+    // Keep a quick answer out of the editor and draft storage. post() is responsible
+    // for a durable attempt on THIS revision, including an uncertain delivery.
+    send(s.id, { text: quickWords(s, d.v === "yes"), rev: s.rev });
+  }
+  function reviewReady(s) {
+    return liveMode ? liveReady(s) && !S.drafts.get(s.id) && !S.said[s.id] : inboxReady(s);
+  }
+  function prepareReview(d) {
+    const s = sessionOf(d.id);
+    if (!reviewReady(s) || s.rev !== d.rev || S.data.run !== d.run || !box(s.id)) return;
+    S.guided.add(s.id);
+    S.review.add(s.id);
+    writeBox(s.id, T.review.request);
+    render();
+    box(s.id)?.focus();
+  }
+  const reviewButton = s => reviewReady(s) && button("reviewDraft", { ...replyTarget(s), class: "review-draft" }, T.review.ask);
+  const roundLabel = n => !S.data?.repliesEnabled && !demoMode() ? T.entryHints.prepare : T.round.start(n);
+  const singleInbox = ({ s, b, r }) => b === "waiting" && !r.blocked && s.harness === "t3" &&
+    !s.parentId && !demoMode() && !memoryOnly && s.state === "done" && singleYes(s.lastText, s.asks);
+  function asksOfCard({ s, b, r }) {
     if (b !== "waiting" || !s.asks.length) return null;
     const how = handled(s), gone = how === "sent" || how === "queued";
+    if (singleInbox({ s, b, r }) && (inboxQuick(s) || S.drafts.get(s.id))) {
+      return h("section.asklist.direct-ask", { k: "direct:" + s.rev },
+        h("h4", null, T.round.showWhole),
+        h("p", { dir: "auto" }, s.lastText),
+        inboxQuick(s) && h("div.link-picks", null, directPicks("inboxAnswer", s, true),
+          button("customReply", { "data-id": s.id }, T.review.custom)),
+        canReply(s) && h("small", null, T.review.cost));
+    }
     return h("section.asklist", { k: "asks" }, h("h4", null, T.round.itAsks(s.asks.length)),
       h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
         ask.options.length > 0 && h("ul", null, ask.options.map((o) => h("li", null, o.text, o.recommended && h("em", null, ` ${T.round.recommended}`))))))),
-      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, needsCheck(s) ? T.stopClient.check : how ? T.round.again : T.round.start(openAsks(s).length)));
+      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, needsCheck(s) ? T.stopClient.check : how ? T.round.again : roundLabel(openAsks(s).length)));
   }
 
   function roundTop() {
@@ -1386,7 +1468,7 @@
     root.querySelector(".excerpt-message")?.focus();
   }
 
-  /* ---------- Only Claude chats linked in this run ---------- */
+  /* ---------- Only open chats linked in this run ---------- */
 
   // shown: when the list under the pointer last changed. seen and lost live in memory only, never in storage.
   const L = { manual: false, selected: null, status: null, checked: null, busy: false, copied: false, lastAction: 0, shown: 0, ids: "", seen: new Map(), lost: [], n: 0 };
@@ -1397,8 +1479,11 @@
   const liveReady = s => liveMode && s && !S.problem && !L.busy && !S.sending.has(s.id) && canReply(s) &&
     s.liveUntil > Date.now() && s.id === L.selected && L.checked !== s.id && !doubtOf(s.id);
   const liveQuick = s => singleYes(s.lastText, s.asks) && !S.drafts.get(s.id) && !S.said[s.id];
-  const liveWords = (s, yes) => answerText(s.asks[0], { yes }, spokenIn(s) ?? S.lang);
-  const liveTarget = s => ({ "data-id": s.id, "data-rev": s.rev, "data-run": S.data.run });
+  const quickWords = (s, yes) => answerText(s.asks[0], { yes }, spokenIn(s) ?? S.lang);
+  const replyTarget = s => ({ "data-id": s.id, "data-rev": s.rev, "data-run": S.data.run });
+  const directPicks = (action, s, ready) => [true, false].map(yes => button(action,
+    { ...replyTarget(s), class: yes ? "send" : "", "data-v": yes ? "yes" : "no", disabled: !ready },
+    T.send, " «", h("b", { dir: "auto" }, quickWords(s, yes)), "»"));
   const liveLabel = s => [s.project, s.title.split(" · ")[0]].filter(Boolean).join(" · ");
 
   /** What was written for a question that is gone, or has changed: only to be read and copied, never sent from here. */
@@ -1425,10 +1510,11 @@
   }
 
   function liveInbox() {
-    const w = T.liveChat, { command, lastSeen } = S.data.live, chats = S.data.sessions;
+    const w = liveWordsForChat(), { command, lastSeen, tag } = S.data.live, chats = S.data.sessions;
     const s = sessionOf(L.selected);
     const top = h("header.link-top", { k: "link-top" },
-      h("h1", null, T.appTitle, " ", h("span", null, w.title)), languages());
+      h("h1", null, T.appTitle, " ", h("span", null, w.title, tag && " · #" + tag,
+        S.data.live.harness === "codex" && " · " + T.entryHints.experimental)), languages());
     const link = h("div.link-command", { k: "command" }, h("code", { dir: "ltr" }, command),
       button("liveCopy", { class: "send", "aria-label": T.site.copy + " " + command }, L.copied === true ? T.site.copied : T.site.copy));
     const label = L.status?.previous || L.status?.kind === "ok"
@@ -1456,15 +1542,13 @@
   }
 
   function liveConversation(s) {
-    const w = T.liveChat, ready = liveReady(s), target = liveTarget(s), draft = str(S.drafts.get(s.id));
+    const w = liveWordsForChat(), ready = liveReady(s), target = replyTarget(s), draft = str(S.drafts.get(s.id));
     const ask = s.asks[0], quick = liveQuick(s), over = overLimit(draft);
-    const action = yes => button("liveAnswer", { ...target, class: yes ? "send" : "", "data-v": yes ? "yes" : "no", disabled: !ready },
-      T.send, " «", h("b", { dir: "auto" }, liveWords(s, yes)), "»");
     // A new question gets a new box: the text of the old one must not stay in it.
     return h("article.card.link-chat", { k: s.id + " " + s.rev, "data-id": s.id },
       h("header", null, h("h2", null, h("bdi", null, liveLabel(s))), h("time", { title: when(new Date(s.liveUntil).toISOString()) }, w.left, " ", timeLeft(s))),
       h("div.convo", null, h("div.answer", { tabindex: "0", dir: "auto" }, markdown(s.lastText).map(node))),
-      quick && h("div.link-picks", { k: "picks" }, action(true), action(false)),
+      quick && h("div.link-picks", { k: "picks" }, directPicks("liveAnswer", s, ready)),
       !draft && s.asks.length === 1 && ask.kind === "choice" && h("div.link-options", { k: "options" },
         ask.options.map((o, i) => button("liveOption", { ...target, k: "o" + i, "data-v": i, dir: "auto", disabled: !ready }, o.text))),
       !draft && s.asks.length > 1 && h("div.link-picks", { k: "round" }, button("round", { class: "send", "data-id": s.id, disabled: !ready }, T.round.start(s.asks.length))),
@@ -1472,10 +1556,10 @@
         h("textarea", { k: "draft", "data-act": "draft", "data-id": s.id, rows: "2", dir: "auto",
           "aria-label": T.reply, placeholder: T.replyNow, readonly: !ready, value: draft }),
         over,
-        h("div.reply-tools", null, guideButton(s), button("liveRelease", { ...target, disabled: !ready }, w.release),
-          draft && h("button.send", { type: "submit", disabled: !ready || !draft.trim() || !!over }, L.busy ? T.sending : T.round.sendTo("Claude Code")))),
+        h("div.reply-tools", null, reviewButton(s), guideButton(s), button("liveRelease", { ...target, disabled: !ready }, w.release),
+          draft && h("button.send", { type: "submit", disabled: !ready || !draft.trim() || !!over }, L.busy ? T.sending : T.round.sendTo(appName(s.harness))))),
       h("div.guide-slot", { id: "guide-" + s.id, k: "guide-slot" }),
-      h("p.link-note", { k: "note" }, w.esc, " ", w.permissions));
+      h("p.link-note", { k: "note" }, S.review.has(s.id) && T.review.draft, " ", w.esc, " ", w.permissions));
   }
 
   function selectLive(id) {
@@ -1492,7 +1576,7 @@
     let text = typed;
     if (action === "yes" || action === "no") {
       if (!liveQuick(s)) return;
-      text = liveWords(s, action === "yes");
+      text = quickWords(s, action === "yes");
     }
     const release = action === "release";
     if (!release && (!text.trim() || text.length > limit())) return;
@@ -1584,6 +1668,11 @@
     if (privateCopy && S.data) page.append(h("div.snapshot-bar", { k: "private" },
       h("span.mode", null, T.readOnly), h("p", null, T.snapshot.notice), languages(), button("forgetSnapshot", {}, T.snapshot.close)));
     if (!S.data) page.append(trouble() ?? (privateCopy ? snapshotForm() : message("loading", T.loading)));
+    else if (inLesson()) {
+      first ??= WaitdeckFirst({ h, button, languages });
+      page.append(first.draw(T));
+      document.title = T.firstTask.name + " · " + T.appTitle;
+    }
     else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo), unsaved(), trouble(), ...roundPage()].filter(Boolean));
     else if (liveMode) page.append(...[trouble(), liveInbox()].filter(Boolean));
     else if (privateCopy) {
@@ -1599,6 +1688,7 @@
       const ages = v.near.filter((x) => x.b !== "closed").flatMap((x) => x.s.turns.map((t) => now() - (ms(t.endedAt) || ms(t.startedAt)))).filter(Number.isFinite), span = spanFor(Math.max(0, ...ages));
       // Older self-contained exercises only ship the inbox.
       const demoBar = demoMode() && h("p.demo", { k: "demo" }, T.demo,
+        lessonAvailable() && button("lesson", { class: "lesson-start", "data-v": "start" }, T.firstTask.name),
         (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
       const cards = deck(v, span), parts = [demoBar, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors()];
       if (!v.all.length) parts.push(empty());
@@ -1611,6 +1701,11 @@
     const a = document.activeElement, held = scrollY > 8 ? (a?.closest?.(".card") ?? [...root.querySelectorAll(".card")].find((c) => c.getBoundingClientRect().bottom > 60)) : null;
     const inSight = held && held.getBoundingClientRect().bottom > 0 && held.getBoundingClientRect().top < innerHeight ? held : null, top = inSight?.getBoundingClientRect().top;
     morph(root, page);
+    // Buttons may move under a pointer when threads arrive, disappear or change.
+    const layout = [...root.querySelectorAll(".card")].map(c => [c.dataset.id,
+      c.querySelector("[data-act=inboxAnswer]")?.dataset.rev, c.className]);
+    const next = JSON.stringify([S.data?.run, S.lang, layout]);
+    if (next !== quickLayout) { quickLayout = next; quickShown = Date.now(); }
     if (activeGuide) {
       if (!activeGuide.host.isConnected) activeGuide = null;
       else activeGuide.panel.update(guideSnapshot(activeGuide.id));
@@ -1676,7 +1771,7 @@
     if (rec?.sig === t.rev && ownText({ id, sig: rec.sig, all: arr(rec.asks), asks: arr(rec.asks).filter((q) => !rec.a[q.id]?.used), lang: rec.lang }) === t.text) { rec.how = how; keepSaid(); }
   }
   function setDraft(id, text) {
-    if (!text) { delete S.draftRevs[id]; S.guided.delete(id); }
+    if (!text) { delete S.draftRevs[id]; S.guided.delete(id); S.review.delete(id); }
     else if (!S.drafts.get(id)) S.draftRevs[id] = sigOf(sessionOf(id) ?? {});
     text ? S.drafts.set(id, text) : S.drafts.delete(id);
     keepDrafts();
@@ -1798,18 +1893,21 @@
   }
   const sendTrouble = (got, app) => ({ token: T.token, forbidden: T.sendForbidden, changed: T.sendChanged, unknown: T.sendUnknown(app), unsupported: T.sendUnsupported(app), unkept: T.sendUnkept })[got] ?? T.sendFailed;
 
-  async function send(id) {
-    const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
+  async function send(id, quick) {
+    const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? quick?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
     if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
     if (liveMode) {
-      if (s.rev !== S.draftRevs[id] || (S.guided.has(id) && !globalThis.confirm([T.round.sendTo("Claude Code"), s.title, "", text].join("\n")))) return;
+      if (s.rev !== S.draftRevs[id] || (S.guided.has(id) && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n")))) return;
       return liveAction({ id, rev: s.rev, run: S.data.run }, "text", text);
     }
     const note = (t, bad, look = false) => S.notes.set(id, { text: t, bad, look, mark: mark(s), t: Date.now() });
     if (demoMode()) { note(T.sendDemo); return render(); }
-    const last = S.notes.get(id), rev = S.draftRevs[id];
+    const last = S.notes.get(id), rev = quick?.rev ?? S.draftRevs[id];
     if (last?.look && Date.now() - last.t < 1000) return; // the second half of a double click
-    const lookFirst = () => { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); note(T.sendChanged, true, true); render(); };
+    const lookFirst = () => {
+      if (!quick) { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); }
+      note(T.sendChanged, true, true); render();
+    };
     if (rev !== sigOf(s) && !t) return lookFirst(); // it was written to an answer that is no longer the last one
     if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n"))) return;
     if (!checkResume(s)) return;
@@ -1877,7 +1975,7 @@
     render(); load();
   }
 
-  const ONCE = new Set(["liveAnswer", "liveRelease", "startYes", "terminal", "deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine", "dismiss"]); // a double click is still one
+  const ONCE = new Set(["inboxAnswer", "reviewDraft", "liveAnswer", "liveRelease", "startYes", "terminal", "deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine", "dismiss"]); // a double click is still one
   const isMuted = key => Date.now() - S.muted[key] < 30 * DAY;
   let activeGuide = null;
   function guideButton(s) {
@@ -1934,6 +2032,7 @@
         keepSaid();
       } else {
         S.guided.add(id);
+        S.review.delete(id);
         S.draftRevs[id] = initial.rev;
         writeBox(id, text);
       }
@@ -2007,6 +2106,10 @@
     liveLostDrop: d => { L.lost = L.lost.filter(x => x.key !== d.v); render(); },
     liveChat: d => selectLive(d.id),
     liveAnswer: d => liveAction(d, d.v),
+    inboxAnswer: answerFromCard,
+    customReply: d => box(d.id)?.focus(),
+    reviewDraft: prepareReview,
+    lesson: (d, ev) => { if (ev.detail <= 1) lessonAction(d.v); },
     liveRelease: d => liveAction(d, "release"),
     liveOption: d => {
       const s = sessionOf(d.id), o = s?.asks[0]?.options[d.v];
@@ -2135,7 +2238,8 @@
   document.addEventListener("submit", (ev) => { ev.preventDefault(); if (privateCopy) reviewSnapshot(); else send(ev.target.dataset.id); });
   document.addEventListener("input", (ev) => {
     const { act, id } = ev.target.dataset;
-    if (act === "search") setFilter({ q: ev.target.value });
+    if (act === "lessonText" && inLesson()) { first.edit(ev.target.value); render(); }
+    else if (act === "search") setFilter({ q: ev.target.value });
     else if (act === "draft") { setDraft(id, ev.target.value); if (!S.sending.has(id)) S.notes.delete(id); render(); }
     else if (act === "answer") {
       const { R, e, ask } = here(), a = answerOf(e, ask);
@@ -2154,6 +2258,7 @@
     else if (act === "lang") { store.set("lang", ev.target.value); speak(ev.target.value); }
   });
   document.addEventListener("keydown", (ev) => {
+    if (inLesson()) return;
     if ((privateCopy && !S.data) || ev.target.nodeName === "SELECT") return;
     if (ev.target.closest?.(".guide")) return;
     if (ev.key === "Escape" && !composing(ev) && !ev.repeat) {
