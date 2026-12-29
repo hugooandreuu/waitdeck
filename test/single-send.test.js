@@ -141,10 +141,16 @@ test("two processes race for the same turns, and each turn has one winner", asyn
     const { existsSync, writeFileSync } = await import("node:fs");
     const [home, who, looked] = process.argv.slice(1);
     const now = () => (looked ? Number(looked) : 2);
+    const checks = new Map();
+    if (looked) for (let i = 0; i < 200; i++) {
+      const seen = { at: now() };
+      if (claimSending({ home, now }, { nativeId: "cut", place: { lastRun: "run-" + i } }, undefined, seen)) throw Error("missing original");
+      checks.set(i, seen);
+    }
     writeFileSync(home + "/ready" + who, "");
     while (!existsSync(home + "/go")) await new Promise((ok) => setTimeout(ok, 1));
     const won = [];
-    for (let i = 0; i < 200; i++) if (claimSending({ home, now }, { nativeId: "cut", place: { lastRun: "run-" + i } }, looked ? Number(looked) : undefined)) won.push(i);
+    for (let i = 0; i < 200; i++) if (claimSending({ home, now }, { nativeId: "cut", place: { lastRun: "run-" + i } }, checks.get(i))) won.push(i);
     console.log(JSON.stringify(won));`;
   const race = async (looked) => {
     const runs = ["a", "b"].map((who) => {
@@ -205,6 +211,57 @@ test("having looked sends nothing while the map's sending is under way, and once
   assert.equal(w.sent.length, 1);
   assert.equal((await deck.send("four", { over: "three" })).result, "delivered");
   assert.equal(w.sent.length, 2);
+});
+
+test("two servers with the same clock cannot use the same check for two uncertain retries", async t => {
+  for (const state of ["done", "error"]) {
+    const w = world(t);
+    w.rows = [thread("one", { state })];
+    w.outcome = async () => ({ result: "failed", detail: DOUBT });
+    const a = await round(t, w), b = await round(t, w);
+    assert.equal((await a.send("first")).detail, DOUBT);
+    assert.equal((await b.send("observed")).detail, DOUBT);
+    assert.equal((await a.send("retry", { over: "first" })).detail, DOUBT);
+    assert.equal(w.sent.length, 2);
+    // Both files now say 'done' with the exact same timestamp. B checked only the first.
+    assert.equal((await b.send("late", { over: "observed" })).detail, DOUBT);
+    assert.equal(w.sent.length, 2, state);
+    w.outcome = async () => ({ result: "delivered" });
+    assert.equal((await b.send("checked-again", { over: "late" })).result, "delivered");
+    assert.equal(w.sent.length, 3);
+    assert.equal((await a.send("stale", { over: "retry" })).detail, DOUBT);
+    assert.equal(w.sent.length, 3);
+  }
+});
+
+test("a check made while another process was sending cannot cross its completion in the same millisecond", async t => {
+  const w = world(t), a = await round(t, w), b = await round(t, w), slow = held(w);
+  const pending = a.send("in-flight");
+  await slow.started;
+  assert.equal((await b.send("observed")).detail, DOUBT);
+  slow.release({ result: "failed", detail: DOUBT });
+  await pending;
+  w.outcome = async () => ({ result: "delivered" });
+  assert.equal((await b.send("old", { over: "observed" })).detail, DOUBT);
+  assert.equal(w.sent.length, 1);
+  assert.equal((await b.send("checked", { over: "old" })).result, "delivered");
+  assert.equal(w.sent.length, 2);
+});
+
+test("a stale or clock-reversed absence check asks again, including when a fresh read stalled", async t => {
+  for (const [age, lateRead] of [[300_000, false], [-1, false], [301_000, true]]) {
+    const w = world(t), a = await round(t, w);
+    w.outcome = async () => ({ result: "failed", detail: DOUBT });
+    assert.equal((await a.send("first")).detail, DOUBT);
+    if (lateRead) w.adapter.read = async () => { w.env.now = () => NOW + age; return w.rows[0]; };
+    else w.env.now = () => NOW + age;
+    w.outcome = async () => ({ result: "delivered" });
+    assert.equal((await a.send("old", { over: "first" })).detail, DOUBT, String(age));
+    assert.equal(w.sent.length, 1);
+    w.env.now = () => NOW + Math.max(0, age);
+    assert.equal((await a.send("new", { over: "old" })).result, "delivered");
+    assert.equal(w.sent.length, 2);
+  }
 });
 
 test("a note left under way by a process that died gives way to a look, and only after a long time", async (t) => {

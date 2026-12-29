@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { LANGS, toolsLang } from "./lang.js";
-import { claimSending, cliTurnHeld, t3Receipts } from "./sent-marks.js";
+import { claimSending, cliTurnHeld, recentCheck, t3Receipts } from "./sent-marks.js";
 import { openTerminal } from "./adapters/resume.js";
 import { readAsks } from "./core/asks.js";
 import { processLock } from "./process-lock.js";
@@ -158,13 +158,14 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       // A CLI turn cannot be repeated after an uncertain delivery. The competing tab's own text never went out.
       if (answer[1].detail !== "check_thread_before_retry" || (before.text !== body.text && isCli(id))) return [409, { error: "changed", detail: "not_sent" }];
       // The person looked before this request: if the try was still going out then, what they saw proves nothing.
-      if (before.settled && before.settled < arrived && typeof over === "string" && (over === before.attempt || before.told.has(over))) { looked = before.at; letGo(before); break; }
+      if (before.settled && before.settled < arrived && typeof over === "string" && (over === before.attempt || before.told.has(over))) { looked = before.seen; letGo(before); break; }
       if (attempt !== before.attempt) before.told.add(attempt);
       return [answer[0], { ...answer[1], text: before.text }];
     }
     // A competing attempt waiting for somebody else's result never owns their client.
     if (owner && isCli(id) && body.run === run) owner.controller = new AbortController();
-    const mine = { id, rev, attempt, text: body.text, told: new Set(), settled: 0, at: 0, answer: send(body, looked, owner?.controller?.signal) };
+    const seen = {};
+    const mine = { id, rev, attempt, text: body.text, told: new Set(), settled: 0, seen, answer: send(body, looked, owner?.controller?.signal, seen) };
     gone.set(key, mine);
     try {
       const answer = await mine.answer;
@@ -175,7 +176,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     } catch (e) {
       if (gone.get(key) === mine) gone.delete(key);
       throw e;
-    } finally { mine.settled = ++clock; mine.at = env.now(); }
+    } finally { mine.settled = ++clock; seen.at = env.now(); }
   }
 
   /** One session as it is on the disk right now, without waiting for the other tools or trusting anything read before. */
@@ -249,7 +250,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     });
   }
 
-  async function send(body, looked, signal) {
+  async function send(body, looked, signal, seen) {
     const { id, text, rev } = body ?? {};
     if (typeof id !== "string" || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT || (rev !== undefined && typeof rev !== "string")) return [400, { error: "bad_request" }];
     // Only sessions the page is showing: an id made up by the caller never reaches an adapter.
@@ -272,9 +273,11 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     let noted;
     if (local || (session.harness === "t3" && (session.place || session.state === "error"))) {
       // A CLI can outlive the page. Never start another process for the same turn after an ambiguous result.
-      try { noted = claimSending(env, session, local ? undefined : looked); }
+      try { noted = claimSending(env, session, local ? undefined : looked, seen); }
       catch { return [200, { result: "failed", detail: "send_failed" }]; } // what cannot be noted is not sent
       if (!noted) return [200, { result: "failed", detail: "check_thread_before_retry" }];
+    } else if (looked && !recentCheck(env.now(), looked.at)) {
+      return [200, { result: "failed", detail: "check_thread_before_retry" }];
     }
     let unlock;
     if (local) {
