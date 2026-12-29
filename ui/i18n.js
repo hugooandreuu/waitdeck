@@ -87,6 +87,9 @@
       enable: "To send replies, open Start-Waitdeck.cmd on Windows and choose 3.",
       experimental: "Experimental",
     },
+    codexPrep: {
+      ready: "You can now open Codex CLI. No chat is linked yet. Check /hooks in your chat. If Waitdeck is missing, press Enter to cancel and stay in Codex.",
+    },
     liveChat: {
       title: "Claude Code live",
       link: "Type this command in the Claude Code chat you want to connect.",
@@ -642,6 +645,9 @@
       windows: "En Windows, abre Start-Waitdeck.cmd y elige",
       enable: "Para enviar respuestas, abre Start-Waitdeck.cmd en Windows y elige 3.",
       experimental: "Experimental",
+    },
+    codexPrep: {
+      ready: "Ya puedes abrir Codex en la terminal. Aún no hay ningún chat enlazado. Mira /hooks en tu chat. Si falta Waitdeck, pulsa Intro para cancelar y sigue en Codex.",
     },
     liveChat: {
       title: "Claude Code en directo",

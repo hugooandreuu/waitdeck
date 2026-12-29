@@ -89,6 +89,9 @@ globalThis.WAITDECK_I18N.ru = (() => {
     enable: "Чтобы отправлять ответы в Windows, откройте Start-Waitdeck.cmd и выберите 3.",
     experimental: "Экспериментально",
   },
+  codexPrep: {
+    ready: "Теперь можно открыть Codex в терминале. Чаты ещё не подключены. Проверьте /hooks в чате. Если Waitdeck нет, отмените подключение клавишей Enter и продолжайте в Codex.",
+  },
   liveChat: {
     title: "Claude Code в реальном времени",
     link: "Введите эту команду в чате Claude Code, который хотите подключить.",

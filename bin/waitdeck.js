@@ -76,9 +76,10 @@ if (options.start) {
   if (!choice) process.exit(0);
   Object.assign(options, choice);
 }
-const codexSession = options["codex-live"], codexLive = codexSession !== undefined;
+const codexSession = options["codex-live"], awaitCodex = typeof options.selectCodex === "function";
+const codexLive = awaitCodex || codexSession !== undefined;
 if (codexLive && options["claude-live"]) fail("Use separate windows for --codex-live and --claude-live.");
-if (codexLive && !(await import("../src/live/wire.js")).isSession(codexSession)) fail("Use the Session ID shown by /status in Codex CLI.");
+if (codexSession !== undefined && !(await import("../src/live/wire.js")).isSession(codexSession)) fail("Use the Session ID shown by /status in Codex CLI.");
 const linkMode = codexLive ? "--codex-live" : options["claude-live"] && "--claude-live";
 if (linkMode) {
   if (!options["allow-replies"]) fail(linkMode + " requires --allow-replies.");
@@ -131,7 +132,7 @@ const demo = options.demo && {
 let live;
 if (linkMode) {
   const { activate } = await import("../src/live/bridge.js");
-  try { live = await activate({ home: env.home, claudeHome: env.claudeHome, codexHome: env.codexHome, codexSession }); }
+  try { live = await activate({ home: env.home, claudeHome: env.claudeHome, codexHome: env.codexHome, codexSession, awaitCodex }); }
   catch (e) {
     if (e.code === "BAD_CODEX_FOLDER") fail(e.cause?.code === "EEXIST"
       ? "There is already a hooks.json in your Codex profile. Left it unchanged. Continue in Codex."
@@ -140,13 +141,19 @@ if (linkMode) {
       ? `The Claude Code configuration folder is not valid: ${env.claudeHome ?? join(env.home, ".claude")}\n${e.message}\nIt must be an existing folder, not a link, given as an absolute path. Check CLAUDE_CONFIG_DIR.`
       : e.message === "Live inbox already open"
         ? "A waitdeck " + linkMode + " is already open for this " + (codexLive ? "Codex profile" : "Claude Code folder") + ". Stop it first (Ctrl+C there)."
-        : `Could not start --claude-live: ${e.message}`);
+        : `Could not start ${linkMode}: ${e.message}`);
   }
   // Synchronous cleanup also covers a failed web listener. Never touch the
   // user's Claude settings or other skills.
   process.once("exit", live.close);
   // SIGHUP is also what Windows sends when the terminal window is closed.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => process.exit(0));
+  if (awaitCodex) {
+    console.log(live.hookFile);
+    const id = await options.selectCodex();
+    if (!id) process.exit(0);
+    try { live.select(id); } catch (e) { fail(e.message); }
+  }
 }
 const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"], demo: demo || null, snapshot: options.snapshot, live });
 

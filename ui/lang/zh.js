@@ -84,6 +84,9 @@ globalThis.WAITDECK_I18N.zh = {
     enable: "要在 Windows 中发送回复，请打开 Start-Waitdeck.cmd 并选择 3。",
     experimental: "实验性功能",
   },
+  codexPrep: {
+    ready: "现在可以打开 Codex CLI。尚未关联任何聊天。请在聊天中查看 /hooks。如果没有 Waitdeck，请按回车取消并留在 Codex 中继续。",
+  },
   liveChat: {
     title: "Claude Code 实时对话",
     link: "在要连接的 Claude Code 对话中输入此命令。",

@@ -84,6 +84,9 @@ globalThis.WAITDECK_I18N.fr = {
     enable: "Pour répondre sous Windows, ouvre Start-Waitdeck.cmd et choisis 3.",
     experimental: "Expérimental",
   },
+  codexPrep: {
+    ready: "Tu peux ouvrir Codex dans le terminal. Aucune discussion liée. Vérifie /hooks. Si Waitdeck n’apparaît pas, appuie sur Entrée pour annuler et reste dans Codex.",
+  },
   liveChat: {
     title: "Claude Code en direct",
     link: "Saisissez cette commande dans la conversation Claude Code à connecter.",

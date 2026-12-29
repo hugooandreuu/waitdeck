@@ -10,6 +10,7 @@ export async function chooseStart() {
   const t = words[language], m = t.startMenu;
   const lines = createInterface({ input: process.stdin, output: process.stdout, terminal: !!process.stdin.isTTY });
   const reader = lines[Symbol.asyncIterator]();
+  let chooseAfterSetup = false;
   async function ask(prompt) {
     process.stdout.write("\n" + prompt + "\n> ");
     const { value } = await reader.next();
@@ -28,15 +29,20 @@ export async function chooseStart() {
       console.log(t.review.cost);
       flags = { "t3-only": true };
     } else {
-      console.log(mode === "4" ? m.skill : m.hook);
+      console.log(mode === "4" ? m.skill : t.entryHints.experimental + " · " + m.hook);
       console.log(mode === "4" ? t.liveChat.permissions : t.codexLive.permissions);
       if (mode === "4") flags = { "claude-live": true };
       else {
-        const id = await ask(m.selected);
-        if (!id) return;
-        flags = { "codex-live": id };
+        if ((await ask(m.approve)) !== "OK") return;
+        // Some CLI versions load profile hooks at startup. Create the inert
+        // command first, then ask for the ID using the same terminal reader.
+        chooseAfterSetup = true;
+        return { "allow-replies": true, async selectCodex() {
+          try { return await ask(t.codexPrep.ready + "\n" + m.selected); }
+          finally { lines.close(); }
+        } };
       }
     }
     if ((await ask(m.approve)) === "OK") return { ...flags, "allow-replies": true };
-  } finally { lines.close(); }
+  } finally { if (!chooseAfterSetup) lines.close(); }
 }

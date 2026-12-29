@@ -44,7 +44,8 @@ test("Start opens the practice on Enter and T3 read-only on 2", async t => {
 
 test("cancel, bad choices, implicit permissions and malformed session IDs create no link or profile files", async t => {
   for (const [input, flags] of [["0\n"], ["wrong\n"], ["3\n"], ["4\n\n"], ["5\nabc & calc\nOK\n"],
-    ["5\n019aa123-0abd-722b-8549-0123456789ab\nno\n"], ["\n", ["--allow-replies"]], ["\n", ["--resume-here"]]]) {
+    ["5\n019aa123-0abd-722b-8549-0123456789ab\nno\n"], ["5\nOK\n"], ["5\nOK\nabc & calc\n"],
+    ["\n", ["--allow-replies"]], ["\n", ["--resume-here"]]]) {
     const result = await choose(t, input, flags);
     assert.ok(result.code != null && !result.state, input);
     result.clean();
@@ -58,7 +59,7 @@ test("each explicit permission starts only the chosen local source", async t => 
   assert.ok(!reply.live);
   const claude = (await choose(t, "4\nOK\n")).state;
   assert.match(claude?.live.command, /^\/waitdeck-/);
-  const codex = (await choose(t, "5\n019aa123-0abd-722b-8549-0123456789ab\nOK\n")).state;
+  const codex = (await choose(t, "5\nOK\n019aa123-0abd-722b-8549-0123456789ab\n")).state;
   assert.equal(codex?.live.harness, "codex");
   assert.equal(codex.live.command, "/hooks");
   for (const s of [claude, codex]) assert.ok(!s.sessions.length && s.repliesEnabled);

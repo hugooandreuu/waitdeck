@@ -26,10 +26,11 @@ function inboxName(folder, codex) {
   } catch (error) { throw badFolder(codex, error); }
 }
 
-export async function activate({ home, claudeHome = join(home, ".claude"), codexHome = join(home, ".codex"), codexSession, now = Date.now, timeout = waitMs }) {
-  const codex = codexSession !== undefined;
-  if (codex && !isSession(codexSession)) throw new TypeError("Expected the Codex session UUID from /status");
-  const pin = codex && fingerprint(codexSession.toLowerCase());
+export async function activate({ home, claudeHome = join(home, ".claude"), codexHome = join(home, ".codex"), codexSession, awaitCodex = false, now = Date.now, timeout = waitMs }) {
+  const codex = awaitCodex || codexSession !== undefined;
+  if (awaitCodex && codexSession !== undefined) throw new TypeError("Choose only one Codex chat");
+  if (codexSession !== undefined && !isSession(codexSession)) throw new TypeError("Expected the Codex session UUID from /status");
+  let pin = codexSession && fingerprint(codexSession.toLowerCase());
   const harness = codex ? "codex" : "claude";
   const limit = codex ? codexMaxReply : maxReply;
   const seen = new Set();
@@ -161,7 +162,7 @@ export async function activate({ home, claudeHome = join(home, ".claude"), codex
     descriptor = describe(home, server.address().port, key);
     try {
       const hook = fileURLToPath(new URL("./stop.js", import.meta.url));
-      skill = codex ? installCodexHook({ codexHome, hook, descriptor: descriptor.file, pin })
+      skill = codex ? installCodexHook({ codexHome, hook, descriptor: descriptor.file, pin, awaitCodex })
         : installSkill({ claudeHome, run: randomBytes(12).toString("hex"), hook, descriptor: descriptor.file });
     } catch (error) { throw badFolder(codex, error); }
   } catch (error) {
@@ -172,7 +173,14 @@ export async function activate({ home, claudeHome = join(home, ".claude"), codex
   const command = codex ? "/hooks" : "/" + skill.name;
   return {
     command, ...(codex ? { hookFile: skill.file } : { claudeHome }), close,
-    info: () => ({ command, lastSeen, ...(codex && { harness, tag: pin.slice(0, 6), maxReply: limit }) }),
+    // The launcher alone makes this one selection before starting the web server.
+    select(id) {
+      if (!awaitCodex || pin || closed || !isSession(id)) throw new TypeError("Expected one Codex session UUID from /status");
+      const hash = fingerprint(id.toLowerCase());
+      skill.select(hash);
+      pin = hash;
+    },
+    info: () => ({ command, lastSeen, ...(codex && { harness, tag: pin?.slice(0, 6), maxReply: limit }) }),
     release(token) {
       const entry = current(token);
       entry?.drop();

@@ -3,11 +3,12 @@ import { connect } from "node:tls";
 import { basename, isAbsolute } from "node:path";
 import { once } from "node:events";
 import { readAsks } from "../core/asks.js";
-import { codexMaxReply, endpoint, fingerprint, frame, host, isSession, maxAsk, maxContinuations, maxReply, receive, tls, waitMs } from "./wire.js";
+import { codexMaxReply, endpoint, fingerprint, frame, host, isSession, maxAsk, maxContinuations, maxReply, receive, selectedSession, tls, waitMs } from "./wire.js";
 
 // Unlike the session-scoped Claude skill, the Codex hook runs for a profile.
 // Match the exact session *before* opening the descriptor or contacting the inbox.
-const pin = process.argv[3], codex = pin !== undefined;
+const selector = process.argv[3], codex = selector !== undefined;
+const pin = selector === "select" ? selectedSession(process.argv[2]) : selector;
 
 // After a crash the same chat can run an old hook and a new one together.
 const old = "An old /waitdeck command could not reach its inbox. Check the current Waitdeck page. If it already shows this chat, ignore this notice.";
@@ -40,6 +41,7 @@ async function event() {
 }
 
 async function stop() {
+  if (codex && !pin) { process.stdin.resume(); return; }
   const turn = await event();
   if (!turn) return;
   const target = endpoint(process.argv[2]);

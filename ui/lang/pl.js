@@ -89,6 +89,9 @@ globalThis.WAITDECK_I18N.pl = (() => {
     enable: "Aby wysyłać odpowiedzi w systemie Windows, otwórz Start-Waitdeck.cmd i wybierz 3.",
     experimental: "Eksperymentalne",
   },
+  codexPrep: {
+    ready: "Możesz teraz otworzyć Codex CLI. Nie połączono jeszcze żadnej rozmowy. Sprawdź /hooks. Jeśli nie widzisz Waitdeck, naciśnij Enter, aby anulować i pozostać w Codex.",
+  },
   liveChat: {
     title: "Claude Code na żywo",
     link: "Wpisz to polecenie na czacie Claude Code, który chcesz połączyć.",

@@ -40,6 +40,18 @@ export function describe(home, port, key) {
   } };
 }
 
+// A hook already loaded by the CLI can run after removal or before the
+// user chooses. Consult just the session fingerprint, never the secret.
+export function selectedSession(descriptor) {
+  try {
+    const file = descriptor + ".session", info = lstatSync(file);
+    if (!info.isFile() || info.nlink !== 1 || info.size !== 64 ||
+        (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) return null;
+    const hash = readFileSync(file, "utf8");
+    return /^[0-9a-f]{64}$/.test(hash) ? hash : null;
+  } catch { return null; }
+}
+
 export function endpoint(file) {
   const info = lstatSync(file);
   if (!info.isFile() || info.size > 256 || (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) return;

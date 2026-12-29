@@ -84,6 +84,9 @@ globalThis.WAITDECK_I18N.ko = {
     enable: "답변을 보내려면 Windows에서 Start-Waitdeck.cmd를 열고 3번을 선택하세요.",
     experimental: "실험 기능",
   },
+  codexPrep: {
+    ready: "이제 Codex CLI를 열 수 있습니다. 아직 채팅이 연결되지 않았습니다. 채팅에서 /hooks를 확인하세요. Waitdeck이 없으면 Enter로 취소하고 Codex에서 계속하세요.",
+  },
   liveChat: {
     title: "Claude Code 실시간",
     link: "연결할 Claude Code 채팅에 이 명령을 입력하세요.",

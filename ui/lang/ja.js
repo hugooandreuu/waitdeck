@@ -84,6 +84,9 @@ globalThis.WAITDECK_I18N.ja = {
     enable: "返信を送るには Windows で Start-Waitdeck.cmd を開き、3 を選びます。",
     experimental: "試験運用中",
   },
+  codexPrep: {
+    ready: "Codex CLI を開けます。まだチャットは接続されていません。チャットで /hooks を確認し、Waitdeck がなければ Enter でキャンセルして Codex で続けてください。",
+  },
   liveChat: {
     title: "Claude Code ライブ",
     link: "接続したい Claude Code のチャットでこのコマンドを入力します。",

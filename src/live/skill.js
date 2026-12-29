@@ -1,7 +1,7 @@
 // Temporary opt-in files. Create exclusively and only remove the exact,
 // unchanged file we wrote. Never merge with the person's preferences.
 import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, parse } from "node:path";
+import { dirname, isAbsolute, join, parse } from "node:path";
 
 // Claude Code replaces ${...} inside a hook's command and args, so a path holding it would be changed.
 function checkPath(value, key) {
@@ -76,8 +76,9 @@ export function installSkill({ claudeHome, run, hook, descriptor }) {
 // Codex runs command hooks in a shell, with the project as working directory.
 // Use absolute paths and literals ONLY. On Windows the host may use cmd
 // or PowerShell. Invoke one known shell with the same literal in both.
-export function installCodexHook({ codexHome, hook, descriptor, pin }) {
-  if (!/^[0-9a-f]{64}$/.test(pin)) throw new TypeError("Invalid Codex chat fingerprint");
+export function installCodexHook({ codexHome, hook, descriptor, pin, awaitCodex = false }) {
+  const valid = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+  if (awaitCodex ? pin !== undefined : !valid(pin)) throw new TypeError("Invalid Codex chat fingerprint");
   const win = process.platform === "win32";
   const args = [process.execPath, hook, descriptor].map(value => {
     checkPath(value, "path");
@@ -86,7 +87,7 @@ export function installCodexHook({ codexHome, hook, descriptor, pin }) {
       throw new TypeError("Use simple local paths for the Codex hook");
     return "'" + value + "'";
   });
-  const exec = args.join(" ") + " " + pin;
+  const exec = args.join(" ") + " " + (awaitCodex ? "select" : pin);
   let command = exec;
   if (win) {
     const root = process.env.SystemRoot;
@@ -98,7 +99,19 @@ export function installCodexHook({ codexHome, hook, descriptor, pin }) {
     Stop: [{ hooks: [{ type: "command", command, timeout: 330 }] }],
   } }, null, 2) + "\n";
   const file = join(codexHome, "hooks.json");
-  return { file, close: temporaryFile([realFolder(codexHome)], file, Buffer.from(text)) };
+  const privateDir = awaitCodex && realFolder(dirname(descriptor));
+  const remove = temporaryFile([realFolder(codexHome)], file, Buffer.from(text));
+  // The trusted command stays identical if the person starts Codex before
+  // copying the session ID. Until then, the local filter matches nothing.
+  let clear;
+  return {
+    file,
+    select(hash) {
+      if (!privateDir || clear || !valid(hash)) throw new Error("Cannot change the selected chat");
+      clear = temporaryFile([privateDir], descriptor + ".session", Buffer.from(hash));
+    },
+    close() { clear?.(); remove(); },
+  };
 }
 
 function temporaryFile(folders, file, text, folder) {

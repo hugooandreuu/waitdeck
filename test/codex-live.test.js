@@ -26,8 +26,11 @@ function profile(t) {
   return { ...f, codexHome, file: join(codexHome, "hooks.json") };
 }
 
-async function setup(t) {
-  const f = profile(t), deck = await f.open(flags);
+async function setup(t, before = false) {
+  const f = profile(t);
+  const listener = before && await activate({ home: f.home, codexHome: f.codexHome, awaitCodex: true });
+  if (listener) t.after(() => listener.close());
+  const deck = before ? null : await f.open(flags);
   const config = JSON.parse(readFileSync(f.file));
   assert.deepEqual(Object.keys(config.hooks), ["Stop"]);
   const [{ hooks: [rule] }] = config.hooks.Stop;
@@ -64,8 +67,34 @@ async function setup(t) {
     } while (Date.now() < end);
     assert.fail("Codex Stop did not appear");
   }
-  return { deck, invoke, waiting };
+  return { deck, invoke, waiting, listener, profile: f };
 }
+
+test("the launcher can prepare Codex before it starts, with no chat linked until one exact choice", async t => {
+  const { listener, profile: f, invoke } = await setup(t, true);
+  const hook = readFileSync(f.file, "utf8");
+  assert.equal((await invoke(ask())).value, "");
+  assert.equal((await listener.adapter.list()).length, 0);
+  assert.throws(() => listener.select("all"));
+  assert.equal((await listener.adapter.list()).length, 0);
+  listener.select(id.toUpperCase());
+  assert.throws(() => listener.select(randomUUID()));
+  assert.equal(readFileSync(f.file, "utf8"), hook, "trust applies to one immutable command");
+  assert.equal((await invoke(ask({ session_id: randomUUID() }))).value, "");
+  assert.equal(listener.info().lastSeen, undefined);
+  const event = ask(), waiting = invoke(event);
+  const until = Date.now() + 10000;
+  let pending;
+  while (Date.now() < until && !(pending = (await listener.adapter.list())[0])) await pause(35);
+  assert.ok(pending);
+  assert.equal(listener.release(pending.nativeId), true);
+  assert.equal((await waiting).value, "");
+  assert.equal((await invoke(event)).value, "", "a released turn cannot be captured twice");
+  await listener.close();
+  assert.ok(!existsSync(f.file));
+  assert.ok(!readdirSync(f.home).some(x => x.startsWith(".waitdeck-live-")));
+  assert.equal((await invoke(ask())).value, "", "cached commands do nothing after closing");
+});
 
 test("Codex refuses ambiguous paths before installing a command in the profile", t => {
   const { codexHome, file } = profile(t);
