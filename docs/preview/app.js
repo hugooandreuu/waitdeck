@@ -194,13 +194,15 @@
   globalThis.WaitdeckUI = { normalise, reading, bucket, byUrgency, roundOf, matches, big, figure, dur, spanFor, place, ticks, safeUrl, appUrl, tomorrow, markdown, gist, mark, baseName };
   if (typeof document === "undefined") return;
   const privateCopy = document.documentElement.dataset.snapshot != null;
+  const liveMode = document.documentElement.dataset.live != null;
+  const memoryOnly = privateCopy || liveMode;
 
   /* ---------- Building and updating nodes ---------- */
 
   // h("div.card", { attr, style: {}, k: key }, ...children). Falsy children are skipped.
   function h(sel, props, ...kids) {
     const [tag, ...cls] = sel.split("."), el = document.createElement(tag);
-    if (privateCopy && tag === "textarea") el.setAttribute("autocomplete", "off");
+    if (memoryOnly && tag === "textarea") el.setAttribute("autocomplete", "off");
     if (cls.length) el.className = cls.join(" ");
     for (const [k, v] of Object.entries(props ?? {})) {
       if (v == null || v === false) continue;
@@ -215,7 +217,7 @@
     return el;
   }
   const node = (n) => (typeof n === "string" ? n : n[0] === "a" ?
-    privateCopy ? h("span", null, ...n.slice(2).map(node)) : h("a", { ...n[1], target: "_blank", rel: "noopener noreferrer" }, ...n.slice(2).map(node)) : h(n[0], n[1], ...n.slice(2).map(node)));
+    memoryOnly ? h("span", null, ...n.slice(2).map(node)) : h("a", { ...n[1], target: "_blank", rel: "noopener noreferrer" }, ...n.slice(2).map(node)) : h(n[0], n[1], ...n.slice(2).map(node)));
 
   // Makes `old` look like `fresh` touching only what differs, so that focus, selection, scroll and
   // half-written text survive every refresh. Children with a key are followed wherever they move.
@@ -248,13 +250,13 @@
 
   /* ---------- State of the page ---------- */
 
-  const store = privateCopy ? { get: (_, fallback) => fallback, set() {} } : {
+  const store = memoryOnly ? { get: (_, fallback) => fallback, set() {} } : {
     get(k, d) { try { return JSON.parse(localStorage.getItem(`waitdeck.${k}`)) ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(`waitdeck.${k}`, JSON.stringify(v)); } catch { /* private window: it lasts until reload */ } },
   };
   const temp = {
-    get(k) { if (privateCopy && k !== "token") return null; try { return sessionStorage.getItem(`waitdeck.${k}`); } catch { return null; } },
-    set(k, v) { if (privateCopy && k !== "token") return true; try { sessionStorage.setItem(`waitdeck.${k}`, v); return true; } catch { return false; } },
+    get(k) { if (memoryOnly && k !== "token" && !(liveMode && k === "liveReceipt")) return null; try { return sessionStorage.getItem(`waitdeck.${k}`); } catch { return null; } },
+    set(k, v) { if (memoryOnly && k !== "token" && !(liveMode && k === "liveReceipt")) return true; try { sessionStorage.setItem(`waitdeck.${k}`, v); return true; } catch { return false; } },
     read(k) { try { return Object(JSON.parse(this.get(k) || "{}")); } catch { return {}; } },
     // What the person has written. While something cannot be kept the page says so, even if something else is kept later.
     keep(k, v) { const ok = this.set(k, JSON.stringify(v)); S.unsaved[ok ? "delete" : "add"](k); return ok; },
@@ -575,6 +577,10 @@
   }
 
   const MAX_REPLY = 20_000; // what the server takes
+  // A live chat takes less, in UTF-16 units as the server counts them. No maxlength there: it would cut what is pasted.
+  const limit = () => (liveMode ? 9900 : MAX_REPLY);
+  const maxLength = () => (liveMode ? null : String(MAX_REPLY));
+  const overLimit = (text) => liveMode && text.length > limit() && h("p.link-over", { k: "over", role: "alert" }, T.liveChat.over(text.length));
   // In the demo you can write to it too: it is only pretended, and it says so.
   const receiptOf = (s) => s?.turnReceipt === "delivered" ? "sent" : s?.turnReceipt === "queued" ? "queued" : null;
   function terminalNotice() {
@@ -624,11 +630,12 @@
     }
   }
   const canReply = (s) => S.data?.terminalId !== s.id && !receiptOf(s) && !s.stopped && !s.pendingSteer && !s.queueHeld && !(s.queued && S.attempts[s.id]?.doubt) && (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
-  const native = (s) => s?.harness === "claude" || s?.harness === "codex";
+  const native = (s) => !liveMode && (s?.harness === "claude" || s?.harness === "codex");
   const checkResume = (s, prompt = T.resumeHere) => !native(s) || globalThis.confirm([prompt, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
   const cliHint = (s) => native(s) && !demoMode() ? T.cli[s.resumeBlock] ?? (canReply(s) ? T.cli.limited : "") : "";
   function replyHint(s, e, can) {
     if (privateCopy) return "";
+    if (liveMode) return T.liveChat.permissions;
     if (demoMode()) return T.round.demoHint;
     if (can || cliHint(s)) return cliHint(s);
     if (e.reply && e.reply !== "none") return [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."];
@@ -838,7 +845,7 @@
     const v = view(), again = v.near.find((x) => x.s.id === first)?.s;
     // Answering again a turn that was copied in full is asked for by hand: everything in it opens once more.
     if (again && handled(again) === "copied") for (const a of Object.values(recordOf(again).a)) delete a.used;
-    const list = pending(v, first);
+    const list = pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
     if (!list.length) return;
     for (const { s } of list) {
       const rec = recordOf(s);
@@ -848,7 +855,7 @@
       if (rec.text != null && rec.text === rec.spent && Object.values(rec.a).some((a) => a.used)) { delete rec.text; delete rec.base; }
       for (const a of Object.values(rec.a)) delete a.skip; // a new round asks again what was skipped
     }
-    S.round = { queue: list.map(strip), at: 0, pos: 0, threads: false, full: privateCopy, note: null, hint: "", busy: null, from: first ?? null };
+    S.round = { queue: list.map(strip), at: 0, pos: 0, threads: false, full: memoryOnly, note: null, hint: "", busy: null, from: first ?? null };
     goTo(0, resumeAt(S.round.queue[0]));
   }
   // The first question without an answer; the reply, if they all have one (except single-question direct cards).
@@ -946,7 +953,13 @@
     activeGuide?.close(false);
     S.round = null;
     render();
-    if (R.from && cardEl(R.from)) { headOf(R.from).focus({ preventScroll: true }); cardEl(R.from).scrollIntoView({ block: "start", behavior: "instant" }); return; }
+    const card = R.from && cardEl(R.from);
+    if (card) {
+      const target = liveMode ? card.querySelector("[data-act=round]") ?? box(R.from) : headOf(R.from);
+      target?.focus({ preventScroll: true });
+      card.scrollIntoView({ block: "start", behavior: "instant" });
+      return;
+    }
     scrollTo({ top: 0, behavior: "instant" });
     root.querySelector(".sign button")?.focus({ preventScroll: true });
   }
@@ -986,8 +999,9 @@
     if (!canReply(s)) return doubt ? undefined : copyReply(true);
     const text = finalText(e), app = appName(e.harness);
     if (!text.trim()) return say(T.round.emptyReply);
-    if (text.length > MAX_REPLY) return say(T.tooLong);
+    if (text.length > limit()) return say(liveMode ? T.liveChat.over(text.length) : T.tooLong);
     if (demoMode()) return finish(e, "demo", T.round.demoSent);
+    if (liveMode) return liveAction({ id: s.id, rev: e.sig, run: S.data.run }, "text", text);
     if (!checkResume(s)) return;
     const run = S.data.run;
     R.busy = "send"; R.hint = ""; keepSaid(); render();
@@ -1130,7 +1144,7 @@
   const messageOpen = () => S.round.full || !!activeGuide?.showMessage;
   function roundCardHead(e, ask, badge, badgeSub) {
     const due = dueText({ due: ask?.due ?? e.due });
-    const meta = !privateCopy && [appName(e.harness), e.project, e.branch && T.branch(e.branch), waitWords(e)].filter(Boolean).join(" · ");
+    const meta = !privateCopy && [appName(e.harness), e.project, e.branch && T.branch(e.branch), liveMode && sessionOf(e.id) ? T.liveChat.left + " " + timeLeft(sessionOf(e.id)) : waitWords(e)].filter(Boolean).join(" · ");
     return h("div.q-head", null,
       h("div.q-meta", null,
         h("span.q-badge", { "aria-hidden": "true" }, h("b", null, badge), " ", badgeSub),
@@ -1211,7 +1225,7 @@
     const leftActs = [
       before() >= 0 && button("back", { class: "move-back", disabled: !!R.busy }, `← ${T.round.back}`),
       button("skip", { disabled: !!R.busy }, T.round.skip),
-      !privateCopy && dismissible(e) && button("dismiss", { class: "move-dismiss", disabled: !!R.busy }, T.markDone),
+      !memoryOnly && dismissible(e) && button("dismiss", { class: "move-dismiss", disabled: !!R.busy }, T.markDone),
     ].filter(Boolean);
     const rightActs = [
       direct && !c && (!quick || hasAns) && terminalButton(s, !!R.busy || !hasAns),
@@ -1225,10 +1239,10 @@
         rows && h("div.picks", { role: "group", "aria-labelledby": "rq", class: ask.kind }, rows),
         h("div.ans", { class: rows ? "ans-note" : "ans-main" },
           h("label", { for: "ra" }, ask.kind === "todo" ? T.round.label.open : T.round.label[ask.kind]),
-          h("textarea", { id: "ra", "data-act": "answer", readonly: !!R.busy, rows: rows ? "1" : "3", maxlength: String(MAX_REPLY), "aria-labelledby": !rows ? "rq" : null, value: input }),
+          h("textarea", { id: "ra", "data-act": "answer", readonly: !!R.busy, rows: rows ? "1" : "3", maxlength: maxLength(), dir: liveMode ? "auto" : null, "aria-labelledby": !rows ? "rq" : null, value: input }),
           guideButton(s)),
         showPreview && h("p.preview-out", { k: "preview" }, h("span", { "aria-hidden": "true" }, "→ "), draftOut),
-        hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e)),
+        overLimit(str(a.text)), hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e)),
       contextPane(e),
       h("div.moves", null, h("div.moves-left", null, leftActs), h("div.moves-right", null, rightActs)));
   }
@@ -1237,7 +1251,7 @@
     const { R } = here(), s = liveOf(e)?.s, app = appName(e.harness), c = R.busy ? null : changed(e), can = !!s && canReply(s), text = finalText(e), n = e.asks.filter((ask) => answered(e, ask)).length, rec = record(e), doubt = doubtIn(e);
     const remade = !doubt && !R.busy && rec.text != null && rec.base !== baseOf(e) && rec.text !== text; // an answer changed after editing by hand
     const hint = holdFor(e) ? "" : R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${unknown(e)}` : c ? "" : remade ? T.round.remade : replyHint(s, e, can));
-    const main = onlyTold(e) ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
+    const main = onlyTold(e) ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() || !!overLimit(text) },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
     const leftActs = [
       before() >= 0 && button("back", { class: "move-back", disabled: !!R.busy }, `← ${T.round.back}`),
@@ -1254,8 +1268,8 @@
       roundCardHead(e, null, n, T.round.answers(n)),
       h("div.body", null, changeNotice(e),
         h("h2", { id: "rq", tabindex: "-1" }, doubt && olderTry(e) ? T.round.older : needsCheck(s) ? T.stopClient.check : T.round.yourReply),
-        h("div.ans.ans-main", null, h("textarea", { "data-act": "final", rows: "4", "aria-labelledby": "rq", readonly: !!R.busy || !!doubt, value: text }), guideButton(s)),
-        hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e)),
+        h("div.ans.ans-main", null, h("textarea", { "data-act": "final", rows: "4", dir: liveMode ? "auto" : null, "aria-labelledby": "rq", readonly: !!R.busy || !!doubt, value: text }), guideButton(s)),
+        overLimit(text), hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e)),
       contextPane(e),
       h("div.moves", null, h("div.moves-left", null, leftActs), h("div.moves-right", null, rightActs)));
   }
@@ -1372,6 +1386,190 @@
     root.querySelector(".excerpt-message")?.focus();
   }
 
+  /* ---------- Only Claude chats linked in this run ---------- */
+
+  // shown: when the list under the pointer last changed. seen and lost live in memory only, never in storage.
+  const L = { manual: false, selected: null, status: null, checked: null, busy: false, copied: false, lastAction: 0, shown: 0, ids: "", seen: new Map(), lost: [], n: 0 };
+  const timeLeft = s => {
+    const n = Math.max(0, Math.ceil((s.liveUntil - Date.now()) / 1000));
+    return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+  };
+  const liveReady = s => liveMode && s && !S.problem && !L.busy && !S.sending.has(s.id) && canReply(s) &&
+    s.liveUntil > Date.now() && s.id === L.selected && L.checked !== s.id && !doubtOf(s.id);
+  const liveQuick = s => singleYes(s.lastText, s.asks) && !S.drafts.get(s.id) && !S.said[s.id];
+  const liveWords = (s, yes) => answerText(s.asks[0], { yes }, spokenIn(s) ?? S.lang);
+  const liveTarget = s => ({ "data-id": s.id, "data-rev": s.rev, "data-run": S.data.run });
+  const liveLabel = s => [s.project, s.title.split(" · ")[0]].filter(Boolean).join(" · ");
+
+  /** What was written for a question that is gone, or has changed: only to be read and copied, never sent from here. */
+  function keepLost(id) {
+    const rec = S.said[id];
+    // A changed answer supersedes an older manual edit. Retain unfinished answers as well.
+    const edited = rec?.text != null && rec.base === baseOf({ id, sig: rec.sig, asks: rec.asks, lang: rec.lang });
+    const round = rec && (edited ? rec.text : composeReply(arr(rec.asks).map(ask => ({ ask, answer: rec.a[ask.id] ?? null })), rec.lang ?? S.lang));
+    const about = L.seen.get(id);
+    for (const text of [S.drafts.get(id), round])
+      if (text?.trim() && !L.lost.some(x => x.id === id && x.text === text)) L.lost.push({ key: String(++L.n), id, label: about?.label ?? "", question: about?.question ?? "", text });
+    setDraft(id, "");
+    delete S.said[id];
+  }
+
+  function liveLost() {
+    const w = T.liveChat;
+    return L.lost.length > 0 && h("section.link-lost", { k: "lost" }, h("h2", null, w.lostTitle), h("p", null, w.lostNote),
+      L.lost.map(x => h("div.link-kept", { k: x.key },
+        h("h3", null, h("bdi", null, x.label)), x.question && h("p", { dir: "auto" }, x.question),
+        h("textarea", { readonly: true, rows: "3", dir: "auto", "aria-label": w.lostTitle + " · " + x.label, value: x.text }),
+        h("div.reply-tools", null, button("liveLostCopy", { "data-v": x.key }, L.copied === x.key ? T.site.copied : T.site.copy),
+          button("liveLostDrop", { "data-v": x.key }, w.lostDrop)))));
+  }
+
+  function liveInbox() {
+    const w = T.liveChat, { command, lastSeen } = S.data.live, chats = S.data.sessions;
+    const s = sessionOf(L.selected);
+    const top = h("header.link-top", { k: "link-top" },
+      h("h1", null, T.appTitle, " ", h("span", null, w.title)), languages());
+    const link = h("div.link-command", { k: "command" }, h("code", { dir: "ltr" }, command),
+      button("liveCopy", { class: "send", "aria-label": T.site.copy + " " + command }, L.copied === true ? T.site.copied : T.site.copy));
+    const label = L.status?.previous ? w.previous : L.status?.label;
+    const status = L.status && h("p.link-status", { k: "status", role: "status", class: L.status.kind === "unknown" ? "bad" : "" },
+      label && h("bdi", null, label, " · "), w[L.status.kind]);
+    const why = { limit: w.stopLimit, long: w.stopLong }[lastSeen?.reason];
+    const stop = why && h("p.link-stop", { k: "stop", role: "status" }, h("bdi", null, lastSeen.project, " · #", lastSeen.tag), " · ", why);
+    const signal = h("p.link-seen", { k: "seen", class: lastSeen ? "on" : "" }, w.signal, ": ",
+      lastSeen ? h("bdi", null, lastSeen.project, " · #", lastSeen.tag, " · ", when(lastSeen.at)) : w.noSignal);
+    const setup = h("section.link-intro", { k: "intro" }, h("h2", null, w.link), link, h("p", null, w.help),
+      h("ul", null, [w.does, w.esc, w.limits, w.permissions, w.reload].map((t, i) => h("li", { k: String(i) }, t))));
+    if (!chats.length) return h("div.link-page", { k: "chat" }, top,
+      h("main.link-empty", null, status, stop, liveLost(), lastSeen && h("h2", { k: "waiting" }, w.waiting), signal, setup));
+    const rail = h("nav.link-rail", { "aria-label": T.inbox.threads, k: "rail" },
+      h("h2", null, T.inbox.threads, " · ", chats.length),
+      chats.map(t => button("liveChat", { k: t.id, "data-id": t.id, "aria-current": t.id === L.selected ? "true" : null, disabled: L.busy },
+        h("strong", null, h("bdi", null, liveLabel(t))), h("time", null, timeLeft(t)),
+        h("span", { dir: "auto" }, cut(t.asks[0]?.text ?? t.lastText, 100)), S.drafts.has(t.id) && h("small", null, T.draft))));
+    return h("div.link-page", { k: "chat" }, top,
+      h("details.link-more", { k: "more" }, h("summary", null, w.more), setup, signal),
+      status, stop,
+      h("div.link-grid", { k: "grid" }, rail, h("main", null, s ? liveConversation(s) : h("p.link-choose", null, w.choose))),
+      liveLost());
+  }
+
+  function liveConversation(s) {
+    const w = T.liveChat, ready = liveReady(s), target = liveTarget(s), draft = str(S.drafts.get(s.id));
+    const ask = s.asks[0], quick = liveQuick(s), over = overLimit(draft);
+    const action = yes => button("liveAnswer", { ...target, class: yes ? "send" : "", "data-v": yes ? "yes" : "no", disabled: !ready },
+      T.send, " «", h("b", { dir: "auto" }, liveWords(s, yes)), "»");
+    // A new question gets a new box: the text of the old one must not stay in it.
+    return h("article.card.link-chat", { k: s.id + " " + s.rev, "data-id": s.id },
+      h("header", null, h("h2", null, h("bdi", null, liveLabel(s))), h("time", { title: when(new Date(s.liveUntil).toISOString()) }, w.left, " ", timeLeft(s))),
+      h("div.convo", null, h("div.answer", { tabindex: "0", dir: "auto" }, markdown(s.lastText).map(node))),
+      quick && h("div.link-picks", { k: "picks" }, action(true), action(false)),
+      !draft && s.asks.length === 1 && ask.kind === "choice" && h("div.link-options", { k: "options" },
+        ask.options.map((o, i) => button("liveOption", { ...target, k: "o" + i, "data-v": i, dir: "auto", disabled: !ready }, o.text))),
+      !draft && s.asks.length > 1 && h("div.link-picks", { k: "round" }, button("round", { class: "send", "data-id": s.id, disabled: !ready }, T.round.start(s.asks.length))),
+      h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
+        h("textarea", { k: "draft", "data-act": "draft", "data-id": s.id, rows: "2", dir: "auto",
+          "aria-label": T.reply, placeholder: T.replyNow, readonly: !ready, value: draft }),
+        over,
+        h("div.reply-tools", null, guideButton(s), button("liveRelease", { ...target, disabled: !ready }, w.release),
+          draft && h("button.send", { type: "submit", disabled: !ready || !draft.trim() || !!over }, L.busy ? T.sending : T.round.sendTo("Claude Code")))),
+      h("div.guide-slot", { id: "guide-" + s.id, k: "guide-slot" }),
+      h("p.link-note", { k: "note" }, w.esc, " ", w.permissions));
+  }
+
+  function selectLive(id) {
+    if (!liveMode || L.busy || !sessionOf(id) || id === L.selected) return;
+    activeGuide?.close(false);
+    L.selected = id; L.manual = false; L.shown = Date.now();
+    render();
+  }
+
+  async function liveAction(d, action, typed = "") {
+    const s = sessionOf(d.id);
+    // A click aimed at what was there a moment ago must not answer what has taken its place.
+    if (!liveReady(s) || d.rev !== s.rev || d.run !== S.data.run || Date.now() - L.lastAction < 400 || Date.now() - L.shown < 400) return;
+    let text = typed;
+    if (action === "yes" || action === "no") {
+      if (!liveQuick(s)) return;
+      text = liveWords(s, action === "yes");
+    }
+    const release = action === "release";
+    if (!release && (!text.trim() || text.length > limit())) return;
+    if (release && S.drafts.get(s.id) && !globalThis.confirm(T.liveChat.discard)) return;
+    L.lastAction = Date.now(); L.busy = true; L.status = null;
+    activeGuide?.close(false);
+    S.sending.add(s.id);
+    if (S.round) S.round.busy = "send";
+    render();
+    let status;
+    if (release) {
+      try {
+        const res = await fetch("api/release", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token}` },
+          body: JSON.stringify({ id: s.id, rev: s.rev, run: d.run }), signal: AbortSignal.timeout(6000) });
+        status = res.ok ? "released" : "expired";
+      } catch { status = "checkRelease"; }
+    } else {
+      const result = await post(s.id, text, s.rev, !!S.round);
+      status = result === "sent" ? "ok" : result === "unknown" ? "unknown" : "expired";
+    }
+    S.sending.delete(s.id);
+    if (status !== "checkRelease") L.checked = s.id;
+    if (status !== "unknown" && !release) temp.set("liveReceipt", "");
+    // Only what was handed over is forgotten; the rest stays in the box, or is kept when its question goes.
+    if (status === "ok") { writeBox(s.id, ""); delete S.said[s.id]; }
+    L.status = { kind: status, label: liveLabel(s) };
+    if (S.round) S.round = null;
+    await load();
+    L.busy = false;
+    render();
+  }
+
+  // Retain only the opaque receipt identifiers across a reload. Looking up
+  // a result can never generate a reply, even after the hook has gone.
+  async function liveReceipt() {
+    const ref = temp.read("liveReceipt");
+    if (!ref.attempt || ref.run !== S.data.run) return;
+    L.checked = ref.id;
+    // Keep a receipt and its label together. A delayed result can update only its
+    // own notice, even after another question expires or a new answer is sent.
+    const notice = L.status = { kind: "unknown", previous: true };
+    try {
+      const res = await fetch("api/receipt", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.token}` },
+        body: JSON.stringify(ref), signal: AbortSignal.timeout(6000) });
+      if (res.ok && (await res.json()).result === "delivered") notice.kind = "ok";
+    } catch { /* still uncertain */ }
+    render();
+  }
+
+  function syncLive(first) {
+    const { sessions } = S.data;
+    const previous = L.selected;
+    if (!sessionOf(previous)) {
+      if (previous && !L.busy && L.checked !== previous) {
+        L.status = { kind: "expired", label: L.seen.get(previous)?.label };
+      }
+      if (!L.busy) { activeGuide?.close(false); S.round = null; }
+      // Never replace a disappearing question with a clickable answer for a
+      // different chat under the pointer. Select when coming from an empty inbox.
+      if (!sessions.length) L.manual = false;
+      else if (previous || L.busy) L.manual = true;
+      L.selected = L.manual ? null : sessions[0]?.id;
+    }
+    for (const id of new Set([...S.drafts.keys(), ...Object.keys(S.said)])) {
+      const now = sessionOf(id), was = L.seen.get(id);
+      if (S.sending.has(id) || (now && (!was || was.rev === now.rev))) continue;
+      if (S.round && id === L.selected) { activeGuide?.close(false); S.round = null; }
+      keepLost(id);
+    }
+    const seen = new Map(sessions.map(t => [t.id, { rev: t.rev, label: liveLabel(t), question: cut(t.asks[0]?.text ?? t.lastText, 160) }]));
+    // The question can disappear from /state while its receipt is still on the way.
+    for (const id of S.sending) if (L.seen.has(id)) seen.set(id, L.seen.get(id));
+    L.seen = seen;
+    const ids = sessions.map(t => t.id + " " + t.rev).join("|");
+    if (ids !== L.ids) { L.ids = ids; L.shown = Date.now(); }
+    if (first) liveReceipt();
+  }
+
   function render() {
     if (S.round?.busy) activeGuide?.close(false);
     document.documentElement.lang = S.lang;
@@ -1386,6 +1584,7 @@
       h("span.mode", null, T.readOnly), h("p", null, T.snapshot.notice), languages(), button("forgetSnapshot", {}, T.snapshot.close)));
     if (!S.data) page.append(trouble() ?? (privateCopy ? snapshotForm() : message("loading", T.loading)));
     else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo), unsaved(), trouble(), ...roundPage()].filter(Boolean));
+    else if (liveMode) page.append(...[trouble(), liveInbox()].filter(Boolean));
     else if (privateCopy) {
       const [x] = view().all;
       page.append(h("main.snapshot", { k: "copy" }, h("h1", null, x.s.title),
@@ -1567,6 +1766,7 @@
       if (before) t.doubt = before; else delete S.attempts[id];
       return "unkept";
     }
+    if (liveMode) temp.set("liveReceipt", JSON.stringify({ id, attempt: t.n, rev: t.rev, run: t.run }));
     let res = null, code = 0;
     try {
       const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` };
@@ -1600,6 +1800,10 @@
   async function send(id) {
     const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
     if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
+    if (liveMode) {
+      if (s.rev !== S.draftRevs[id] || (S.guided.has(id) && !globalThis.confirm([T.round.sendTo("Claude Code"), s.title, "", text].join("\n")))) return;
+      return liveAction({ id, rev: s.rev, run: S.data.run }, "text", text);
+    }
     const note = (t, bad, look = false) => S.notes.set(id, { text: t, bad, look, mark: mark(s), t: Date.now() });
     if (demoMode()) { note(T.sendDemo); return render(); }
     const last = S.notes.get(id), rev = S.draftRevs[id];
@@ -1672,7 +1876,7 @@
     render(); load();
   }
 
-  const ONCE = new Set(["startYes", "terminal", "deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine", "dismiss"]); // a double click is still one
+  const ONCE = new Set(["liveAnswer", "liveRelease", "startYes", "terminal", "deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine", "dismiss"]); // a double click is still one
   const isMuted = key => Date.now() - S.muted[key] < 30 * DAY;
   let activeGuide = null;
   function guideButton(s) {
@@ -1786,6 +1990,28 @@
     }
   }
   const ACT = {
+    liveCopy: async () => {
+      if (!liveMode || !S.data) return;
+      try { await navigator.clipboard.writeText(S.data.live.command); L.copied = true; }
+      catch { L.status = { kind: "copyFailed" }; }
+      render();
+    },
+    liveLostCopy: async d => {
+      const x = L.lost.find(x => x.key === d.v);
+      if (!x) return;
+      try { await navigator.clipboard.writeText(x.text); L.copied = x.key; }
+      catch { L.status = { kind: "copyFailed" }; }
+      render();
+    },
+    liveLostDrop: d => { L.lost = L.lost.filter(x => x.key !== d.v); render(); },
+    liveChat: d => selectLive(d.id),
+    liveAnswer: d => liveAction(d, d.v),
+    liveRelease: d => liveAction(d, "release"),
+    liveOption: d => {
+      const s = sessionOf(d.id), o = s?.asks[0]?.options[d.v];
+      if (!liveReady(s) || d.rev !== s.rev || !o || S.drafts.get(d.id)) return;
+      writeBox(d.id, o.text); render(); box(d.id)?.focus();
+    },
     forgetSnapshot: () => { if (privateCopy) location.reload(); },
     guide: (d, ev) => openGuide(d.id, ev.target.closest("button")),
     toggle: (d, ev) => {
@@ -1955,7 +2181,7 @@
     if (ev.key === "j") step(1);
     else if (ev.key === "k") step(-1);
     else if (ev.key === "/") { S.filters = true; render(); const q = document.getElementById("q"); q?.focus(); q?.select(); }
-    else if (ev.key === "a") startRound();
+    else if (!liveMode && ev.key === "a") startRound();
     else if (ev.key === "r" && id) { if (!S.open.has(id)) toggle(id, true); box(id)?.focus(); }
     else if (ev.key === "Escape") { const x = id && S.open.has(id) ? id : S.lastOpen; if (!x || !S.open.has(x)) return; toggle(x, false); headOf(x)?.focus({ preventScroll: true }); headOf(x)?.scrollIntoView({ block: "nearest" }); }
     else return;
@@ -1980,7 +2206,7 @@
       const r = await fetch("api/state", { headers: { Authorization: `Bearer ${S.token}` }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
       if (r.status === 401) problem = "token";
       else if (!r.ok) problem = "bad";
-      else { data = await r.json().catch(() => null); if (!Array.isArray(data?.sessions)) problem = "bad"; }
+      else { data = await r.json().catch(() => null); if (!Array.isArray(data?.sessions) || !!data.live !== liveMode) problem = "bad"; }
     } catch { problem = "stopped"; } finally { flying--; }
     if (old()) return;
     S.problem = problem;
@@ -1991,6 +2217,7 @@
     if (S.data) for (const { s } of view().shown) if (S.open.has(s.id)) S.kept.add(s.id); // an open card does not vanish under your hands
     const first = !S.data;
     S.data = data; S.readAt = Date.now();
+    if (liveMode) return syncLive(first);
     if (S.terminalDraft && S.terminalDraft.key !== data.terminalKey) delete S.terminalDraft;
     if (first && !demoMode()) for (const [id, t] of Object.entries(S.attempts)) {
       if (t?.cli && t.run && t.run === data.run && t.doubt === "retry") recoverReceipt(id, t);
@@ -2009,7 +2236,7 @@
     takeToken(); render(); load();
     addEventListener("hashchange", () => takeToken() && load());
     let idle = 0; // with a wrong key there is no hurry
-    setInterval(() => { if (!document.hidden && !flying && (S.problem !== "token" || ++idle % 6 === 0)) load(); }, 2500);
+    setInterval(() => { if (!document.hidden && !flying && (S.problem !== "token" || ++idle % 6 === 0)) load(); }, liveMode ? 1000 : 2500);
     document.addEventListener("visibilitychange", () => document.hidden || load());
   }
 })();

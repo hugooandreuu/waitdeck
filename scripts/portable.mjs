@@ -5,11 +5,12 @@ import { basename, dirname, join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const folders = ["bin", "src", "src/adapters", "src/core", "src/map", "ui", "ui/lang"];
+const folders = ["bin", "src", "src/adapters", "src/core", "src/live", "src/map", "ui", "ui/lang"];
 const files = [
   "package.json", "LICENSE", "bin/waitdeck.js",
   ...["demo", "lang", "process-lock", "sent-marks", "server", "state"].map(f => "src/" + f + ".js"),
   ...["claude", "codex", "index", "resume", "t3", "util"].map(f => "src/adapters/" + f + ".js"),
+  ...["bridge", "skill", "stop", "wire"].map(f => "src/live/" + f + ".js"),
   ...["advice", "ask-words", "asks", "catalog", "coach", "due-words", "observed", "practice", "urgency"].map(f => "src/core/" + f + ".js"),
   ...["data", "demo-page", "mcp", "open", "practice", "service", "sign"].map(f => "src/map/" + f + ".js"),
   ...["app.js", "guide.css", "guide.js", "guide-words.js", "i18n.js", "index.html", "map.html", "practice.css", "practice.js", "reply.js", "style.css"].map(f => "ui/" + f),

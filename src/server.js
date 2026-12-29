@@ -9,6 +9,7 @@ import { readAsks } from "./core/asks.js";
 import { processLock } from "./process-lock.js";
 import { session } from "./adapters/util.js";
 import { buildState, collect, revisionOf, within } from "./state.js";
+import { maxReply } from "./live/wire.js";
 
 const UI = new URL("../ui/", import.meta.url);
 const FILES = {
@@ -42,7 +43,11 @@ const isCli = id => typeof id === "string" && /^(claude|codex):/.test(id);
 const mayHaveGone = ([, { result, detail }]) => result === "delivered" || result === "queued" || detail === "check_thread_before_retry";
 const digest = (s) => createHash("sha256").update(s).digest();
 
-export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, demo = null, snapshot: privateCopy = false }) {
+export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, demo = null, snapshot: privateCopy = false, live = null }) {
+  if (live) {
+    if (!allowReplies || demo || privateCopy || env.terminal || env.local || env.t3Only) throw Error("Incompatible live mode");
+    adapters = [live.adapter];
+  }
   if (privateCopy) {
     if (allowReplies || demo || env.terminal || env.local) throw Error("Incompatible snapshot mode");
     adapters = [];
@@ -59,7 +64,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
 
   /** Several tabs, or a slow disk, share one reading. */
   function read() {
-    if (cache && env.now() - cache.at < FRESH_MS) return Promise.resolve(cache);
+    if (!live && cache && env.now() - cache.at < FRESH_MS) return Promise.resolve(cache);
     pending ??= (async () => {
       const began = ++clock;
       const found = demo ? { adapters: demo.adapters, sessions: demo.sessions(env.now()) } : await collect(adapters, env);
@@ -72,7 +77,9 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
         gone.delete(key);
         letGo(g);
       }
-      cache = { at: now, sessions: found.sessions, state: buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now }) };
+      const state = buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now });
+      if (live) return { state: { ...state, live: live.info() }, sessions: found.sessions };
+      cache = { at: now, sessions: found.sessions, state };
       return cache;
     })().finally(() => { pending = null; });
     return pending;
@@ -82,6 +89,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   /** A duplicate try gets the first answer, even if it is still pending. */
   async function sendOnce(body, background) {
     const { id, text, attempt, run: seen, rev } = body ?? {};
+    if (live && (seen !== run || typeof rev !== "string" || !attempt || typeof id !== "string" || body.over !== undefined))
+      return [409, { error: "changed", detail: "not_sent" }];
     if (seen !== undefined && seen !== run) return [409, { error: "changed" }];
     if (attempt === undefined) return sendAlone(body);
     if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
@@ -93,17 +102,33 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     }
     const mine = { mark, id, rev, pending: true };
     // Only the adapter may deliver a reply. A 202 merely says the attempt can be looked up.
-    mine.answer = sendAlone(body, mine).catch(() => [200, { result: "failed", detail: "check_thread_before_retry" }]).then(answer => {
+    const work = live ? answerLive(body) : sendAlone(body, mine);
+    mine.answer = work.catch(() => [200, { result: "failed", detail: "check_thread_before_retry" }]).then(answer => {
       mine.pending = false;
       delete mine.controller;
       // A late CLI receipt must still describe the original try, even after a definite failure.
       // The page assigns a fresh number to the next explicit send.
-      const keepReceipt = isCli(id) && seen === run && typeof rev === "string";
-      if (!keepReceipt && !mayHaveGone(answer) && answer[1].detail !== "not_sent") tries.delete(attempt);
+      const keepReceipt = !live && isCli(id) && seen === run && typeof rev === "string";
+      if (!keepReceipt && !mayHaveGone(answer) && (live || answer[1].detail !== "not_sent")) tries.delete(attempt);
       return answer;
     });
     tries.set(attempt, mine);
     return background ? processing : mine.answer;
+  }
+
+  // Live Stop connections are single-use. The page never supplies a CLI
+  // session ID, and a receipt holds only the outcome, never the reply text.
+  async function answerLive(body, release = false) {
+    const { id, rev, text } = body ?? {};
+    const stale = [409, { error: "changed", detail: "not_sent" }];
+    if (body?.run !== run || typeof id !== "string" || !/^claude:[a-f0-9]{32}$/.test(id)) return stale;
+    if (!release && (typeof text !== "string" || !text.trim() || text.length > maxReply || text.includes("\0") || !text.isWellFormed()))
+      return [400, { error: "bad_request" }];
+    const current = await live.adapter.read(env, id.slice(7));
+    if (!current || current.id !== id || revisionOf(current) !== rev) return stale;
+    if (release) return live.release(current.nativeId) ? [200, { result: "released" }] : stale;
+    const result = await live.adapter.send(env, current.nativeId, text);
+    return result.detail === "not_sent" ? stale : [200, result];
   }
 
   /**
@@ -302,9 +327,9 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     }
     if (req.method === "GET" && Object.hasOwn(FILES, path)) {
       const [name, type] = FILES[path];
-      const file = await readFile(new URL(name, UI)), lang = path === "/" && !privateCopy && !demo && toolsLang(env);
-      if (privateCopy && path === "/") return reply(200, type, String(file).replace('<html lang="en"',
-        '$& data-snapshot translate="no" spellcheck="false" autocorrect="off"'));
+      const file = await readFile(new URL(name, UI)), lang = path === "/" && !privateCopy && !live && !demo && toolsLang(env);
+      if ((privateCopy || live) && path === "/") return reply(200, type, String(file).replace('<html lang="en"',
+        '$& data-' + (live ? "live" : "snapshot") + ' translate="no" spellcheck="false" autocorrect="off"'));
       return reply(200, type, lang ? String(file).replace('<html lang="en"', `$& data-lang="${lang}"`) : file); // one of LANGS, never what the setting says
     }
     if (!path.startsWith("/api/")) return json(404, { error: "not_found" });
@@ -315,6 +340,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     if (req.method === "GET" && path === "/api/state") {
       const snapshot = await read();
       let { state } = snapshot;
+      if (live) return json(200, state);
       if (allowReplies && !demo) {
         if (env.terminal) state = { ...state, terminalEnabled: true, terminalId, terminalKey };
         if (env.terminal && env.startOnYes) state = { ...state, startOnYes: true, terminalStarted };
@@ -334,7 +360,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       return json(200, { ...state, sessions });
     }
     const snapshotRequest = privateCopy && path === "/api/snapshot";
-    if (req.method === "POST" && (snapshotRequest || path === "/api/send" || path === "/api/receipt" || path === "/api/terminal" || path === "/api/cancel")) {
+    if (req.method === "POST" && (snapshotRequest || path === "/api/send" || (live && path === "/api/release") || path === "/api/receipt" || path === "/api/terminal" || path === "/api/cancel")) {
       if (!snapshotRequest && !allowReplies) return json(403, { error: "replies_off" });
       if (origin === undefined || req.headers["content-type"] !== "application/json") return json(403, { error: "forbidden" });
       const body = await readBody(req);
@@ -354,7 +380,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
         return json(200, buildState({ sessions: [excerpt], adapters: [], version, run, demo: false, repliesEnabled: false, now }));
       }
       if (path === "/api/terminal") return json(...(await terminal(data, req.socket)));
-      const background = req.headers.prefer === "respond-async" && isCli(data?.id) && data.run === run && typeof data.rev === "string";
+      if (live && path === "/api/release") return json(...(await answerLive(data, true)));
+      const background = !live && req.headers.prefer === "respond-async" && isCli(data?.id) && data.run === run && typeof data.rev === "string";
       if (path === "/api/receipt" || path === "/api/cancel") {
         // A reloaded tab may wait for a known try. Missing receipts must never start a send.
         const known = tries.get(data?.attempt);

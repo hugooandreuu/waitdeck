@@ -69,6 +69,32 @@ La detección de archivos compara rutas recientes disponibles. Archivos homónim
 
 La guía muestra ejemplos de configuración según el cliente observado. Para modelos conocidos trata de mantener la familia. En un hilo sin modelo identificado puede ofrecer varias posibilidades. Los precios de referencia son tarifas estándar de API por millón de tokens de entrada y salida consultadas el 29 de diciembre de 2026. Puedes comprobarlas en [Claude](https://platform.claude.com/docs/en/about-claude/pricing), [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) y [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). Consulta también [los ajustes de esfuerzo de Claude](https://platform.claude.com/docs/en/build-with-claude/effort). Una tarifa de API no indica el saldo, coste ni disponibilidad de tu plan. Un esfuerzo mayor puede aumentar tiempo y consumo. La latencia local figura como desconocida hasta medirla. Los ejemplos no acreditan superioridad.
 
+## Claude Code abierto
+
+Para responder en un chat abierto, comprueba primero que quieres usar **su cuota y permisos actuales**. Haz la prueba en una conversación desechable y sin datos privados. La activación también puede consumir cuota. Deja abierto Claude Code. En otra ventana de CMD, desde la raíz de tu copia local de Waitdeck, ejecuta
+
+```bat
+node bin\waitdeck.js --claude-live --allow-replies --port 0
+```
+
+- Usa el mismo perfil que en el chat. Si iniciaste Claude con `CLAUDE_CONFIG_DIR`, abre Waitdeck con ese mismo valor. La terminal indica dónde se crea el comando. Los directorios del perfil y de skills deben ser de confianza y sin enlaces. Para otro perfil puedes abrir otra bandeja con puerto libre.
+- En la página copia el comando temporal que empieza por `/waitdeck-`. Úsalo **una vez en el chat**. Si falta, prueba `/reload-skills`. Comprueba en la página la última señal y el proyecto. El texto que devuelva Claude por sí solo no confirma el enlace. Si ya había una pregunta, comprueba que al repetirla no cambió su sentido.
+- Necesitas las [funciones de Claude Code 2.1.163 o posterior](https://code.claude.com/docs/en/changelog) y permiso para ejecutar skills personales y hooks de comando. Waitdeck no ejecuta Claude para comprobar su versión. Con funciones desactivadas, una política de empresa, un subagente, `--agent`, un diálogo nativo de opciones o una solicitud de permisos, sigue en Claude. Si el mensaje es demasiado largo o la pregunta no se reconoce, también.
+- Al enlazar, las siguientes preguntas de texto se quedan abiertas hasta cinco minutos. Elige el chat por proyecto, identificador y mensaje. Si vas a escribir en la terminal, pulsa antes **Seguir en Claude** y espera al prompt. También puedes interrumpir en Claude con Esc. Enter puede [dejar otro mensaje en cola](https://code.claude.com/docs/en/interactive-mode#queue-messages-while-claude-works). Evita contestar por ambos sitios.
+
+### Comprobación supervisada
+
+En un chat de prueba vinculado, pide «Sin herramientas, pregúntame exactamente “¿Preparo el informe de mañana?” y espera. Ante un sí, responde solo RECIBIDO. No prepares nada». Verifica que coincide el texto y pulsa una vez **Enviar «Sí»**. Solo el chat elegido debe continuar. Recarga la bandeja y comprueba que no hay otro turno. Un recibo positivo solo confirma que el hook escribió la respuesta. Si no ves el resultado esperado, detente y mira el chat. Evita repetir el envío.
+
+Para una comprobación más amplia, usa solo casos ficticios. Prueba los siguientes por separado y detente en la primera discrepancia.
+
+1. Cancela con Esc en Claude antes de enviar. Debe retirarse la pregunta. Comprueba también **Seguir en Claude** sin responder.
+2. Prueba un texto con un final inequívoco y pide que lo repita. El límite de respuesta es de 9.900 unidades UTF-16. Los emojis pueden ocupar dos. Comprueba que una unidad de más impide enviar el texto en lugar de recortarlo.
+3. En una serie de preguntas sin herramientas, tras ocho continuaciones seguidas responde en Claude. El tope puede ser menor. El contador de Waitdeck es conservador. No eleves el límite del cliente para esta prueba.
+4. Si se interrumpe el proceso de Waitdeck, la bandeja anterior debe quedar inactiva. Al arrancar de nuevo hay un comando distinto. Ninguna respuesta debe repetirse.
+
+Sal de Waitdeck con Ctrl+C. Un cierre forzado puede dejar el comando y su archivo de conexión. Revisa solo los dos archivos de ese arranque según [la guía de retirada](../SECURITY.md#open-claude-code-chats). El hook que Claude ya cargó puede seguir ejecutándose sin conectar hasta que salgas de ese chat o uses `/clear` o `/resume`. Mantén las rutas de Node y de Waitdeck bajo tu control mientras siga cargado.
+
 ## Si en otra sesión autorizas acciones reales
 
 Mantén esta evaluación en demo o copia privada. Leer el índice completo de T3 requiere decidir sobre todos los hilos accesibles. Filtrar la bandeja solo limita lo que ves. El uso de clientes reales requiere otra decisión, un chat desechable y una comprobación supervisada del destino, permisos, coste y recibo.

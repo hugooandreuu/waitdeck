@@ -67,16 +67,30 @@ node bin/waitdeck.js
 | | See sessions | Knows when it waits for a permission | Answer from Waitdeck |
 |---|---|---|---|
 | T3 Code | yes | yes | yes, with `--allow-replies` |
-| Claude Code | yes | yes, while the session is open | CLI with `--allow-replies` and either `--resume-here` or `--resume-tree` |
+| Claude Code | yes | yes, while the session is open | `--allow-replies` plus `--claude-live` for open chats, or `--resume-here` / `--resume-tree` for inactive CLI chats |
 | Codex | yes | no | CLI with `--allow-replies` and either `--resume-here` or `--resume-tree` |
 
-### Reply in the same chat · experimental
+### Answer an open Claude Code chat · experimental
+
+Keep the original terminal open. From a trusted local copy of Waitdeck, run this in another terminal with the **same Claude profile**.
+
+```sh
+node bin/waitdeck.js --claude-live --allow-replies --port 0
+```
+
+1. Type the temporary `/waitdeck-…` command shown on the page **inside the Claude Code chat**. Use it once per chat. If missing, try `/reload-skills`. Check the last signal in Waitdeck.
+2. Read the original message. A single clear yes/no question offers a one-click answer. For conditions, write your own reply. Several questions can be answered together. The original chat can continue using its existing tools, grants and quota.
+3. To answer in the terminal instead, click **Continue in Claude** and wait for the prompt. Typing in both places can queue a second message. After five minutes without a reply, the wait ends. Ctrl+C in Waitdeck removes its temporary command on normal exit.
+
+Only linked text questions appear here. The link does not read history, start a second Claude, or handle tool dialogs. A receipt means the [Stop hook](https://code.claude.com/docs/en/hooks#stop-decision-control) wrote the answer. Check the original chat for what happened next. **Never repeat an uncertain reply.** Requires [Claude Code 2.1.163 or later](https://code.claude.com/docs/en/changelog) with personal skills and command hooks enabled. [Limits, privacy and cleanup](SECURITY.md#open-claude-code-chats).
+
+### Resume an inactive CLI chat or reply in T3 · experimental
 
 Filter by project, agent or search before pressing **Answer** or **A**. Status tabs only change the cards. If you copy part of a reply, the next round picks up the skipped questions and their drafts. “Copied” only means the reply reached the clipboard.
 
 Try `node bin/waitdeck.js --demo` first. Answer Claude Code's three questions about rate limits and Codex's question about the weekly report. Nothing is sent.
 
-To use your own account, close the conversation in other windows first. In **the trusted directory where you started the chat**, run your local copy of Waitdeck.
+To **resume an inactive Claude Code or Codex CLI chat**, close that conversation in other windows first. In **the trusted directory where you started the chat**, run your local copy of Waitdeck.
 
 ```sh
 node /path/to/waitdeck/bin/waitdeck.js --allow-replies --resume-here
