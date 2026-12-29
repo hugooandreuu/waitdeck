@@ -578,9 +578,10 @@
 
   const MAX_REPLY = 20_000; // what the server takes
   // A live chat takes less, in UTF-16 units as the server counts them. No maxlength there: it would cut what is pasted.
-  const limit = () => (liveMode ? 9900 : MAX_REPLY);
+  const liveWordsForChat = () => S.data?.live?.harness === "codex" ? { ...T.liveChat, ...T.codexLive } : T.liveChat;
+  const limit = () => liveMode ? S.data.live.maxReply ?? 9900 : MAX_REPLY;
   const maxLength = () => (liveMode ? null : String(MAX_REPLY));
-  const overLimit = (text) => liveMode && text.length > limit() && h("p.link-over", { k: "over", role: "alert" }, T.liveChat.over(text.length));
+  const overLimit = (text) => liveMode && text.length > limit() && h("p.link-over", { k: "over", role: "alert" }, liveWordsForChat().over(text.length));
   // In the demo you can write to it too: it is only pretended, and it says so.
   const receiptOf = (s) => s?.turnReceipt === "delivered" ? "sent" : s?.turnReceipt === "queued" ? "queued" : null;
   function terminalNotice() {
@@ -635,7 +636,7 @@
   const cliHint = (s) => native(s) && !demoMode() ? T.cli[s.resumeBlock] ?? (canReply(s) ? T.cli.limited : "") : "";
   function replyHint(s, e, can) {
     if (privateCopy) return "";
-    if (liveMode) return T.liveChat.permissions;
+    if (liveMode) return liveWordsForChat().permissions;
     if (demoMode()) return T.round.demoHint;
     if (can || cliHint(s)) return cliHint(s);
     if (e.reply && e.reply !== "none") return [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."];
@@ -999,7 +1000,7 @@
     if (!canReply(s)) return doubt ? undefined : copyReply(true);
     const text = finalText(e), app = appName(e.harness);
     if (!text.trim()) return say(T.round.emptyReply);
-    if (text.length > limit()) return say(liveMode ? T.liveChat.over(text.length) : T.tooLong);
+    if (text.length > limit()) return say(liveMode ? liveWordsForChat().over(text.length) : T.tooLong);
     if (demoMode()) return finish(e, "demo", T.round.demoSent);
     if (liveMode) return liveAction({ id: s.id, rev: e.sig, run: S.data.run }, "text", text);
     if (!checkResume(s)) return;
@@ -1386,7 +1387,7 @@
     root.querySelector(".excerpt-message")?.focus();
   }
 
-  /* ---------- Only Claude chats linked in this run ---------- */
+  /* ---------- Only open chats linked in this run ---------- */
 
   // shown: when the list under the pointer last changed. seen and lost live in memory only, never in storage.
   const L = { manual: false, selected: null, status: null, checked: null, busy: false, copied: false, lastAction: 0, shown: 0, ids: "", seen: new Map(), lost: [], n: 0 };
@@ -1425,10 +1426,10 @@
   }
 
   function liveInbox() {
-    const w = T.liveChat, { command, lastSeen } = S.data.live, chats = S.data.sessions;
+    const w = liveWordsForChat(), { command, lastSeen, tag } = S.data.live, chats = S.data.sessions;
     const s = sessionOf(L.selected);
     const top = h("header.link-top", { k: "link-top" },
-      h("h1", null, T.appTitle, " ", h("span", null, w.title)), languages());
+      h("h1", null, T.appTitle, " ", h("span", null, w.title, tag && " · #" + tag)), languages());
     const link = h("div.link-command", { k: "command" }, h("code", { dir: "ltr" }, command),
       button("liveCopy", { class: "send", "aria-label": T.site.copy + " " + command }, L.copied === true ? T.site.copied : T.site.copy));
     const label = L.status?.previous || L.status?.kind === "ok"
@@ -1456,7 +1457,7 @@
   }
 
   function liveConversation(s) {
-    const w = T.liveChat, ready = liveReady(s), target = liveTarget(s), draft = str(S.drafts.get(s.id));
+    const w = liveWordsForChat(), ready = liveReady(s), target = liveTarget(s), draft = str(S.drafts.get(s.id));
     const ask = s.asks[0], quick = liveQuick(s), over = overLimit(draft);
     const action = yes => button("liveAnswer", { ...target, class: yes ? "send" : "", "data-v": yes ? "yes" : "no", disabled: !ready },
       T.send, " «", h("b", { dir: "auto" }, liveWords(s, yes)), "»");
@@ -1473,7 +1474,7 @@
           "aria-label": T.reply, placeholder: T.replyNow, readonly: !ready, value: draft }),
         over,
         h("div.reply-tools", null, guideButton(s), button("liveRelease", { ...target, disabled: !ready }, w.release),
-          draft && h("button.send", { type: "submit", disabled: !ready || !draft.trim() || !!over }, L.busy ? T.sending : T.round.sendTo("Claude Code")))),
+          draft && h("button.send", { type: "submit", disabled: !ready || !draft.trim() || !!over }, L.busy ? T.sending : T.round.sendTo(appName(s.harness))))),
       h("div.guide-slot", { id: "guide-" + s.id, k: "guide-slot" }),
       h("p.link-note", { k: "note" }, w.esc, " ", w.permissions));
   }
@@ -1802,7 +1803,7 @@
     const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
     if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
     if (liveMode) {
-      if (s.rev !== S.draftRevs[id] || (S.guided.has(id) && !globalThis.confirm([T.round.sendTo("Claude Code"), s.title, "", text].join("\n")))) return;
+      if (s.rev !== S.draftRevs[id] || (S.guided.has(id) && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n")))) return;
       return liveAction({ id, rev: s.rev, run: S.data.run }, "text", text);
     }
     const note = (t, bad, look = false) => S.notes.set(id, { text: t, bad, look, mark: mark(s), t: Date.now() });

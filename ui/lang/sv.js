@@ -1,6 +1,25 @@
 // Svenska. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.sv = {
   appTitle: "Waitdeck",
+  codexLive: {
+    title: "Codex live",
+    link: "Kontrollera anslutningen i Codex",
+    help: "Öppna /hooks i samma chatt. Kontrollera Waitdeck-kommandot innan du godkänner det. Fortsätt i Codex om det saknas.",
+    does: "Ett lokalt filter körs efter varje tur i profilen. Bara frågor från din valda chatt kommer hit. Vänta på första signalen.",
+    esc: "För att svara där, välj först ”Fortsätt i Codex”. Svara bara på ett ställe.",
+    limits: "Ett svar per tur. Du har 5 minuter och högst 600 tecken.",
+    more: "Visa anslutning",
+    release: "Fortsätt i Codex",
+    stopLimit: "Den här turen har redan fortsatt. Svara i Codex.",
+    permissions: "Waitdeck lämnar bara vidare din text. Det godkänner aldrig verktyg: det gör du i Codex. Ett svar kan starta arbete och använda kvot.",
+    ok: "Svaret lämnades till den lokala länken. Kontrollera i Codex att det fortsätter.",
+    unknown: "Leveransen är obekräftad. Kontrollera Codex. Waitdeck skickar inte igen.",
+    released: "Inget skickades. Fortsätt i Codex.",
+    expired: "Frågan väntar inte längre. Kontrollera Codex.",
+    checkRelease: "Kontrollera i Codex om chatten fortfarande väntar.",
+    stopLong: "Senaste meddelandet är över 20 000 tecken, så det går inte att svara härifrån. Fortsätt i Codex.",
+    over: (n) => `För långt: ${n.toLocaleString("sv-SE")} tecken. Gränsen här är 600. Inget klipps bort: korta för att skicka.`,
+  },
   liveChat: {
     title: "Claude Code live",
     link: "Skriv kommandot i den Claude Code-chatt du vill ansluta.",

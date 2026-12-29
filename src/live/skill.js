@@ -1,6 +1,5 @@
-// The temporary personal skill that links an already open Claude Code session: the person types its
-// command and Claude Code turns on its Stop hook for that session. It only ever creates its own folder
-// and only ever removes its own untouched file.
+// Temporary opt-in files. Create exclusively and only remove the exact,
+// unchanged file we wrote. Never merge with the person's preferences.
 import { closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, parse } from "node:path";
 
@@ -68,14 +67,35 @@ export function installSkill({ claudeHome, run, hook, descriptor }) {
   try { mkdirSync(skills); } catch (error) { if (error.code !== "EEXIST") throw error; }
   const parents = [home, realFolder(skills)];
   const folder = join(skills, name);
-  const file = join(folder, "SKILL.md");
-  const text = Buffer.from(contents(name, hook, descriptor));
-
   mkdirSync(folder, { mode: 0o700 }); // Throws if anything is already there.
-  const folders = [...parents, realFolder(folder)];
+  const close = temporaryFile([...parents, realFolder(folder)], join(folder, "SKILL.md"),
+    Buffer.from(contents(name, hook, descriptor)), folder);
+  return { name, close };
+}
+
+// Codex runs command hooks in a shell, with the project as working directory.
+// Use absolute paths and literals ONLY. Restrict Windows to PowerShell,
+// and reject metacharacters that another shell could interpret differently.
+export function installCodexHook({ codexHome, hook, descriptor, pin }) {
+  if (!/^[0-9a-f]{64}$/.test(pin)) throw new TypeError("Invalid Codex chat fingerprint");
+  const win = process.platform === "win32";
+  const args = [process.execPath, hook, descriptor].map(value => {
+    checkPath(value, "path");
+    if (/['"%!&|<>^`$;()#]/.test(value)) throw new TypeError("Use simple paths for the Codex hook");
+    return "'" + value + "'";
+  });
+  const command = (win ? "& " : "") + args.join(" ") + " " + pin;
+  const text = JSON.stringify({ description: "Waitdeck · temporary, one chat", hooks: {
+    Stop: [{ hooks: [{ type: "command", command, timeout: 330 }] }],
+  } }, null, 2) + "\n";
+  const file = join(codexHome, "hooks.json");
+  return { file, close: temporaryFile([realFolder(codexHome)], file, Buffer.from(text)) };
+}
+
+function temporaryFile(folders, file, text, folder) {
   let written;
   try {
-    if (!unchanged(folders)) throw new Error("the skill folder changed while it was being made");
+    if (!unchanged(folders)) throw new Error("the hook folder changed during setup");
     const handle = openSync(file, "wx", 0o600);
     try {
       written = fstatSync(handle, { bigint: true });
@@ -83,12 +103,12 @@ export function installSkill({ claudeHome, run, hook, descriptor }) {
     } finally {
       closeSync(handle);
     }
-    if (!unchanged(folders) || !same(look(file), written)) throw new Error("the skill was replaced while it was being made");
+    if (!unchanged(folders) || !same(look(file), written)) throw new Error("the hook was replaced during setup");
   } catch (error) {
     try {
       if (unchanged(folders)) {
         if (written && same(look(file), written)) unlinkSync(file);
-        rmdirSync(folder);
+        if (folder) rmdirSync(folder);
       }
     } catch { /* What cannot be shown to be ours stays. */ }
     throw error;
@@ -107,8 +127,8 @@ export function installSkill({ claudeHome, run, hook, descriptor }) {
         if (error.code !== "ENOENT") return;
       }
       done = true; // From here on the file identity could be given to a new file.
-      rmdirSync(folder); // Fails, and leaves it, when something else is inside.
+      if (folder) rmdirSync(folder); // Fails, and leaves it, when something else is inside.
     } catch { /* Closing never throws: what is in doubt stays. */ }
   }
-  return { name, close };
+  return close;
 }

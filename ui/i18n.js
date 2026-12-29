@@ -4,6 +4,25 @@
   "use strict";
   const en = {
     appTitle: "Waitdeck",
+    codexLive: {
+      title: "Codex live",
+      link: "Review the Waitdeck connection in Codex",
+      help: "Open /hooks in the same chat. Check the command before approving it. If it’s missing, stay in Codex.",
+      does: "A local filter runs at the end of each turn in this profile. Only the chosen chat can pass its question here. Wait for a signal.",
+      esc: "To reply there, first choose “Continue in Codex” here. Answer in one place only.",
+      limits: "One reply per turn, up to 600 characters in 5 minutes.",
+      more: "Connection details",
+      release: "Continue in Codex",
+      stopLimit: "This turn already continued. Answer the next question in Codex.",
+      permissions: "A reply can start work and use quota. Waitdeck never approves tools.",
+      ok: "Reply handed to the local link. Check in Codex that it continues.",
+      unknown: "Delivery unconfirmed. Check Codex. Waitdeck won’t resend.",
+      released: "Released without replying. Continue in Codex.",
+      expired: "This question is no longer waiting. Check Codex.",
+      checkRelease: "Check in Codex whether it is still waiting.",
+      stopLong: "Its last message is over 20,000 characters, so it can’t be answered from here. Continue in Codex.",
+      over: (n) => `Too long: ${n.toLocaleString("en-US")} characters. The limit here is 600. Nothing is cut: shorten it to send.`,
+    },
     liveChat: {
       title: "Claude Code live",
       link: "Type this command in the Claude Code chat you want to connect.",
@@ -477,6 +496,25 @@
 
   const es = {
     appTitle: "Waitdeck",
+    codexLive: {
+      title: "Codex en directo",
+      link: "Revisa la conexión en Codex",
+      help: "Escribe /hooks en ese chat. Comprueba el comando de Waitdeck antes de aceptarlo. Si no aparece, sigue en Codex.",
+      does: "Un filtro local se ejecuta al final de cada turno de este perfil. Solo pasa aquí las preguntas del chat elegido. Espera la primera señal.",
+      esc: "Para responder allí, pulsa antes «Seguir en Codex». Contesta en un solo sitio.",
+      limits: "Una respuesta por turno. Tienes 5 minutos y hasta 600 caracteres.",
+      more: "Ver conexión",
+      release: "Seguir en Codex",
+      stopLimit: "Este turno ya ha continuado. Responde a la siguiente pregunta en Codex.",
+      permissions: "Responder puede iniciar trabajo y consumir cuota. Waitdeck nunca aprueba herramientas.",
+      ok: "El enlace local recibió tu respuesta. Comprueba en Codex que el chat continúa.",
+      unknown: "Entrega sin confirmar. Comprueba el chat en Codex. Waitdeck no reenviará nada.",
+      released: "No se ha enviado nada. Puedes seguir en Codex.",
+      expired: "Esta pregunta ya no está en espera. Comprueba el chat en Codex.",
+      checkRelease: "Comprueba en Codex si sigue esperando.",
+      stopLong: "Su último mensaje pasa de 20.000 caracteres y no se puede responder desde aquí. Sigue en Codex.",
+      over: (n) => `Has escrito ${n.toLocaleString("es-ES")} caracteres. Acorta la respuesta a 600 para enviarla. El borrador sigue completo.`,
+    },
     liveChat: {
       title: "Claude Code en directo",
       link: "Escribe este comando en el chat de Claude Code que quieras conectar.",

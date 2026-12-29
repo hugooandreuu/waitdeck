@@ -1,6 +1,25 @@
 // 简体中文. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.zh = {
   appTitle: "Waitdeck",
+  codexLive: {
+    title: "Codex 实时对话",
+    link: "在 Codex 中检查连接",
+    help: "在同一对话中打开 /hooks，核对 Waitdeck 命令后再批准。如果没有显示，请继续使用 Codex。",
+    does: "此配置下的每轮对话结束时都会运行本地过滤器。只有所选对话的问题会传到这里。请等待首次信号。",
+    esc: "要回到原处回复，请先选择“在 Codex 中继续”。只在一处作答。",
+    limits: "每轮只能回复一次，请在 5 分钟内回复，最多 600 个字符。",
+    more: "查看连接",
+    release: "在 Codex 中继续",
+    stopLimit: "本轮已继续。请在 Codex 中回答下一个问题。",
+    permissions: "Waitdeck 只传递你的文字，绝不批准工具，批准请在 Codex 中进行。回复可能启动任务并消耗额度。",
+    ok: "已将回复交给本地连接。请在 Codex 中确认是否继续。",
+    unknown: "无法确认是否送达。请在 Codex 中查看。Waitdeck 不会重发。",
+    released: "没有发送任何内容。请在 Codex 中继续。",
+    expired: "该问题已结束等待。请在 Codex 中查看。",
+    checkRelease: "请在 Codex 中检查是否仍在等待。",
+    stopLong: "最后一条消息超过 20,000 个字符，无法从这里回复。请在 Codex 中继续。",
+    over: (n) => `太长：${n.toLocaleString("zh-CN")} 个字符。此处上限为 600。不会截断任何内容，缩短后即可发送。`,
+  },
   liveChat: {
     title: "Claude Code 实时对话",
     link: "在要连接的 Claude Code 对话中输入此命令。",

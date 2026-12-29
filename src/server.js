@@ -9,7 +9,7 @@ import { readAsks } from "./core/asks.js";
 import { processLock } from "./process-lock.js";
 import { session } from "./adapters/util.js";
 import { buildState, collect, revisionOf, within } from "./state.js";
-import { maxReply } from "./live/wire.js";
+import { codexMaxReply, maxReply } from "./live/wire.js";
 
 const UI = new URL("../ui/", import.meta.url);
 const FILES = {
@@ -121,10 +121,12 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   async function answerLive(body, release = false) {
     const { id, rev, text } = body ?? {};
     const stale = [409, { error: "changed", detail: "not_sent" }];
-    if (body?.run !== run || typeof id !== "string" || !/^claude:[a-f0-9]{32}$/.test(id)) return stale;
-    if (!release && (typeof text !== "string" || !text.trim() || text.length > maxReply || text.includes("\0") || !text.isWellFormed()))
+    const prefix = live.adapter.id + ":";
+    if (body?.run !== run || typeof id !== "string" || !id.startsWith(prefix) || !/^[a-f0-9]{32}$/.test(id.slice(prefix.length))) return stale;
+    const limit = live.adapter.id === "codex" ? codexMaxReply : maxReply;
+    if (!release && (typeof text !== "string" || !text.trim() || text.length > limit || text.includes("\0") || !text.isWellFormed()))
       return [400, { error: "bad_request" }];
-    const current = await live.adapter.read(env, id.slice(7));
+    const current = await live.adapter.read(env, id.slice(prefix.length));
     if (!current || current.id !== id || revisionOf(current) !== rev) return stale;
     if (release) return live.release(current.nativeId) ? [200, { result: "released" }] : stale;
     const result = await live.adapter.send(env, current.nativeId, text);

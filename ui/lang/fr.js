@@ -1,6 +1,25 @@
 // Français. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.fr = {
   appTitle: "Waitdeck",
+  codexLive: {
+    title: "Codex en direct",
+    link: "Vérifiez la connexion dans Codex",
+    help: "Ouvrez /hooks dans le même fil. Vérifiez la commande Waitdeck avant de l’accepter. Si elle manque, restez dans Codex.",
+    does: "Un filtre local s’exécute après chaque tour de ce profil. Seules les questions du fil choisi arrivent ici. Attendez le premier signal.",
+    esc: "Pour répondre là-bas, choisissez d’abord « Continuer dans Codex ». Répondez à un seul endroit.",
+    limits: "Une réponse par tour. Vous avez 5 minutes et 600 caractères maximum.",
+    more: "Voir la connexion",
+    release: "Continuer dans Codex",
+    stopLimit: "Ce tour a déjà repris. Répondez dans Codex.",
+    permissions: "Waitdeck ne fait que transmettre votre texte. Il n’autorise jamais d’outil : cela se fait dans Codex. Une réponse peut lancer une tâche et consommer du quota.",
+    ok: "Réponse transmise à la liaison locale. Vérifiez dans Codex que la suite s’enchaîne.",
+    unknown: "Envoi non confirmé. Vérifiez Codex. Waitdeck ne renverra rien.",
+    released: "Rien n’a été envoyé. Continuez dans Codex.",
+    expired: "Cette question n’est plus en attente. Vérifiez Codex.",
+    checkRelease: "Vérifiez dans Codex si la conversation attend toujours.",
+    stopLong: "Son dernier message dépasse 20 000 caractères : impossible de répondre d’ici. Continuez dans Codex.",
+    over: (n) => `Trop long : ${n.toLocaleString("fr-FR")} caractères. La limite ici est de 600. Rien n’est coupé : raccourcissez pour envoyer.`,
+  },
   liveChat: {
     title: "Claude Code en direct",
     link: "Saisissez cette commande dans la conversation Claude Code à connecter.",

@@ -6,6 +6,25 @@ globalThis.WAITDECK_I18N.pl = (() => {
   const questions = (n) => `${n} ${p(n, "pytanie", "pytania", "pytań")}`, replies = (n) => `${n} ${p(n, "odpowiedź", "odpowiedzi", "odpowiedzi")}`;
   return {
     appTitle: "Waitdeck",
+  codexLive: {
+    title: "Codex na żywo",
+    link: "Sprawdź połączenie w Codex",
+    help: "Otwórz /hooks na tym samym czacie. Sprawdź polecenie Waitdeck przed zatwierdzeniem. Jeśli go nie ma, zostań w Codex.",
+    does: "Lokalny filtr działa po każdej turze w tym profilu. Przekazuje tylko pytania z wybranego czatu. Poczekaj na pierwszy sygnał.",
+    esc: "Aby odpisać tam, najpierw wybierz „Kontynuuj w Codex”. Odpowiedz tylko w jednym miejscu.",
+    limits: "Jedna odpowiedź na turę. Masz 5 minut i 600 znaków.",
+    more: "Pokaż połączenie",
+    release: "Kontynuuj w Codex",
+    stopLimit: "Ta tura została już wznowiona. Odpowiedz w Codex.",
+    permissions: "Waitdeck tylko przekazuje tekst. Nigdy nie zatwierdza narzędzi: to robi się w Codex. Odpowiedź może uruchomić pracę i zużyć limit.",
+    ok: "Odpowiedź przekazano do lokalnego łącza. Sprawdź w Codex, czy praca trwa.",
+    unknown: "Brak potwierdzenia. Sprawdź w Codex. Waitdeck nie wyśle odpowiedzi ponownie.",
+    released: "Nic nie wysłano. Kontynuuj w Codex.",
+    expired: "To pytanie już nie czeka. Sprawdź w Codex.",
+    checkRelease: "Sprawdź w Codex, czy czat nadal czeka.",
+    stopLong: "Ostatnia wiadomość ma ponad 20 000 znaków, więc stąd nie da się odpowiedzieć. Kontynuuj w Codex.",
+    over: (n) => `Za długie: ${n.toLocaleString("pl-PL")} znaków. Tutaj limit to 600. Nic nie jest obcinane: skróć, aby wysłać.`,
+  },
   liveChat: {
     title: "Claude Code na żywo",
     link: "Wpisz to polecenie na czacie Claude Code, który chcesz połączyć.",

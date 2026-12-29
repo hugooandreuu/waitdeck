@@ -1,6 +1,25 @@
 // 日本語. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.ja = {
   appTitle: "Waitdeck",
+  codexLive: {
+    title: "Codex ライブ",
+    link: "Codex で接続を確認",
+    help: "同じチャットで /hooks を開き、Waitdeck のコマンドを確認してから許可します。表示されない場合は Codex で続けてください。",
+    does: "このプロファイルの各ターン終了時にローカルフィルターが動作します。選んだチャットの質問だけがここに届きます。最初の信号を待ってください。",
+    esc: "向こうで返信するには、先に「Codex で続ける」を選びます。返信はどちらか一方だけで行ってください。",
+    limits: "各ターンで返信は1回、5分以内、600文字までです。",
+    more: "接続を表示",
+    release: "Codex で続ける",
+    stopLimit: "すでに続行したターンです。次は Codex で返信してください。",
+    permissions: "Waitdeck はテキストを渡すだけです。ツールを承認することはありません。承認は Codex で行います。返信により作業が始まり、利用枠を消費することがあります。",
+    ok: "返信をローカル接続に渡しました。Codex で続いているか確認してください。",
+    unknown: "送信を確認できません。Codex で確認してください。Waitdeck は再送しません。",
+    released: "送信していません。Codex で続けてください。",
+    expired: "この質問は待機を終了しました。Codex で確認してください。",
+    checkRelease: "まだ待機中か Codex で確認してください。",
+    stopLong: "最後のメッセージが20,000文字を超えるため、ここからは返信できません。Codex で続けてください。",
+    over: (n) => `長すぎます：${n.toLocaleString("ja-JP")}文字。ここの上限は600文字です。何も切り捨てません。短くすると送信できます。`,
+  },
   liveChat: {
     title: "Claude Code ライブ",
     link: "接続したい Claude Code のチャットでこのコマンドを入力します。",

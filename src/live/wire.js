@@ -12,6 +12,8 @@ export const waitMs = 300_000; // leave 30 seconds for hook startup and handoff
 export const maxAsk = 20_000;
 // Claude Code takes 10,000 characters of a hook's context, our opening line included. Both count UTF-16 units.
 export const maxReply = 9_900;
+// Keep even a non-ASCII answer comfortably below Codex's hook output budget.
+export const codexMaxReply = 600;
 // Claude Code ends a turn that Stop hooks continued this many times in a row.
 export const maxContinuations = 8;
 export const isSession = id => typeof id === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);

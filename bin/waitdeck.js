@@ -20,6 +20,10 @@ See every coding agent you have running and what each one needs from you.
   waitdeck --claude-live --allow-replies
                             link open Claude Code chats by a temporary /waitdeck-…
                             command. Only those chats. No history or CLI resumes.
+  waitdeck --codex-live <ID> --allow-replies
+                            experimental. Copy Session from /status in Codex CLI.
+                            Creates a temporary profile hooks.json only if absent.
+                            Review the Stop hook in /hooks. Only this ID can reply.
   waitdeck --allow-replies --resume-here
                             also resume finished Claude Code and Codex CLI chats
                             in this trusted folder. Close them elsewhere first.
@@ -49,6 +53,7 @@ try {
       demo: { type: "boolean", default: false }, "allow-replies": { type: "boolean", default: false },
       "resume-here": { type: "boolean", default: false },
       "claude-live": { type: "boolean", default: false },
+      "codex-live": { type: "string" },
       "resume-tree": { type: "string", multiple: true, default: [] },
       interactive: { type: "boolean", default: false },
       "start-on-yes": { type: "boolean", default: false },
@@ -61,10 +66,14 @@ try {
 }
 if (options.help) { console.log(HELP); process.exit(0); }
 if (options.version) { console.log(version); process.exit(0); }
-if (options["claude-live"]) {
-  if (!options["allow-replies"]) fail("--claude-live requires --allow-replies.");
+const codexSession = options["codex-live"], codexLive = codexSession !== undefined;
+if (codexLive && options["claude-live"]) fail("Use separate windows for --codex-live and --claude-live.");
+if (codexLive && !(await import("../src/live/wire.js")).isSession(codexSession)) fail("Use the Session ID shown by /status in Codex CLI.");
+const linkMode = codexLive ? "--codex-live" : options["claude-live"] && "--claude-live";
+if (linkMode) {
+  if (!options["allow-replies"]) fail(linkMode + " requires --allow-replies.");
   if (options.demo || options.snapshot || options["t3-only"] || options["resume-here"] || options["resume-tree"].length ||
-      options.interactive || options["start-on-yes"]) fail("--claude-live cannot be combined with other sources or resume modes.");
+      options.interactive || options["start-on-yes"]) fail(linkMode + " cannot be combined with other sources or resume modes.");
 }
 if (options.snapshot && (options.demo || options["t3-only"] || options["allow-replies"] || options["resume-here"] ||
     options["resume-tree"].length || options.interactive || options["start-on-yes"]))
@@ -109,14 +118,17 @@ const demo = options.demo && {
   sessions: options["t3-only"] ? now => demoSessions(now).filter(s => s.harness === "t3") : demoSessions,
 };
 let live;
-if (options["claude-live"]) {
+if (linkMode) {
   const { activate } = await import("../src/live/bridge.js");
-  try { live = await activate({ home: env.home, claudeHome: env.claudeHome }); }
+  try { live = await activate({ home: env.home, claudeHome: env.claudeHome, codexHome: env.codexHome, codexSession }); }
   catch (e) {
+    if (e.code === "BAD_CODEX_FOLDER") fail(e.cause?.code === "EEXIST"
+      ? "There is already a hooks.json in your Codex profile. Left it unchanged. Continue in Codex."
+      : "Cannot create a temporary hook. Check CODEX_HOME and use a plain, existing profile directory. " + e.message);
     fail(e.code === "BAD_CLAUDE_FOLDER"
       ? `The Claude Code configuration folder is not valid: ${env.claudeHome ?? join(env.home, ".claude")}\n${e.message}\nIt must be an existing folder, not a link, given as an absolute path. Check CLAUDE_CONFIG_DIR.`
       : e.message === "Live inbox already open"
-        ? "A waitdeck --claude-live is already open for this Claude Code folder. Stop it first (Ctrl+C there)."
+        ? "A waitdeck " + linkMode + " is already open for this " + (codexLive ? "Codex profile" : "Claude Code folder") + ". Stop it first (Ctrl+C there)."
         : `Could not start --claude-live: ${e.message}`);
   }
   // Synchronous cleanup also covers a failed web listener. Never touch the
@@ -130,7 +142,12 @@ const deck = createWaitdeck({ adapters, env, version, allowReplies: options["all
 let base;
 try { base = await deck.listen(port); } catch (e) { fail(`Could not open port ${port}: ${e.code ?? e.message}`); }
 const link = `${base}#t=${deck.token}`;
-if (live) console.log(`In a trusted open Claude Code chat that uses ${live.claudeHome}, type ${live.command} (try /reload-skills if missing).
+if (codexLive) console.log(`Experimental Codex link. Review only the Waitdeck Stop command in /hooks for this profile:
+${live.hookFile}
+The local filter runs on profile Stops. Only the selected chat can pass its question to the inbox.
+Check the signal first. One answer per turn, up to 600 characters and 5 minutes. Replies can use tools and quota.
+Use Ctrl+C for cleanup. If interrupted, check the unchanged file and descriptor before removing them.`);
+else if (live) console.log(`In a trusted open Claude Code chat that uses ${live.claudeHome}, type ${live.command} (try /reload-skills if missing).
 Only that chat's text questions wait here for up to 5 minutes. Replies can start work and use quota.
 To stop waiting press Esc in Claude. Enter only queues your message behind the wait.
 Delivered means only that the hook wrote your answer on this computer, not that Claude read it.

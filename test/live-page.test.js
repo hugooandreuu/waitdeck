@@ -23,6 +23,33 @@ function open(chats, extra = {}) {
   };
   return { state, local, session, page: openPage({ server, live: true, local, session, ...extra }) };
 }
+test("Codex live uses the chosen chat, its own setup, handoff and 600-unit limit", async () => {
+  const c = { ...chat(), harness: "codex", id: "codex:one" };
+  const s = inbox([c]);
+  s.live = { command: "/hooks", harness: "codex", maxReply: 600, tag: "aa1000" };
+  const p = openPage({ live: true, server(path) {
+    if (path === "api/state") return { json: s };
+    s.sessions = [];
+    return { json: { result: "delivered" } };
+  } });
+  await settle();
+  p.wait(600);
+  assert.match(p.text(), /Codex/);
+  assert.match(p.text(), /\/hooks/);
+  assert.doesNotMatch(p.text(), /Claude|reload-skills|9,900/);
+  p.type("[data-act=draft]", "w".repeat(601));
+  assert.match(p.find(".link-over").textContent, /601.*600/);
+  p.submit("form.reply");
+  assert.equal(p.sent().length, 0);
+  p.type("[data-act=draft]", "");
+  p.press("liveAnswer", "yes");
+  await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].id, c.id);
+  assert.match(p.text(), /local link/);
+  assert.doesNotMatch(p.text(), /Claude/);
+});
+
 test("a live chat takes one explicit click for Yes and never goes through terminal or resume", async () => {
   const { page: p, state } = open([chat()]);
   const { id, rev } = state.sessions[0];

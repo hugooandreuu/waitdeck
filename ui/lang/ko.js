@@ -1,6 +1,25 @@
 // 한국어. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.ko = {
   appTitle: "Waitdeck",
+  codexLive: {
+    title: "Codex 실시간",
+    link: "Codex 연결 확인",
+    help: "같은 채팅에서 /hooks를 열고 Waitdeck 명령을 확인한 후 승인하세요. 없으면 Codex에서 계속하세요.",
+    does: "이 프로필의 각 턴이 끝날 때 로컬 필터가 실행됩니다. 선택한 채팅의 질문만 여기에 표시됩니다. 첫 신호를 기다리세요.",
+    esc: "거기에서 답하려면 먼저 ‘Codex에서 계속’을 누르세요. 한 곳에서만 답하세요.",
+    limits: "턴마다 답장 한 번, 5분 이내에 최대 600자입니다.",
+    more: "연결 보기",
+    release: "Codex에서 계속",
+    stopLimit: "이미 계속된 턴입니다. 다음 질문은 Codex에서 답하세요.",
+    permissions: "Waitdeck은 글만 전달합니다. 도구를 승인하지 않으며, 승인은 Codex에서 합니다. 답장하면 작업이 시작되고 할당량이 소모될 수 있습니다.",
+    ok: "로컬 연결에 답장을 전달했습니다. Codex에서 이어지는지 확인하세요.",
+    unknown: "전송을 확인하지 못했습니다. Codex에서 확인하세요. Waitdeck은 다시 보내지 않습니다.",
+    released: "아무것도 보내지 않았습니다. Codex에서 계속하세요.",
+    expired: "이 질문은 더 이상 대기 중이 아닙니다. Codex에서 확인하세요.",
+    checkRelease: "아직 대기 중인지 Codex에서 확인하세요.",
+    stopLong: "마지막 메시지가 20,000자를 넘어 여기에서는 답할 수 없습니다. Codex에서 계속하세요.",
+    over: (n) => `너무 깁니다: ${n.toLocaleString("ko-KR")}자. 여기 한도는 600자입니다. 아무것도 잘리지 않으니 줄인 뒤 보내세요.`,
+  },
   liveChat: {
     title: "Claude Code 실시간",
     link: "연결할 Claude Code 채팅에 이 명령을 입력하세요.",
