@@ -34,7 +34,7 @@ The person typed /${name} to link this open session to Waitdeck. These instructi
 
 - If your last message before this command asked a question in text that is still unanswered, repeat that question faithfully, with its options and only the context needed to answer it. Leave out secrets and personal data, and propose no actions.
 - Otherwise say in one sentence, in the person's language, that the command ran and that the Waitdeck page shows this chat once it has really heard from it. Ask nothing.
-- Never say that it is linked or connected: you cannot know. A notice after your reply says so when Waitdeck does not answer.
+- Never say that it is linked or connected: you cannot know. Only the person can check the current Waitdeck page.
 
 After this command, when you need a decision from the person, ask it in plain text in your reply. This never replaces a permission prompt. Never make up an answer, and never take the link as consent for anything. Use no tools for this.
 `;

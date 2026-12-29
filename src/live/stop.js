@@ -6,7 +6,8 @@ import { once } from "node:events";
 import { readAsks } from "../core/asks.js";
 import { endpoint, frame, host, isSession, maxAsk, maxContinuations, maxReply, receive, tls, waitMs } from "./wire.js";
 
-const old = "Waitdeck did not answer: this /waitdeck command is old and this chat is not linked. Start Waitdeck again and type the command it shows.";
+// After a crash the same chat can run an old hook and a new one together.
+const old = "An old /waitdeck command could not reach its inbox. Check the current Waitdeck page. If it already shows this chat, ignore this notice.";
 
 async function event() {
   const parts = [];

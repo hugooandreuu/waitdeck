@@ -11,7 +11,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { isolated } from "./helpers/entry.js";
 import { describe, frame, host, receive, tls } from "../src/live/wire.js";
 
-const OLD = "Waitdeck did not answer: this /waitdeck command is old and this chat is not linked. Start Waitdeck again and type the command it shows.";
+const OLD = "An old /waitdeck command could not reach its inbox. Check the current Waitdeck page. If it already shows this chat, ignore this notice.";
 const flags = ["--allow-replies", "--claude-live"];
 const question = "The report is ready.\nShould I add the remaining quota to a response header?";
 const stop = (id = randomUUID(), text = question) => ({
@@ -292,17 +292,36 @@ test("a text over 20000 only says so, without keeping it", async t => {
   }
 });
 
-test("an inbox killed by force is called old by its own command, and the chat is not continued", async t => {
-  const { f, invoke } = await setup(t);
+async function abandoned(f) {
   const server = createServer(tls);
   server.listen(0, host);
   await once(server, "listening");
   const port = server.address().port;
   await new Promise(ok => server.close(ok));
-  const left = describe(f.home, port, Buffer.alloc(32, 7));
+  return describe(f.home, port, Buffer.alloc(32, 7));
+}
+
+test("an inbox killed by force is called old by its own command, and the chat is not continued", async t => {
+  const { f, invoke } = await setup(t);
+  const left = await abandoned(f);
   assert.deepEqual(await invoke(stop(), undefined, left.file).output, { systemMessage: OLD });
   left.close();
   assert.deepEqual(await invoke(stop(), undefined, left.file).output, {});
+});
+
+test("an orphaned hook cannot tell the person a chat on a new link is disconnected", async t => {
+  const { f, deck, invoke } = await setup(t);
+  const event = stop(), live = invoke(event);
+  const page = await until(deck, 1);
+  const stale = await abandoned(f);
+  const warning = await invoke(event, undefined, stale.file).output;
+  stale.close();
+  assert.deepEqual(Object.keys(warning), ["systemMessage"]);
+  assert.doesNotMatch(warning.systemMessage, /chat is not linked|start Waitdeck again/i);
+  assert.match(warning.systemMessage, /current Waitdeck page/);
+  const sent = await deck.post("send", reply(page, page.sessions[0], "Yes, on the new link."));
+  assert.equal((await sent.json()).result, "delivered");
+  assert.ok((await live.output).hookSpecificOutput.additionalContext.endsWith("Yes, on the new link."));
 });
 
 test("closing the terminal window removes the command and its descriptor", async t => {
