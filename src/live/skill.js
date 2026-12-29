@@ -74,17 +74,26 @@ export function installSkill({ claudeHome, run, hook, descriptor }) {
 }
 
 // Codex runs command hooks in a shell, with the project as working directory.
-// Use absolute paths and literals ONLY. Restrict Windows to PowerShell,
-// and reject metacharacters that another shell could interpret differently.
+// Use absolute paths and literals ONLY. On Windows the host may use cmd
+// or PowerShell. Invoke one known shell with the same literal in both.
 export function installCodexHook({ codexHome, hook, descriptor, pin }) {
   if (!/^[0-9a-f]{64}$/.test(pin)) throw new TypeError("Invalid Codex chat fingerprint");
   const win = process.platform === "win32";
   const args = [process.execPath, hook, descriptor].map(value => {
     checkPath(value, "path");
-    if (/['"%!&|<>^`$;()#]/.test(value)) throw new TypeError("Use simple paths for the Codex hook");
+    // PowerShell treats typographic quotes like ASCII delimiters.
+    if (/['"%!&|<>^`$;()#\u2018-\u201f\u2028\u2029]/.test(value) || (win && !/^[a-z]:[\\/]/i.test(value)))
+      throw new TypeError("Use simple local paths for the Codex hook");
     return "'" + value + "'";
   });
-  const command = (win ? "& " : "") + args.join(" ") + " " + pin;
+  const exec = args.join(" ") + " " + pin;
+  let command = exec;
+  if (win) {
+    const root = process.env.SystemRoot;
+    if (!/^[a-z]:\\[\w.-]+(?:\\[\w.-]+)*$/i.test(root)) throw new TypeError("Expected a simple absolute Windows path");
+    const ps = join(root, "System32/WindowsPowerShell/v1.0/powershell.exe");
+    command = ps + ' -NoProfile -NonInteractive -Command "& ' + exec + '"';
+  }
   const text = JSON.stringify({ description: "Waitdeck · temporary, one chat", hooks: {
     Stop: [{ hooks: [{ type: "command", command, timeout: 330 }] }],
   } }, null, 2) + "\n";

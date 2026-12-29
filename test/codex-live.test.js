@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
 import { isolated } from "./helpers/entry.js";
 import { activate } from "../src/live/bridge.js";
+import { installCodexHook } from "../src/live/skill.js";
 import { fingerprint } from "../src/live/wire.js";
 
 const id = "019aa123-0abd-722b-8549-0123456789ab";
@@ -34,12 +35,15 @@ async function setup(t) {
   assert.equal(rule.timeout, 330);
   assert.ok(!rule.command.includes(id));
   assert.match(rule.command, /stop\.js/);
-  const invoke = (input) => {
+  const invoke = (input, viaCmd = false) => {
     const win = process.platform === "win32";
     const shell = win ? join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe") : "/bin/sh";
     const args = win ? ["-NoProfile", "-NonInteractive", "-Command", rule.command] : ["-c", rule.command];
     const env = win ? { ...f.env, PATHEXT: ".EXE" } : f.env;
-    const c = spawn(shell, args, { env, cwd: tmpdir(), windowsHide: true });
+    // Codex uses a raw /C argument for cmd, or the user's PowerShell.
+    const c = viaCmd ? spawn(process.env.ComSpec, ["/D", "/C", '"' + rule.command + '"'],
+      { env, cwd: tmpdir(), windowsHide: true, windowsVerbatimArguments: true })
+      : spawn(shell, args, { env, cwd: tmpdir(), windowsHide: true });
     let out = "", err = "";
     c.stdout.setEncoding("utf8").on("data", p => { out += p; });
     c.stderr.setEncoding("utf8").on("data", p => { err += p; });
@@ -62,6 +66,26 @@ async function setup(t) {
   }
   return { deck, invoke, waiting };
 }
+
+test("Codex refuses ambiguous paths before installing a command in the profile", t => {
+  const { codexHome, file } = profile(t);
+  const pin = fingerprint(id), descriptor = join(codexHome, "file");
+  for (const suffix of ["‘sample’", "“example”", "a\u2028b", "A&B", "%TEMP%", "a\rb", "$x", "a'b"]) {
+    const hook = join(codexHome, suffix);
+    assert.throws(() => installCodexHook({ codexHome, hook, descriptor, pin }), TypeError);
+    assert.ok(!existsSync(file));
+  }
+});
+
+if (process.platform === "win32") test("Codex Stop also preserves Unicode when the client uses cmd.exe", async t => {
+  const { deck, invoke, waiting } = await setup(t);
+  const answer = invoke(ask(), true);
+  const { body, early } = await Promise.race([waiting(), answer.then(early => ({ early }))]);
+  assert.ok(!early, "cmd exited before the inbox replied " + JSON.stringify(early));
+  const text = "Sí, usa la sala correcta. 📷";
+  assert.equal((await deck.post("send", { ...body, text })).status, 200);
+  assert.deepEqual(await answer, { code: 0, err: "", value: { decision: "block", reason: text } });
+});
 
 test("Codex needs one exact ID, explicit replies and a separate inbox", async t => {
   const f = profile(t);
