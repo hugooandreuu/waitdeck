@@ -266,6 +266,22 @@ test("after a definite failure elsewhere, only a new check of the empty slot can
   assert.equal((await (await round(t, w)).state()).turnReceipt, "delivered");
 });
 
+test("a server whose clock is behind the observed receipt cannot confirm its absence", async t => {
+  const w = world(t), a = await round(t, w);
+  w.outcome = async () => ({ result: "failed", detail: DOUBT });
+  assert.equal((await a.send("first")).detail, DOUBT);
+  w.env.now = () => NOW - 1;
+  const b = await round(t, w);
+  assert.equal((await b.send("behind")).detail, DOUBT);
+  w.outcome = async () => ({ result: "delivered" });
+  assert.equal((await b.send("still-behind", { over: "behind" })).detail, DOUBT);
+  w.env.now = () => NOW;
+  assert.equal((await b.send("fresh", { over: "still-behind" })).detail, DOUBT);
+  assert.equal(w.sent.length, 1);
+  assert.equal((await b.send("checked", { over: "fresh" })).result, "delivered");
+  assert.equal(w.sent.length, 2);
+});
+
 test("a stale or clock-reversed absence check asks again, including when a fresh read stalled", async t => {
   for (const [age, lateRead] of [[300_000, false], [-1, false], [301_000, true]]) {
     const w = world(t), a = await round(t, w);
@@ -277,7 +293,8 @@ test("a stale or clock-reversed absence check asks again, including when a fresh
     assert.equal((await a.send("old", { over: "first" })).detail, DOUBT, String(age));
     assert.equal(w.sent.length, 1);
     w.env.now = () => NOW + Math.max(0, age);
-    assert.equal((await a.send("new", { over: "old" })).result, "delivered");
+    if (age < 0) assert.equal((await a.send("corrected", { over: "old" })).detail, DOUBT);
+    assert.equal((await a.send("new", { over: age < 0 ? "corrected" : "old" })).result, "delivered");
     assert.equal(w.sent.length, 2);
   }
 });

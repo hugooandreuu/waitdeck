@@ -110,7 +110,8 @@ export function claimSending(env, session, looked, seen = {}) {
     if (!state || confirmed(state)) return null;
     seen.note = [mark, last, line].join("/");
     if (looked?.note !== seen.note || !recentCheck(env.now(), looked.at)) return null;
-    if (state === "sending" && Number(at) + STALE_MS > looked.at) return null;
+    // A check dated before the receipt cannot clear it, even if the clock has since recovered.
+    if (Number(at) + (state === "sending" ? STALE_MS : 0) > looked.at) return null;
   } else if (looked) {
     // Another server may have removed its claim after a definite failure.
     // Its old in-flight observation cannot authorize a retry into the empty slot.
