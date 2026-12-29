@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -19,9 +19,9 @@ const event = (type, extra) => line({ type: "event_msg", payload: { type, ...ext
 const answer = "Should I include the comparison?";
 
 function fixture(t, adapter, options = {}) {
-  const home = mkdtempSync(join(tmpdir(), "wd-resume-")), cwd = join(home, "Año 1");
+  const home = mkdtempSync(join(tmpdir(), "wd-resume-")), cwd = join(home, "group", "Año 1");
   t.after(() => rm(home, { recursive: true, force: true }));
-  mkdirSync(cwd);
+  mkdirSync(cwd, { recursive: true });
   const claudeRow = (type, extra) => line({ type, cwd, entrypoint: "cli", sessionId: id, ...extra });
   const file = adapter === claude ? join(home, ".claude", "projects", "demo", id + ".jsonl")
     : join(home, ".codex", "sessions", "2026", "12", "27", "rollout-date-" + id + ".jsonl");
@@ -35,7 +35,7 @@ function fixture(t, adapter, options = {}) {
   writeFileSync(file, log);
   const calls = [], requests = [];
   const env = {
-    home, now: Date.now, platform: process.platform, local: { cwd, claude: "fixture-claude", codex: "fixture-codex" },
+    home, now: Date.now, platform: process.platform, local: { ...localTools(cwd, "", home), claude: "fixture-claude", codex: "fixture-codex" },
     async run(cmd, args, opts) {
       if (args[0] === "agents" || args.at(-1) === "claude agents --json") return { code: 0, stdout: JSON.stringify(options.live ?? []) };
       calls.push({ cmd, args, opts });
@@ -43,7 +43,11 @@ function fixture(t, adapter, options = {}) {
     },
     startCodex(cmd, args, opts) {
       calls.push({ cmd, args, opts });
-      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill() {} });
+      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill() {
+        if (options.hold) { options.hold(child); return false; }
+        queueMicrotask(() => child.emit("close", 0));
+        return true;
+      } });
       child.stdin.setEncoding("utf8").on("data", data => {
         const row = JSON.parse(data);
         requests.push(row);
@@ -56,13 +60,14 @@ function fixture(t, adapter, options = {}) {
           "turn/start": { turn: { id: next } },
         }[row.method];
         queueMicrotask(() => {
+          if (options.pauseAt === row.method) { options.paused(child); return; }
           if (row.method === "thread/turns/list" && options.notice) child.stdout.write(line(options.notice));
           if (row.method === "thread/turns/list" && options.change) appendFileSync(file, event("task_started", { turn_id: next }));
           child.stdout.write(line({ id: row.id, result }));
           if (row.method !== "turn/start") return;
           options.duringTurn?.();
           child.stdout.write(line({ method: "turn/completed", params: { threadId: id, turn: { id: next, status: "completed" }, ...options.done } }));
-          child.emit("close", 0);
+          if (!options.hold) child.emit("close", 0);
         });
       });
       return child;
@@ -84,12 +89,113 @@ function fixture(t, adapter, options = {}) {
       const body = JSON.stringify({ id: s.id, rev: s.rev, run: state.run, attempt: "first", ...overrides });
       return fetch(origin + "/api/receipt", { method: "POST", headers: { ...headers, ...extra }, body });
     };
-    return { s, post, receipt };
+    const terminal = async (overrides = {}, signal) => {
+      const body = JSON.stringify({ id: s.id, rev: s.rev, run: state.run, ...overrides });
+      return fetch(origin + "/api/terminal", { method: "POST", headers, body, signal });
+    };
+    const refresh = async () => (await fetch(origin + "/api/state", { headers })).json();
+    const cancel = async (overrides = {}, extra = {}) => {
+      const body = JSON.stringify({ id: s.id, rev: s.rev, run: state.run, attempt: "first", ...overrides });
+      return fetch(origin + "/api/cancel", { method: "POST", headers: { ...headers, ...extra }, body });
+    };
+    return { s, post, receipt, terminal, state, refresh, cancel, server: deck.server };
   }
   return { env, open, file, log, calls, requests, claudeRow };
 }
 
 for (const adapter of [claude, codex]) {
+  test(adapter.id + " resume-here rejects a different directory at the same path even after refresh", async t => {
+    const f = fixture(t, adapter), { home, local } = f.env;
+    f.env.local = { ...localTools(local.cwd, "", home), [adapter.id]: local[adapter.id] };
+    assert.equal((await f.open()).s.reply, "now");
+    renameSync(local.cwd, local.cwd + "-old");
+    mkdirSync(local.cwd);
+    const fresh = await f.open();
+    assert.equal(fresh.s.reply, "none");
+    assert.equal(fresh.s.resumeBlock, "folder");
+    assert.notEqual((await fresh.post()).result, "delivered");
+    assert.equal(f.calls.length, 0);
+  });
+
+  test(adapter.id + " starts a single native Yes in the right folder, even across tabs and exit", async t => {
+    const f = fixture(t, adapter), child = new EventEmitter(), started = [];
+    writeFileSync(f.file, f.log.replace(answer, "¿Preparo el animado de fin de año para el martes 29?"));
+    f.env.terminal = (...args) => { started.push(args); queueMicrotask(() => child.emit("spawn")); return child; };
+    const go = { startYes: true };
+    const off = await f.open();
+    assert.equal((await off.terminal(go)).status, 403);
+    f.env.startOnYes = true;
+    const a = await f.open(), b = await f.open();
+    assert.equal(a.state.startOnYes, true);
+    assert.equal((await a.terminal({ ...go, rev: "old" })).status, 409);
+    assert.equal((await a.terminal({ ...go, text: "--bad" })).status, 400);
+    assert.equal(started.length, 0);
+    const results = await Promise.all([a.terminal(go), a.terminal(go)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    assert.equal((await a.refresh()).terminalStarted, true);
+    assert.deepEqual(started, [[f.env.local[adapter.id], [adapter === claude ? "--resume" : "resume", id, "Sí"], { cwd: f.env.local.cwd, stdio: "inherit", shell: false }]]);
+    child.emit("close", 1);
+    assert.equal((await a.refresh()).sessions[0].resumeBlock, "check");
+    assert.equal((await f.open()).s.resumeBlock, "check");
+    assert.equal((await b.terminal(go)).status, 409);
+    assert.notEqual((await b.post()).result, "delivered");
+    assert.equal(started.length, 1);
+    assert.equal(f.calls.length, 0);
+  });
+
+  test(adapter.id + " cannot start Yes for two questions or for free text", async t => {
+    const f = fixture(t, adapter);
+    f.env.startOnYes = true;
+    f.env.terminal = () => { throw Error("must not start"); };
+    for (const message of ["Should I deploy? Should I delete the old site?", "What time should we start?",
+      "Should I deploy?\n\n## Should I delete the old site?", "Should I run " + "old tests ".repeat(55) + "and delete all files?"]) {
+      writeFileSync(f.file, f.log.replace(answer, message));
+      const a = await f.open();
+      assert.equal((await a.terminal({ startYes: true })).status, 409);
+    }
+  });
+
+  test(adapter.id + " replies from a trusted tree use the session folder, never a request path", async t => {
+    const f = fixture(t, adapter), { home, local } = f.env;
+    f.env.local = { ...localTools(null, "", home, [dirname(local.cwd)]), [adapter.id]: local[adapter.id] };
+    const { s, post } = await f.open();
+    assert.equal(s.reply, "now");
+    assert.equal((await post({ cwd: home, command: "other" })).result, "delivered");
+    assert.equal(f.calls[0].opts.cwd, local.cwd);
+    assert.equal(f.calls[0].cmd, local[adapter.id]);
+  });
+
+  test(adapter.id + " refuses a project replaced after the page opened", async t => {
+    const f = fixture(t, adapter), { home, local } = f.env;
+    f.env.local = { ...localTools(null, "", home, [dirname(local.cwd)]), [adapter.id]: local[adapter.id] };
+    const { s, post } = await f.open();
+    assert.equal(s.reply, "now");
+    renameSync(local.cwd, local.cwd + "-old");
+    mkdirSync(local.cwd);
+    assert.equal((await post()).error, "changed");
+    assert.equal(f.calls.length, 0);
+  });
+
+  test(adapter.id + " opens the selected native chat with no prompt, holds the turn and releases it on exit", async t => {
+    const f = fixture(t, adapter), child = new EventEmitter(), started = [];
+    f.env.terminal = (...args) => { started.push(args); queueMicrotask(() => child.emit("spawn")); return child; };
+    const a = await f.open(), b = await f.open();
+    assert.equal(a.state.terminalEnabled, true);
+    assert.equal((await a.terminal({ rev: "old" })).status, 409);
+    assert.equal((await a.terminal({ run: "old" })).status, 409);
+    assert.equal((await a.terminal({ id: "t3:" + id })).status, 400);
+    assert.equal(started.length, 0);
+    assert.equal((await a.terminal({ text, cwd: "elsewhere" })).status, 200);
+    assert.deepEqual(started[0], [f.env.local[adapter.id], [adapter === claude ? "--resume" : "resume", id], { cwd: f.env.local.cwd, stdio: "inherit", shell: false }]);
+    assert.equal((await a.terminal()).status, 409);
+    assert.equal((await b.terminal()).status, 409);
+    assert.notEqual((await b.post()).result, "delivered");
+    assert.equal(f.calls.length, 0);
+    assert.equal(started.length, 1);
+    child.emit("close", 0);
+    assert.equal((await a.post()).result, "delivered");
+  });
+
   test(adapter.id + " requires both flags, the exact folder and a current page", async t => {
     const f = fixture(t, adapter), { env } = f;
     assert.equal((await adapter.list({ ...env, local: undefined }))[0].reply, "none");
@@ -175,6 +281,67 @@ test("Claude checks for a live session again and refuses malformed activity data
   }
 });
 
+for (const pauseAt of ["thread/turns/list", "turn/start"]) {
+  test("a stop request only affects the owning CLI attempt at " + pauseAt, { timeout: 8000 }, async t => {
+    const started = Promise.withResolvers(), prefer = { Prefer: "respond-async" };
+    let active, kills = 0;
+    const f = fixture(t, codex, { pauseAt, paused: started.resolve, hold() { kills++; } });
+    const a = await f.open(), readOnly = await f.open(false);
+    assert.equal((await readOnly.cancel()).status, 403);
+    assert.equal((await a.cancel()).status, 404);
+    assert.equal(f.calls.length, 0);
+    try {
+      assert.deepEqual(await a.post({}, prefer), { result: "pending" });
+      active = await started.promise;
+      assert.equal((await a.cancel({}, { authorization: "Bearer wrong" })).status, 401);
+      assert.equal((await a.cancel({}, { origin: "https://example.invalid" })).status, 403);
+      for (const field of ["run", "rev", "id", "attempt"]) assert.notEqual((await a.cancel({ [field]: "other" })).status, 202);
+      assert.equal((await a.cancel({ pid: 1234 })).status, 400);
+      assert.deepEqual(await a.post({ attempt: "other-tab" }, prefer), { result: "pending" });
+      assert.equal((await (await a.receipt({}, prefer)).json()).canStop, true);
+      assert.equal((await (await a.receipt({ attempt: "other-tab" }, prefer)).json()).canStop, false);
+      assert.notEqual((await a.cancel({ attempt: "other-tab" })).status, 202);
+      assert.equal(kills, 0);
+      assert.equal((await a.cancel()).status, 202);
+      const receipt = await (await a.receipt()).json();
+      const early = pauseAt === "thread/turns/list";
+      assert.equal(receipt.detail, early ? "send_failed" : "check_thread_before_retry");
+      const current = (await a.refresh()).sessions[0];
+      assert.equal(current.reply, early ? "now" : "none");
+      if (!early) assert.equal(current.resumeBlock, "check");
+      assert.equal((await a.cancel()).status, 409);
+      assert.equal(kills, 1);
+      assert.equal(f.requests.filter(r => r.method === "turn/start").length, early ? 0 : 1);
+      assert.deepEqual(await a.post(), receipt);
+      assert.equal(f.calls.length, 1);
+      if (!early) assert.equal((await (await f.open()).post({ attempt: "again" })).detail, "check_thread_before_retry");
+    } finally { active?.emit("close", 1); }
+  });
+}
+
+test("a stop during the last read leaves the CLI unstarted and the receipt definite", async t => {
+  const f = fixture(t, claude), a = await f.open(), gate = Promise.withResolvers(), began = Promise.withResolvers();
+  const run = f.env.run;
+  f.env.run = async (...args) => { began.resolve(); await gate.promise; return run(...args); };
+  try {
+    assert.equal((await a.post({}, { Prefer: "respond-async" })).result, "pending");
+    await began.promise;
+    const rival = { attempt: "during-read", text: "Other tab" };
+    assert.equal((await a.post(rival, { Prefer: "respond-async" })).result, "pending");
+    assert.equal((await a.cancel()).status, 202);
+    const pending = await (await a.receipt({}, { Prefer: "respond-async" })).json();
+    assert.equal(pending.canStop, false);
+    assert.equal(pending.stopping, true);
+    gate.resolve();
+    assert.equal((await (await a.receipt()).json()).detail, "not_sent");
+    const waiting = await a.receipt({ attempt: rival.attempt });
+    assert.deepEqual(await waiting.json(), { error: "changed", detail: "not_sent" });
+    assert.equal(f.calls.length, 0);
+    await a.post({ attempt: "fresh-confirmation" });
+    assert.equal(f.calls.length, 1);
+  } finally { gate.resolve(); }
+});
+
 test("a long CLI turn frees the HTTP connection for state, reload and a competing tab", async t => {
   const turn = Promise.withResolvers(), prefer = { Prefer: "respond-async" };
   const f = fixture(t, claude, { result: turn.promise }), { post, receipt } = await f.open();
@@ -232,14 +399,21 @@ test("Claude requires the original session receipt and keeps print replies in th
 });
 
 test("Codex waits beyond setup time only after the new turn has started", async t => {
+  const cancel = globalThis.clearTimeout;
+  t.after(() => assert.equal(globalThis.clearTimeout, cancel, "HTTP cleanup must be able to cancel native timers"));
   const options = {}, f = fixture(t, codex, options);
   const [target] = await codex.list(f.env);
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  options.duringTurn = () => t.mock.timers.tick(180_000);
-  const result = await codex.send({ ...f.env, target }, id, text);
-  assert.equal(result.result, "delivered");
-  options.duringTurn = () => t.mock.timers.tick(30 * 60_000);
-  assert.equal((await codex.send({ ...f.env, target }, id, text)).detail, "check_thread_before_retry");
+  try {
+    options.duringTurn = () => t.mock.timers.tick(180_000);
+    const result = await codex.send({ ...f.env, target }, id, text);
+    assert.equal(result.result, "delivered");
+    options.duringTurn = () => t.mock.timers.tick(30 * 60_000);
+    assert.equal((await codex.send({ ...f.env, target }, id, text)).detail, "check_thread_before_retry");
+  } finally {
+    // Earlier HTTP clients can close while the fixture's asynchronous cleanup runs.
+    t.mock.timers.reset();
+  }
 });
 
 test("Codex releases no text to another thread, a working turn, unsafe settings or a changed log", async t => {
@@ -281,4 +455,159 @@ test("a command in the trusted project itself is never picked up as a local CLI"
   const exe = join(env.local.cwd, process.platform === "win32" ? "claude.exe" : "claude");
   writeFileSync(exe, "", { mode: 0o755 });
   assert.equal(localTools(env.local.cwd, env.local.cwd, env.home).claude, undefined);
+});
+
+test("a trusted tree excludes lookalike names, links outside it and bundled executables", async t => {
+  const f = fixture(t, claude), { home, local } = f.env;
+  const other = local.cwd.slice(0, -1), outside = join(home, "outside");
+  mkdirSync(other); mkdirSync(outside);
+  const exe = join(other, process.platform === "win32" ? "claude.exe" : "claude");
+  writeFileSync(exe, "", { mode: 0o755 });
+  assert.equal(localTools(null, other, home, [other]).claude, undefined);
+  const list = async () => (await claude.list(f.env))[0];
+  f.env.local = { ...localTools(null, "", home, [other]), claude: local.claude };
+  assert.equal((await list()).reply, "none");
+  const link = join(other, "link");
+  symlinkSync(outside, link, process.platform === "win32" ? "junction" : "dir");
+  writeFileSync(f.file, f.log.replaceAll(JSON.stringify(local.cwd), JSON.stringify(link)));
+  assert.equal((await list()).reply, "none");
+});
+
+test("a tree alias to the entire home is not a trusted project", t => {
+  const { env } = fixture(t, claude), alias = join(env.home, "alias");
+  symlinkSync(env.home, alias, process.platform === "win32" ? "junction" : "dir");
+  assert.throws(() => localTools(null, "", env.home, [alias]));
+});
+
+test("an interactive thread remains locked after a new turn completes", async t => {
+  const f = fixture(t, codex), child = new EventEmitter();
+  f.env.terminal = () => { queueMicrotask(() => child.emit("spawn")); return child; };
+  const a = await f.open();
+  assert.equal((await a.terminal()).status, 200);
+  appendFileSync(f.file, event("task_started", { turn_id: next }) + event("user_message", { message: "next" }) +
+    event("task_complete", { turn_id: next, last_agent_message: "Ready?" }));
+  const latest = (await codex.list(f.env))[0];
+  assert.equal(latest.reply, "now");
+  const { revisionOf } = await import("../src/state.js");
+  assert.equal((await a.post({ rev: revisionOf(latest) })).error, "changed");
+  assert.equal(f.calls.length, 0);
+  child.emit("close", 0);
+});
+
+for (const adapter of [codex, claude]) {
+  test(adapter.id + " print receipt or a failed signal cannot unlock a CLI chat before close", async t => {
+    let active, launched = 0;
+    const f = fixture(t, adapter, { hold(client) { active = client; } });
+    const terminal = new EventEmitter();
+    f.env.terminal = () => { launched++; queueMicrotask(() => terminal.emit("spawn")); return terminal; };
+    const run = f.env.run;
+    f.env.run = async (cmd, args, opts) => {
+      if (!args.includes("-p")) return run(cmd, args, opts);
+      active = new EventEmitter();
+      opts.onClient?.(active);
+      throw Error("stdin error, still alive");
+    };
+    try {
+      const first = await f.open(), receipt = await first.post();
+      if (adapter === codex) assert.equal(receipt.result, "delivered");
+      else assert.equal(receipt.detail, "check_thread_before_retry");
+      assert.ok(active);
+      appendFileSync(f.file, adapter === codex
+        ? event("task_started", { turn_id: next }) + event("user_message", { message: "Previous task" }) +
+          event("task_complete", { turn_id: next, last_agent_message: "Should I include the graph?" })
+        : f.claudeRow("user", { message: { content: "Previous task" } }) +
+          f.claudeRow("assistant", { uuid: next, message: { content: "Should I include the graph?", stop_reason: "end_turn" } }));
+      const other = await f.open();
+      assert.equal(other.s.reply, "now");
+      assert.notEqual(first.s.rev, other.s.rev);
+      assert.equal((await other.terminal()).status, 409, adapter.id);
+      assert.equal((await other.post()).detail, "not_sent", adapter.id);
+      assert.equal(launched, 0);
+      active.emit("close", 1);
+      assert.equal((await other.terminal()).status, 200);
+      assert.equal(launched, 1);
+    } finally { active?.emit("close", 1); terminal.emit("close", 0); }
+  });
+}
+
+test("a second server cannot resume the next turn of a still open interactive chat", async t => {
+  const f = fixture(t, codex), children = [];
+  f.env.startOnYes = true;
+  f.env.terminal = () => {
+    const child = new EventEmitter();
+    children.push(child); queueMicrotask(() => child.emit("spawn")); return child;
+  };
+  t.after(() => children.forEach(c => c.emit("close", 0)));
+  const a = await f.open();
+  assert.equal((await a.terminal({ startYes: true })).status, 200);
+  appendFileSync(f.file, event("task_started", { turn_id: next }) + event("user_message", { message: "Yes" }) +
+    event("task_complete", { turn_id: next, last_agent_message: "Should I include the graph?" }));
+  const b = await f.open();
+  assert.equal((await b.terminal({ startYes: true })).status, 409);
+  assert.equal((await b.post()).detail, "not_sent");
+  assert.equal(f.calls.length, 0);
+  assert.equal(children.length, 1);
+  children[0].emit("close", 0);
+  assert.equal((await b.terminal({ startYes: true })).status, 200);
+  assert.equal(children.length, 2);
+});
+
+test("parallel projects share a terminal but never share a conversation lock or an affirmative", async t => {
+  const f = fixture(t, claude), { home, local } = f.env, children = [], launches = [];
+  const other = join(home, "group", "two");
+  mkdirSync(other);
+  f.env.local = { ...localTools(null, "", home, [dirname(local.cwd)]), claude: local.claude };
+  writeFileSync(join(dirname(f.file), next + ".jsonl"), f.log.replaceAll(id, next).replaceAll(JSON.stringify(local.cwd), JSON.stringify(other)));
+  f.env.startOnYes = true;
+  f.env.terminal = (_, args, options) => {
+    const child = new EventEmitter();
+    launches.push([args, options.cwd]); children.push(child);
+    queueMicrotask(() => child.emit("spawn")); return child;
+  };
+  t.after(() => children.forEach(c => c.emit("close", 0)));
+  const a = await f.open(), b = await f.open();
+  const choices = a.state.sessions.map(({ id, rev }) => ({ id, rev, startYes: true }));
+  assert.equal(choices.length, 2);
+  const results = await Promise.all(choices.map(c => a.terminal(c)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const loser = choices[results.findIndex(r => r.status === 409)];
+  assert.equal((await b.terminal(loser)).status, 200);
+  assert.deepEqual(launches.sort((a, b) => a[0][1].localeCompare(b[0][1])), [
+    [["--resume", id, "Yes"], local.cwd], [["--resume", next, "Yes"], other],
+  ]);
+  assert.equal(f.calls.length, 0);
+});
+
+test("disconnect during the final check cancels Yes before spawn and leaves the turn free", { timeout: 10000 }, async t => {
+  const f = fixture(t, claude), child = new EventEmitter(), abort = new AbortController();
+  f.env.startOnYes = true;
+  let launches = 0;
+  f.env.terminal = () => { launches++; queueMicrotask(() => child.emit("spawn")); return child; };
+  t.after(() => child.emit("close", 0));
+  const a = await f.open(), run = f.env.run;
+  const entered = Promise.withResolvers(), resume = Promise.withResolvers(), done = Promise.withResolvers();
+  f.env.run = async (...args) => { entered.resolve(); await resume.promise; return run(...args); };
+  a.server.once("request", (_req, res) => {
+    res.once("close", () => resume.resolve());
+    const end = res.end;
+    res.end = function (...args) { done.resolve(); return end.apply(this, args); };
+  });
+  const pending = a.terminal({ startYes: true }, abort.signal);
+  await entered.promise;
+  abort.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  await done.promise;
+  assert.equal(launches, 0);
+  assert.equal((await a.terminal({ startYes: true })).status, 200);
+  assert.equal(launches, 1);
+});
+
+test("terminal needs an explicit opt-in, never starts without replies and releases failed spawns", async t => {
+  const f = fixture(t, claude);
+  assert.equal((await (await f.open()).terminal()).status, 403);
+  f.env.terminal = () => { throw Error("unavailable"); };
+  assert.equal((await (await f.open(false)).terminal()).status, 403);
+  const a = await f.open();
+  assert.equal((await a.terminal()).status, 503);
+  assert.equal((await a.post()).result, "delivered");
 });

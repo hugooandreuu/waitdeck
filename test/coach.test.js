@@ -14,6 +14,37 @@ const { assess, draft, sources } = globalThis.WaitdeckCoach;
 const now = Date.UTC(2026, 11, 27);
 const small = { size: "small", split: "separate", risk: "routine" };
 const big = { ...small, size: "large" };
+test("model examples are dated conditional references, never attached to a blocked or shared job", () => {
+  const { plan, checked } = globalThis.WaitdeckCoach;
+  assert.equal(checked, "2026-12-29");
+  for (const facts of [{ blocked: true }, { permission: true }, { near: true }, { collisions: ["a"] }])
+    assert.equal(plan(facts, assess(facts, big)), null);
+  assert.equal(plan({}, "clarify"), null);
+  for (const [mode, effort] of [["review", "high"], ["solo", "low"], ["parallel", "medium"], ["isolate", "medium"]]) {
+    const r = plan({ harness: "t3", modelId: "model-1" }, mode);
+    assert.equal(r.effort, effort);
+    assert.equal(r.examples.length, mode === "solo" ? 0 : 2);
+    assert.doesNotMatch(JSON.stringify(r), /model-1|rank|latencyMs/);
+    for (const entry of r.examples) {
+      assert.match(entry.url, /^https:\/\/(?:developers\.openai\.com|platform\.claude\.com)\//);
+      assert.ok(entry.input > 0 && entry.output > 0);
+    }
+  }
+  assert.equal(plan({ harness: "claude" }, "parallel").examples[0].name, "Claude Sonnet 5.6");
+  assert.equal(plan({ harness: "codex" }, "review").examples[0].name, "GPT-6.3 Astra");
+  for (const [harness, modelId] of [["t3", "gpt-5.4"], ["codex", "model-1"], ["claude", "model-2"]]) {
+    const solo = plan({ harness, modelId }, "solo");
+    assert.deepEqual(solo.examples, [], "keep the current model even when a family is identifiable");
+    assert.equal(solo.effort, "low");
+  }
+  assert.equal(assess({ review: 92 }, {}), "review");
+});
+test("only other affected thread titles explain the conflict, without any path lookup", () => {
+  const { peers } = globalThis.WaitdeckCoach;
+  const thread = (title, ...collisions) => ({ id: title, title, coach: { collisions } });
+  const a = thread("A", "1", "2");
+  assert.deepEqual(peers(a, [a, thread("B", "1", "2"), thread("C", "3"), thread("D", "2")]), ["B", "D"]);
+});
 const golden = [
   ["missing", {}, {}, "clarify"],
   ["risk alone", {}, { risk: "critical" }, "clarify"],
@@ -96,6 +127,16 @@ test("every supported language has all guide controls and a bounded localized ma
     const page = mapPage({ port: 39393, token: "k".repeat(43), lang });
     assert.ok(Buffer.byteLength(page) <= 60000, lang + " " + Buffer.byteLength(page));
   }
+});
+
+test("shared edits show the other thread even when it has a held queue and cannot take a draft", () => {
+  const map = buildMap({ sessions: demoSessions(now), now });
+  const threads = map.projects.flatMap(p => p.groups).flatMap(g => g.threads);
+  const zoom = threads.find(t => t.title.includes("double tap"));
+  const peer = threads.find(t => t.title.includes("keyboard navigation"));
+  assert.ok(zoom.coach.collisions.length);
+  assert.equal(peer.coach, undefined);
+  assert.deepEqual(globalThis.WaitdeckCoach.peers(zoom, threads), [peer.title]);
 });
 
 test("a second helper waiting on permission overrides an earlier input request", () => {

@@ -9,18 +9,21 @@ export const WEEK = 7 * 86_400_000;
 export const STALE = 2 * 86_400_000; // Claude Code and Codex do not say when you are done with a session
 export const UUID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
-export function run(cmd, args, { input, timeoutMs = 5_000, cwd, windowsVerbatimArguments = false, maxBytes = Infinity } = {}) {
+export function run(cmd, args, { input, timeoutMs = 5_000, cwd, windowsVerbatimArguments = false, maxBytes = Infinity, onClient } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd, windowsVerbatimArguments, windowsHide: true, shell: false,
       stdio: [input == null ? "ignore" : "pipe", "pipe", "pipe"] });
+    onClient?.(child);
     const stdout = [], stderr = [];
-    let timedOut = false;
+    let timedOut = false, inputFailed = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      try { child.kill("SIGKILL"); } catch { /* do not infer exit from a failed signal */ }
       child.stdin?.destroy();
       child.stdout.destroy();
       child.stderr.destroy();
+      // The lock still belongs to the child until close, even if the OS refuses both signals.
+      if (!child.killed && child.exitCode == null) resolve({ code: null, stdout: "", stderr: "", timedOut });
     }, timeoutMs);
     const collect = (parts, chunk) => {
       maxBytes -= chunk.length;
@@ -28,13 +31,17 @@ export function run(cmd, args, { input, timeoutMs = 5_000, cwd, windowsVerbatimA
     };
     child.stdout.on("data", (chunk) => collect(stdout, chunk));
     child.stderr.on("data", (chunk) => collect(stderr, chunk));
-    child.once("error", (error) => { clearTimeout(timer); reject(error); });
+    child.on("error", (error) => {
+      // Windows can emit error on a denied kill after a successful spawn.
+      // Only a failed launch is final. A live child still needs the deadline.
+      if (!child.pid) { clearTimeout(timer); reject(error); }
+    });
     child.once("close", (code) => {
       clearTimeout(timer);
-      resolve({ code: maxBytes < 0 ? null : code, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), timedOut });
+      resolve({ code: inputFailed || maxBytes < 0 ? null : code, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), timedOut });
     });
     if (child.stdin) {
-      child.stdin.on("error", (error) => { if (!["EPIPE", "ERR_STREAM_DESTROYED"].includes(error.code)) reject(error); });
+      child.stdin.on("error", (error) => { if (!["EPIPE", "ERR_STREAM_DESTROYED"].includes(error.code)) inputFailed = true; });
       child.stdin.end(input);
     }
   });

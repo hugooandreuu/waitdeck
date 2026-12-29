@@ -253,16 +253,54 @@ test("what cannot be noted is not sent, and an empty note lets nothing out", asy
   assert.equal(readFileSync(join(w.folder, mark), "utf8"), "");
 });
 
-test("a reply to a thread that was not interrupted, and a round that cannot send, write nothing", async (t) => {
+test("a round without permission writes nothing, even for an ordinary T3 thread", async (t) => {
   const w = world(t);
   w.rows = [thread("run-1", { state: "done" })];
-  const deck = await round(t, w);
-  assert.equal((await deck.send("one")).result, "delivered");
-  w.rows = [thread("run-2")];
   const readOnly = await round(t, w, { allowReplies: false });
+  assert.deepEqual(await readOnly.send("one"), { error: "replies_off" });
+  w.rows = [thread("run-2")];
   assert.deepEqual(await readOnly.send("two"), { error: "replies_off" });
   assert.throws(() => readdirSync(join(w.env.home, ".waitdeck")), { code: "ENOENT" });
+  assert.equal(w.sent.length, 0);
+});
+
+for (const state of ["done", "working"]) test("two servers and a restart cannot repeat a T3 " + state + " reply", async t => {
+  const w = world(t);
+  w.rows = [thread("run-1", { state, reply: state === "working" ? "queued" : "now" })];
+  const a = await round(t, w), b = await round(t, w);
+  const answer = { result: state === "working" ? "queued" : "delivered", detail: null };
+  w.outcome = async () => answer;
+  const results = await Promise.all([a.send("one"), b.send("two")]);
   assert.equal(w.sent.length, 1);
+  assert.equal(results.filter(r => r.result === answer.result).length, 1);
+  assert.equal(results.filter(r => r.detail === DOUBT).length, 1);
+  const restart = await round(t, w);
+  assert.equal((await restart.send("after-restart")).detail, DOUBT);
+  assert.equal((await restart.send("early-over", { over: "after-restart" })).detail, DOUBT);
+  assert.equal(w.sent.length, 1);
+  assert.equal((await restart.state()).turnReceipt, answer.result);
+  const files = readdirSync(w.folder);
+  assert.equal(files.length, 1);
+  assert.match(files[0], /^[\w-]{43}$/);
+  assert.equal(readFileSync(join(w.folder, files[0]), "utf8"), answer.result + " " + NOW);
+  w.rows[0].moment = ["new-message", "run-1", ["queued-question"]];
+  const moved = await round(t, w);
+  assert.equal((await moved.state()).turnReceipt, undefined);
+  assert.deepEqual(await moved.send("new-turn"), answer);
+  assert.equal(w.sent.length, 2);
+});
+
+test("cosmetic T3 changes keep the same confirmed turn locked, with or without a message id", async t => {
+  for (const moment of [undefined, ["message-1", "run-1", [], null, null, "message-1", null]]) {
+    const w = world(t);
+    w.rows = [thread("run-1", { state: "done", moment })];
+    assert.equal((await (await round(t, w)).send("a")).result, "delivered");
+    w.rows = [thread("run-1", { state: "done", moment, lastText: " It stopped. " })];
+    assert.equal((await (await round(t, w)).send("b")).detail, DOUBT);
+    assert.equal(w.sent.length, 1);
+    w.rows = [thread("run-2", { state: "done", moment })];
+    assert.equal((await (await round(t, w)).send("c")).result, "delivered");
+  }
 });
 
 test("a known failure allows a retry even with an accented home path", async (t) => {

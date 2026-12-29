@@ -28,7 +28,8 @@ test("what the public page and the READMEs show is in the repository", () => {
 });
 
 test("the map of the preview asks nobody, and its days move with the calendar", async () => {
-  const page = read("docs/preview/map.html"), at = Date.parse("2027-03-02T12:00:00Z");
+  const page = read("docs/preview/map.html");
+  let at = Date.parse("2027-03-02T12:00:00Z");
   assert.ok(!page.includes("await call(FEED"));
   class Clock extends Date { constructor(...a) { a.length ? super(...a) : super(at); } static now() { return at; } }
   const heard = {}, drawn = [];
@@ -36,6 +37,11 @@ test("the map of the preview asks nobody, and its days move with the calendar", 
   const world = { Date: Clock, navigator: { language: "en" }, addEventListener: (type, then) => { heard[type] = then; }, localStorage: { getItem: () => chosen }, langOf: (said) => said, draw: (whole) => { drawn.push([world.lang, whole]); } };
   vm.runInNewContext(page.match(/<script>([\s\S]*?)<\/script>/)[1], world);
   const map = (await world.WAITDECK_STILL()).json();
+  const rows = map.projects.flatMap(p => p.groups).flatMap(g => g.threads);
+  assert.ok(rows.length && rows.every(t => !t.command && !t.href && !t.resume), "a demo thread has no native action");
+  at += 3000;
+  assert.ok(JSON.stringify((await world.WAITDECK_STILL()).json()) === JSON.stringify(map),
+    "a background refresh must not replace the thread under a pointer on the demo");
   const talk = map.projects.flatMap((p) => p.groups).flatMap((g) => g.threads).find((t) => t.id === "talk");
   assert.match(talk.line, /2027-03-0\d/);
   // Another language chosen in the page around it: it draws again in its place.

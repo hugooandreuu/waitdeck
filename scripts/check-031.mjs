@@ -65,7 +65,14 @@ async function install(dir) {
       const folder = ["coach.js", "catalog.js"].includes(file) ? "src/core" : "ui";
       assert.equal(await r.text(), await readFile(join(root, folder, file), "utf8"), file);
     }
-    console.log("OK", installed, process.platform, process.version, "offline · demo · 7 / 4 · 401 · read-only");
+    const map = await get("/map.html");
+    assert.equal(map.status, 200);
+    const pageMap = await map.text();
+    assert.match(pageMap, /id="practice"/);
+    const scripts = [...pageMap.matchAll(/src="(demo-map-\d+\.js)"/g)];
+    const sources = await Promise.all(scripts.map(async ([, file]) => (await get("/" + file)).text()));
+    assert.ok(sources.some(code => code.includes("WaitdeckPractice.mount(")));
+    console.log("OK", installed, process.platform, process.version, "offline · demo · 7 / 4 · 401 · read-only · practice");
     const base = join(root, "evidence-local");
     await mkdir(base, { recursive: true });
     const output = await mkdtemp(join(base, "pilot-031-"));

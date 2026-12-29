@@ -1,0 +1,78 @@
+/* Fictional map only. A single decision at a time, in the same palette as the tree. */
+#practice, .pr-dialog { font-size: 16px; line-height: 1.45; overflow-wrap: anywhere }
+#practice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 18px 22px; background: var(--row); border-left: 4px solid var(--orange); margin: 0 0 24px }
+#practice > div { flex: 1 1 390px }
+#practice h2 { font: 700 22px/1.2 var(--big); margin-bottom: 4px }
+#practice p, .pr-note { font-size: 14px; color: var(--soft); max-width: 80ch }
+#practice a, .pr-dialog button, .pr-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; font-weight: 650 }
+#practice a, .pr-back { color: var(--text); text-decoration: underline; text-underline-offset: 4px }
+.pr-primary { padding: 12px 20px; background: var(--orange); color: #1b120b; border-radius: 6px; text-align: center }
+.pr-primary:enabled:hover { background: var(--peach) }
+.pr-primary:disabled { background: #2b2b2f; color: var(--soft); cursor: default }
+html:has(.pr-dialog[open]) { overflow: hidden }
+.pr-dialog { margin: auto; width: min(680px, calc(100% - 32px)); max-width: 100%; max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: #141416; overscroll-behavior: contain; --pad: clamp(16px, 4vw, 32px) }
+.pr-dialog::backdrop { background: #050505dc }
+.pr-top, .pr-bottom { display: flex; align-items: center; gap: 8px; justify-content: space-between }
+.pr-top { padding: 6px var(--pad); border-bottom: 1px solid var(--line); font-size: 14px; color: var(--soft) }
+.pr-back { flex-shrink: 0; max-width: 50%; text-align: right }
+.pr-dialog section { padding: 22px var(--pad) var(--pad) }
+.pr-dialog h2 { font: 700 clamp(22px, 4vw, 28px)/1.2 var(--big); letter-spacing: -.012em; text-wrap: pretty; outline: none }
+.pr-phase, .pr-flag { font-size: 14px; font-weight: 650; color: var(--orange); margin-bottom: 8px; font-variant-numeric: tabular-nums }
+.pr-files { margin: 18px 0 0; display: grid; gap: 4px; list-style: none; padding: 0 }
+.pr-files li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; font-size: 15px; padding: 8px 12px; background: #0c0c0e }
+.pr-files li span { flex-basis: 100px; color: var(--soft) }
+.pr-files code { font: 14px/1.6 Consolas, monospace; color: var(--text) }
+.pr-files small { margin-left: auto; color: var(--soft); font-size: 14px }
+.pr-files .pr-lines { color: var(--soft) }
+.pr-hint { color: var(--peach); text-decoration: underline; text-underline-offset: 4px; margin-top: 4px }
+.pr-advice { background: #281e16; border-left: 3px solid var(--orange); padding: 12px 16px; margin-top: 12px; font-size: 15px }
+.pr-advice strong, .pr-flag { display: block; margin-bottom: 4px }
+.pr-advice .pr-model { color: #dcc3af; margin-top: 6px; font-size: 14px }
+.pr-dialog fieldset { border: 0; padding: 0; min-width: 0; margin-top: 18px }
+.pr-dialog legend, .pr-dialog h3 { font-weight: 650; padding: 0 0 10px; font-size: 18px }
+.pr-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.pr-choices label { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 10px 12px; cursor: pointer; border: 1px solid #56565b; border-radius: 6px; background: var(--row) }
+.pr-choices label:hover { background: var(--raise) }
+.pr-choices label:has(:checked) { border-color: var(--orange); background: #382518 }
+.pr-choices label:has(:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px }
+.pr-choices input { flex: none; width: 18px; height: 18px; accent-color: var(--orange); cursor: pointer }
+.pr-bottom { margin-top: 20px; justify-content: flex-end }
+.pr-half button { margin-top: 24px }
+.pr-results table { width: 100%; margin: 14px 0; font-variant-numeric: tabular-nums; border-collapse: collapse; text-align: right; table-layout: fixed }
+.pr-results th, .pr-results td { padding: 8px 0 8px 6px; border-bottom: 1px solid var(--line) }
+.pr-results tr > :first-child { text-align: left; padding-left: 0; width: 38% }
+.pr-results thead th { font-size: 14px; color: var(--soft); vertical-align: bottom }
+.pr-results tbody tr:first-child td { font: 700 22px/1 var(--big); color: var(--orange) }
+.pr-note + .pr-note { margin-top: 6px }
+.pr-results h3 { margin-top: 24px }
+.pr-results details { border-top: 1px solid var(--line); padding-block: 4px }
+.pr-results summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; padding: 10px 0; min-height: 44px }
+.pr-results summary::after { content: "+"; color: var(--soft); margin-left: auto }
+.pr-results details[open] > summary::after { content: "−" }
+.pr-choice { font-size: 15px; color: var(--soft) }
+.pr-scenario, .pr-check { margin-block: 12px }
+.pr-check { color: var(--soft); font-size: 15px; max-width: 62ch }
+.pr-dialog .pr-advice summary { cursor: pointer; min-height: 44px; padding-block: 12px; color: var(--soft) }
+.pr-dialog .pr-advice details { margin-top: 6px; border-top: 1px solid var(--line); }
+.pr-right, .pr-wrong { font-weight: bold; color: var(--emerald) }
+.pr-wrong { color: var(--orange) }
+@media (max-width: 570px) {
+  #practice { padding: 9px 10px; gap: 6px 12px; margin-bottom: 14px; border-left-width: 2px; }
+  #practice h2 { font-size: 17px; }
+  #practice .pr-primary, #practice a { font-size: 14px; padding: 6px 10px; }
+  .pr-dialog { width: 100%; max-height: 100dvh; border: 0; border-radius: 0 }
+  .pr-top { padding-block: 0 }
+  .pr-dialog section { padding-top: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)) }
+  .pr-files { margin-top: 10px }
+  .pr-files li { padding: 5px 8px; font-size: 14px }
+  .pr-files li span { flex-basis: auto }
+  .pr-choices { grid-template-columns: 1fr; gap: 6px }
+  .pr-dialog fieldset, .pr-bottom { margin-top: 12px }
+  .pr-choices label { min-height: 46px; padding: 8px 10px }
+  .pr-dialog .pr-primary { width: 100% }
+  .pr-advice { padding: 9px 12px }
+  .pr-flag { display: inline; margin-right: 8px }
+  .pr-flag + strong { display: inline }
+  .pr-advice p { margin-top: 4px }
+  .pr-results table { font-size: 15px }
+}

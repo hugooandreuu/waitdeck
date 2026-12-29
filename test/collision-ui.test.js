@@ -71,6 +71,9 @@ test("same_file shows basename only, all editors (3+) with tool and mapped age, 
 
   const tray = p.find(".advice li.collision");
   assert.ok(tray, "collision item rendered in tray");
+  assert.ok(p.press("showAdvice"));
+  assert.ok(p.doc.activeElement === p.find("#adv"));
+  assert.equal(p.act("showAdvice").getAttribute("aria-controls"), "adv");
   assert.equal(tray.querySelector(".col-file")?.textContent, "billing.js");
   assert.doesNotMatch(tray.textContent, /private\/workspace/);
   assert.ok(tray.textContent.includes(en.oneWriter));

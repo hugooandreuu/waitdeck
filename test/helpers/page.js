@@ -68,11 +68,12 @@ export const tick = () => new Promise((ok) => setImmediate(ok));
 export const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 
 /** server(path, body) -> { status, json } or a promise of it; throwing is a dropped connection. */
-export function openPage({ server, demo, session = storage(), local = storage(), clipboard = async () => {}, lang, confirm, timer = setTimeout }) {
+export function openPage({ server, demo, snapshot, session = storage(), local = storage(), clipboard = async () => {}, lang, confirm, timer = setTimeout }) {
   const heard = {}, around = {}, scriptsAsked = [], doc = { nodeName: "#document", hidden: false, title: "", currentScript: { src: "http://127.0.0.1/i18n.js" }, execCommand: () => false };
   const el = (tag) => new Element(tag, doc);
   doc.createElement = el;
   doc.documentElement = el("html"); doc.documentElement.top = true;
+  if (snapshot) doc.documentElement.dataset.snapshot = "";
   doc.head = { append: (script) => scriptsAsked.push(script) }; // a language on its way: it arrives when the test says so
   doc.body = el("body"); doc.documentElement.append(doc.body);
   for (const id of ["app", "live"]) { const d = el("div"); d.setAttribute("id", id); doc.body.append(d); }

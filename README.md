@@ -17,6 +17,8 @@ It works with the T3 Code, Claude Code and Codex sessions you already have. No p
 
 To try **0.4.0-beta.1** on this branch, run `node bin/waitdeck.js --demo --port 0`. Filter the local demo by `tide-api` for four questions across two destinations, or by `orchard-shop` to see who edited `gallery.tsx`. All sessions are fictional.
 
+**To review just one message**, run `node bin/waitdeck.js --snapshot --port 0`. Paste only an authorized excerpt you have already redacted. The filter can miss sensitive information. This mode works in memory, with history readers and replies disabled. Reloading discards the draft. For an optional Windows copy, run `node scripts/portable.mjs install "%LOCALAPPDATA%\Waitdeck-local"` in Command Prompt from this checkout. Open `Waitdeck.cmd` for a private excerpt or `Demo.cmd` for fictional threads. Stop with Ctrl+C, then run `node scripts/portable.mjs rollback "%LOCALAPPDATA%\Waitdeck-local"` from the same checkout to remove the unmodified copy.
+
 ## Run it
 
 With [Node](https://nodejs.org) 22.15 or newer and Git:
@@ -65,10 +67,10 @@ node bin/waitdeck.js
 | | See sessions | Knows when it waits for a permission | Answer from Waitdeck |
 |---|---|---|---|
 | T3 Code | yes | yes | yes, with `--allow-replies` |
-| Claude Code | yes | yes, while the session is open | CLI with `--allow-replies --resume-here` |
-| Codex | yes | no | CLI with `--allow-replies --resume-here` |
+| Claude Code | yes | yes, while the session is open | CLI with `--allow-replies` and either `--resume-here` or `--resume-tree` |
+| Codex | yes | no | CLI with `--allow-replies` and either `--resume-here` or `--resume-tree` |
 
-### Reply in the same chat · 0.3.1 experimental
+### Reply in the same chat · experimental
 
 Filter by project, agent or search before pressing **Answer** or **A**. Status tabs only change the cards. If you copy part of a reply, the next round picks up the skipped questions and their drafts. “Copied” only means the reply reached the clipboard.
 
@@ -80,11 +82,21 @@ To use your own account, close the conversation in other windows first. In **the
 node /path/to/waitdeck/bin/waitdeck.js --allow-replies --resume-here
 ```
 
-The first flag enables T3 Code replies. The second adds supported Claude Code and Codex chats in that directory. Check the destination and confirm each send. This starts a new turn and may use quota or incur charges. Claude runs without tools and Codex uses a read-only sandbox. Continue in your terminal to request file changes.
+`--allow-replies` alone enables T3 Code replies. To use **one window for multiple projects**, run the following from any folder. Choose a trusted directory. This includes all its subprojects. Repeat `--resume-tree` for separate directories.
 
-While Claude Code or Codex responds, you can continue the round or go back to the board. Reloading the tab checks the pending attempt without sending the text again. If a turn reaches the 30-minute limit, check the original chat.
+```sh
+node /path/to/waitdeck/bin/waitdeck.js --allow-replies --resume-tree "/path/to/projects" --interactive --port 0
+```
 
-Only recent CLI chats with an identifiable completed turn qualify. A compatible executable must be on PATH or in `~/.local/bin` (a native `.exe` on Windows). Waitdeck cannot detect every open Codex window. If delivery is uncertain, check the original chat before pasting anything. Waitdeck blocks a second send to that turn even after restarting.
+- **Yes, start** starts work with one click. Replace `--interactive` with `--start-on-yes` to enable it. Check the project and the full message first. Waitdeck resumes the chat with Yes and the agent's usual tools. Respond to permission prompts in the terminal. Exit the chat to release the terminal.
+- This button appears for a single yes/no question without notes or pending drafts. Type any conditions first. With a keyboard, **Y** focuses the button and **Enter** activates it.
+- **Send** starts a restricted turn. Claude replies without tools and Codex uses a read-only sandbox. Any turn may use quota or incur charges.
+- **Copy and open in terminal** opens the selected chat in the terminal running Waitdeck. Check the project and chat before pasting your reply into the chat. The native client manages its usual tools and permissions. Exit the chat to release the terminal. Only one chat can use it at a time.
+- Omit both interactive modes to send replies only. When only copying is available, check the notice next to the question. Trusted folders control where you can reply. You can still see other projects.
+
+While Claude Code or Codex responds, you can continue the round or go back to the board. Reloading the tab checks the pending receipt. **Request stop** asks the local background client to exit. A message may already have arrived and any work already done remains. At the 30-minute limit or when you see **Check delivery**, check the original chat before pasting anything. Control interactive clients in their own terminal.
+
+Only recent CLI chats with an identifiable completed turn qualify. A compatible executable must be on PATH or in `~/.local/bin`. Windows supports native `.exe` files and the recognized npm package next to `claude.cmd` for Claude. Waitdeck runs the package executable or `cli.js` directly. Restart Waitdeck after a client update. Waitdeck cannot detect every open Codex window. An uncertain delivery blocks a second send to that turn even after restarting.
 
 When Waitdeck cannot know the state of a session it says "unknown". It does not guess.
 
@@ -95,6 +107,8 @@ Questions and urgency come from rules, not from a model. That makes it free, pri
 ## Decision guide
 
 Choose **Guide** next to a map thread, in an expanded card or during a round. Check what Waitdeck observed, then set the scope, dependencies and risk. The guide suggests a next step, explains when it could be wrong and says what remains unknown. Handle permissions in the original app.
+
+In the round, the guide sits below the reply. The original message stays visible while you edit the draft. Expand the delegation section to see who should do the work, with examples of models and effort settings when appropriate. Published API prices are for reference. Latency and quality require your own measurements. In the demo, open the map to practice eight fictional decisions.
 
 Edit and copy the draft. The map can also open a T3 thread or copy a resume command when available. The inbox and round can put the draft in the reply editor for review. Sending still needs the applicable opt-in and a separate action.
 

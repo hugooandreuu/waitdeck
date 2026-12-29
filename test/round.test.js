@@ -37,6 +37,147 @@ async function toReply(p, id, yes = "yes") {
 const gate = () => { let free; const wait = new Promise((ok) => { free = ok; }); return { wait, free }; };
 const A = () => make("alpha", "Ready. Should I deploy alpha?"), B = () => make("beta", "Ready. Should I deploy beta?");
 
+test("the round explains why a native project is copy-only instead of offering a dead send", async () => {
+  for (const [resumeBlock, expected] of [["folder", /--resume-tree/], ["active", /cierra/i], ["tool", /CLI/i]]) {
+    const id = "claude:alpha", p = await world({ ...A(), id, harness: "claude", reply: "none", resumeBlock }).open();
+    p.elsewhere("es");
+    p.press("round", id); p.press("pick", "yes");
+    assert.match(p.find(".hint").textContent, expected);
+    assert.equal(p.act("terminal"), undefined);
+    assert.deepEqual(p.sent(), []);
+  }
+});
+
+test("one explicit Yes starts the selected chat without confirmation, copy or a normal send", async () => {
+  const id = "claude:alpha", w = world({ ...A(), id, harness: "claude" });
+  const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true, startOnYes: true };
+  const copies = [], prompts = [];
+  w.server = path => {
+    if (path === "api/state") return { json: state };
+    state.terminalId = id; state.terminalKey = "mine"; state.terminalStarted = true;
+    return { json: { opened: true, terminalKey: "mine" } };
+  };
+  const p = await w.open({ confirm: x => prompts.push(x), clipboard: async x => copies.push(x) });
+  p.elsewhere("es"); p.press("round", id); p.wait(1000);
+  assert.match(p.act("startYes").textContent, /Sí, empezar/);
+  assert.match(p.find("#rq").textContent, /Ready\./);
+  p.press("startYes"); p.press("startYes", undefined, 2); await settle();
+  assert.deepEqual(p.calls.filter(([path]) => path !== "api/state"), [["api/terminal", { id, rev: state.sessions[0].rev, run: "one", startYes: true }]]);
+  assert.deepEqual(copies, []); assert.deepEqual(prompts, []);
+  assert.doesNotMatch(p.find(".changed").textContent, /pega/i);
+  assert.equal(p.act("startYes"), undefined);
+  assert.equal(p.act("pick"), undefined);
+});
+
+test("a second question hidden in Markdown or a clipped condition disables immediate work", async () => {
+  for (const lastText of ["Should I deploy?\n\n## Should I delete the old site?", "Should I run " + "old tests ".repeat(55) + "and delete all files?"]) {
+    const id = "claude:alpha", w = world({ ...A(), id, harness: "claude", lastText });
+    const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true, startOnYes: true };
+    const p = await w.open({ server: () => ({ json: state }) });
+    p.press("round", id); p.wait(1000);
+    assert.ok(p.act("pick", "yes"));
+    assert.equal(p.act("startYes"), undefined);
+  }
+});
+
+test("the Yes shortcut focuses the explicit start button and only Enter submits it", async () => {
+  const id = "codex:alpha", w = world({ ...A(), id, harness: "codex" });
+  const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true, startOnYes: true };
+  const p = await w.open({ server: path => path === "api/state" ? { json: state } : { status: 409, json: { error: "changed" } } });
+  p.press("round", id); p.wait(1000); p.key("y"); p.key("y", { repeat: true });
+  const posts = () => p.calls.filter(([path]) => path !== "api/state");
+  assert.deepEqual(posts(), []);
+  p.key("Enter"); await settle();
+  assert.deepEqual(posts(), [["api/terminal", { id, rev: state.sessions[0].rev, run: "one", startYes: true }]]);
+  assert.match(p.find(".hint").textContent, /check/i);
+});
+
+test("a note, an occupied terminal or a changed turn never gets a one-click Yes", async () => {
+  const id = "codex:alpha", w = world({ ...A(), id, harness: "codex" });
+  const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true, startOnYes: true };
+  w.server = () => ({ json: state });
+  const p = await w.open();
+  p.press("round", id); p.wait(1000);
+  assert.ok(p.act("startYes"));
+  p.type("#ra", "only in staging"); assert.equal(p.act("startYes"), undefined);
+  p.press("pick", "yes"); assert.match(p.find(".preview-out").textContent, /only in staging/);
+  p.type("#ra", ""); state.terminalId = "claude:other"; await p.poll();
+  assert.equal(p.act("startYes"), undefined);
+  state.terminalId = null; state.sessions[0].rev = "later"; await p.poll();
+  assert.equal(p.act("startYes"), undefined);
+  assert.deepEqual(p.calls.filter(([path]) => path !== "api/state"), []);
+});
+
+test("opening a native terminal copies the exact reply but never posts its text or marks it sent", async () => {
+  for (const round of [true, false]) {
+    const id = "claude:alpha", w = world({ ...A(), id, harness: "claude", cwd: "/work/trusted" });
+    const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true };
+    const prompts = [], copies = [];
+    const p = await w.open({ server: path => {
+      if (path === "api/state") return { json: state };
+      assert.equal(path, "api/terminal");
+      state.terminalId = id;
+      state.terminalKey = "opening";
+      return { json: { opened: true, terminalKey: state.terminalKey } };
+    }, confirm: q => { prompts.push(q); return prompts.length > 1; }, clipboard: async text => copies.push(text) });
+    if (round) { await toReply(p, id); p.type("#ra", "only in staging"); }
+    else { p.press("toggle", id); p.type(".reply textarea", "Yes. only in staging"); }
+    assert.ok(p.press("terminal")); await settle();
+    assert.deepEqual(copies, []);
+    assert.match(prompts[0], /\/work\/trusted/);
+    assert.ok(p.press("terminal")); await settle();
+    assert.deepEqual(copies, ["Yes. only in staging"]);
+    assert.deepEqual(p.calls.filter(([path]) => path === "api/terminal"), [["api/terminal", { id, rev: state.sessions[0].rev, run: "one" }]]);
+    assert.equal(p.act("terminal"), undefined);
+    assert.match(p.text(), /paste/i);
+    assert.deepEqual(p.sent(), []);
+  }
+});
+
+test("clipboard denial shows the full manual reply only on the tab that opened the terminal", async () => {
+  const id = "codex:alpha", w = world({ ...A(), id, harness: "codex" });
+  const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true };
+  w.server = path => {
+    if (path === "api/state") return { json: state };
+    state.terminalId = id;
+    state.terminalKey = "mine";
+    return { json: { opened: true, terminalKey: "mine" } };
+  };
+  const p = await w.open({ confirm: () => true, clipboard: async () => { throw Error("blocked"); } });
+  const q = await w.open();
+  await toReply(p, id); await toReply(q, id);
+  p.type("#ra", "only in staging"); p.press("terminal"); await settle(); await q.poll();
+  assert.equal(p.find(".changed textarea").value, "Yes. only in staging");
+  assert.equal(q.find(".changed textarea"), null);
+  assert.doesNotMatch(q.find(".changed").textContent, /paste/i);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a second tab denied the terminal cannot overwrite the first project's clipboard", async () => {
+  const id = "claude:alpha", w = world({ ...A(), id, harness: "claude" });
+  let clipboard = "First project";
+  const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true };
+  const p = await w.open({ confirm: () => true, clipboard: async t => { clipboard = t; },
+    server: path => path === "api/state" ? { json: state } : { status: 409, json: { error: "changed" } } });
+  await toReply(p, id);
+  p.press("terminal"); await settle();
+  assert.equal(clipboard, "First project");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("an old card draft can be reviewed and opened on a second explicit click", async () => {
+  const id = "claude:alpha", w = world({ ...A(), id, harness: "claude" });
+  const p = await w.open({ confirm: () => true, server: path => path === "api/state" ?
+    { json: { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true } } : { json: { opened: true } } });
+  p.press("toggle", id); p.type(".reply textarea", "Old draft");
+  w.sessions[0].lastText = "Are you sure?";
+  await p.poll();
+  p.press("terminal"); await settle();
+  assert.equal(p.calls.filter(([path]) => path === "api/terminal").length, 0);
+  p.wait(1200); p.press("terminal"); await settle();
+  assert.equal(p.calls.filter(([path]) => path === "api/terminal").length, 1);
+});
+
 test("resuming a CLI chat requires a separate confirmation from a card and from a round", async () => {
   for (const harness of ["claude", "codex"]) for (const round of [false, true]) {
     const id = harness + ":alpha", s = { ...A(), id, harness, cwd: "/work/trusted" };
@@ -117,7 +258,7 @@ test("several pending receipts keep a card locked until completion without resub
     server: path => {
       if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
       if (path === "api/receipt" && ++checks > 2) return { json: { result: "delivered" } };
-      return { status: 202, json: { result: "pending" } };
+      return { status: 202, json: { result: "pending", canStop: false } };
     },
   });
   p.press("toggle", id);
@@ -125,6 +266,7 @@ test("several pending receipts keep a card locked until completion without resub
   p.submit(".reply"); await settle();
   for (let n = 1; n <= 2; n++) {
     assert.equal(checks, n);
+    assert.ok(!p.act("stopClient", id), "a waiting tab cannot stop another tab's client");
     assert.ok(p.find(".reply textarea").hasAttribute("readonly"));
     assert.equal(p.find(".reply textarea").value, "Keep this until delivered");
     p.submit(".reply"); ticks.shift()(); await settle();
@@ -132,6 +274,59 @@ test("several pending receipts keep a card locked until completion without resub
   assert.equal(p.sent().length, 1);
   assert.equal(p.find(".reply textarea").value, "");
   assert.equal(ticks.length, 0);
+});
+
+test("stopping an owned CLI client asks first, sends only its receipt key and never resends", async () => {
+  const id = "claude:alpha", w = world({ ...A(), harness: "claude", id }), ticks = [];
+  let accept = false, finish = false;
+  const p = await w.open({ confirm: msg => !/stop/i.test(msg) || accept,
+    timer: (fn, ms) => ms === 2500 ? ticks.push(fn) : setTimeout(fn, ms),
+    server: path => {
+      if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
+      if (path === "api/receipt" && finish) return { json: { result: "failed", detail: "check_thread_before_retry" } };
+      return { status: 202, json: { result: "pending", canStop: true } };
+    },
+  });
+  p.press("toggle", id);
+  p.type(".reply textarea", "Private draft"); p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 1);
+  const stops = () => p.calls.filter(([url]) => url === "api/cancel");
+  assert.ok(p.press("stopClient", id)); assert.equal(stops().length, 0);
+  accept = true;
+  assert.ok(p.press("stopClient", id)); await settle();
+  p.press("stopClient", id);
+  const [{ attempt, rev, run }] = p.sent();
+  assert.deepEqual(stops(), [["api/cancel", { id, attempt, rev, run }]]);
+  finish = true; ticks.shift()(); await settle();
+  assert.equal(p.sent().length, 1);
+  assert.ok(!p.act("stopClient", id));
+  assert.ok(p.act("cardArrived", id));
+});
+
+test("a single dropped receipt keeps the stop control and only retries the receipt", async () => {
+  const id = "codex:alpha", w = world({ ...A(), harness: "codex", id }), ticks = [];
+  let checks = 0;
+  const p = await w.open({ confirm: () => true,
+    timer: (fn, ms) => ms === 2500 ? ticks.push(fn) : setTimeout(fn, ms),
+    server: path => {
+      if (path === "api/state") return { json: stateOf(w.sessions, { run: "one" }) };
+      if (path === "api/receipt") {
+        if (++checks === 2) throw Error("socket reset");
+        if (checks > 2) return { json: { result: "delivered" } };
+      }
+      return { status: 202, json: { result: "pending", canStop: true } };
+    },
+  });
+  p.press("toggle", id);
+  p.type(".reply textarea", "One draft"); p.submit(".reply"); await settle();
+  assert.ok(p.act("stopClient", id));
+  ticks.shift()(); await settle();
+  assert.ok(p.act("stopClient", id));
+  ticks.shift()(); await settle();
+  assert.equal(checks, 3);
+  assert.equal(p.sent().length, 1);
+  assert.ok(!p.act("stopClient", id));
+  assert.equal(p.find(".reply textarea").value, "");
 });
 
 test("a pending CLI response is checked without resending the text, even after reload", async () => {
@@ -166,6 +361,43 @@ test("a CLI confirmed before a server restart is not sent on the replacement run
   p.press("deliver"); await settle();
   assert.equal(p.sent().length, 0);
   assert.match(p.find(".preview-out").textContent, /Yes/);
+});
+
+test("after a stop the card and the round offer the exact local copy, never another CLI launch", async () => {
+  const s = { ...A(), harness: "claude", id: "claude:alpha" }, w = world(s), copied = [];
+  const state = stateOf([s]);
+  const p = await w.open({ confirm: () => true, clipboard: async txt => copied.push(txt),
+    server: (path, body) => path === "api/state" ? { json: state } : w.onSend(body) });
+  w.onSend = async () => ({ json: { result: "failed", detail: "check_thread_before_retry" } });
+  await toReply(p, s.id);
+  p.press("deliver"); await settle();
+  p.press("leave"); p.wait(1000);
+  assert.match(p.find(".card .head").textContent, /Check delivery/);
+  assert.match(p.find(".sign").textContent, /Check delivery/);
+  p.press("toggle", s.id);
+  assert.ok(!p.act("cardAbsent"));
+  assert.ok(!p.find(".reply .send"));
+  assert.ok(p.press("copyHeld", s.id)); await settle();
+  assert.deepEqual(copied, ["Yes"]);
+  Object.assign(state.sessions[0], { resumeBlock: "check", reply: "none" });
+  await p.poll();
+  assert.ok(p.act("cardArrived", s.id));
+  assert.ok(!p.act("cardAbsent"));
+  assert.ok(p.press("round", s.id)); p.wait(1000);
+  assert.match(p.find("#rq").textContent, /Check delivery/);
+  assert.ok(p.act("arrived"));
+  assert.ok(!p.act("absent"));
+  assert.ok(p.press("copyHeld", s.id)); await settle();
+  assert.deepEqual(copied, ["Yes", "Yes"]);
+  assert.equal(p.find(".q textarea").value, "Yes");
+  assert.ok(!p.act("deliver") && !p.act("startYes") && !p.act("terminal"));
+  p.key("Enter", { ctrlKey: true }); await settle();
+  assert.equal(p.sent().length, 1);
+  state.sessions[0].rev = "different-held-turn";
+  await p.poll();
+  assert.ok(!p.act("arrived"));
+  assert.ok(!p.act("copyHeld"), "do not offer the previous text alongside a different held turn");
+  assert.deepEqual(copied, ["Yes", "Yes"]);
 });
 
 test("a dropped CLI request never offers to start another turn automatically", async () => {
@@ -628,7 +860,7 @@ test("answers without a question stay until the person discards them, whatever h
 
 test("in German the round speaks German, J answers yes, and the reply still speaks the agent's language", async () => {
   const w = world(A()), p = await w.open({ lang: "de" });
-  assert.match(p.text(), /1 Frage · 1 Ziel/);
+  assert.match(p.text(), /1 Frage · 1 Thread/);
   p.press("round", "t3:alpha"); p.key("j"); p.wait(1000);
   assert.match(p.find(".preview-out").textContent, /Yes/);
 });
@@ -825,9 +1057,216 @@ test("a question after a long block of code is answered in its own language, not
   assert.equal(p.sent()[0].text, "Sí");
 });
 
+test("a suggestion opens next to the original message and preserves the pick, note and focus on close", async () => {
+  const p = await world(A(), B()).open();
+  p.elsewhere("es");
+  p.press("round", "t3:alpha");
+  p.press("pick", "no");
+  p.type("#ra", "Espera al lunes");
+  const area = p.find("#ra");
+  assert.ok(p.press("guide"));
+  assert.equal(p.act("guide").getAttribute("aria-expanded"), "true");
+  assert.equal(p.act("full").getAttribute("aria-expanded"), "true");
+  assert.match(p.find(".whole .answer").textContent, /Ready\. Should I deploy alpha/);
+  assert.match(p.find(".whole mark")?.textContent ?? "", /Should I deploy alpha/);
+  assert.match(p.find(".guide textarea").value, /si digo que sí/i);
+  assert.ok(p.find(".guide details .guide-fields"));
+  const edit = p.find(".guide textarea");
+  edit.value = "Antes comprueba los logs";
+  edit.listeners.input();
+  await p.poll();
+  p.act("pick", "no").focus();
+  p.key("Escape");
+  assert.ok(!p.find(".guide") && !p.find(".whole"));
+  assert.ok(p.doc.activeElement === p.act("guide"));
+  assert.equal(p.act("pick", "no").getAttribute("aria-pressed"), "true");
+  assert.ok(p.find("#ra") === area);
+  assert.equal(area.value, "Espera al lunes");
+  p.press("full");
+  p.press("guide");
+  assert.equal(p.find(".guide textarea").value, "Antes comprueba los logs");
+  p.press("guide");
+  assert.ok(p.find(".whole"), "the person had already opened the message");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("changing language updates an open suggestion but preserves custom wording and a stale lock", async () => {
+  const s = A(), w = world(s), p = await w.open();
+  p.press("round", s.id);
+  p.press("guide");
+  p.elsewhere("es");
+  assert.match(p.find(".guide h2").textContent, /Borrador/);
+  assert.match(p.find(".guide textarea").value, /si digo que sí/);
+  const editor = p.find(".guide textarea");
+  editor.value = "Lo reviso mañana";
+  editor.listeners.input();
+  editor.focus();
+  p.elsewhere("en");
+  assert.ok(p.doc.activeElement === p.find(".guide textarea"));
+  assert.equal(p.find(".guide textarea").value, "Lo reviso mañana");
+  assert.equal(p.find(".guide-actions button").textContent, "Use in reply");
+  w.sessions = [{ ...s, moment: "moved" }];
+  await p.poll();
+  p.elsewhere("es");
+  assert.equal(p.find(".guide-actions button").disabled, true);
+  assert.match(p.find(".guide-warning").textContent, /hilo/);
+  assert.equal(p.find(".guide textarea").value, "Lo reviso mañana");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("the editable guide attributes effort and reference prices without putting them in a reply", async () => {
+  const p = await world({ ...A(), modelId: "gpt-5.4-mini" }).open();
+  p.press("round", "t3:alpha");
+  p.press("guide");
+  assert.equal(p.find(".guide-plan"), null);
+  const fields = p.doc.body.querySelectorAll(".guide-fields select");
+  for (const [i, v] of ["large", "separate", "routine"].entries()) { fields[i].value = v; fields[i].listeners.change(); }
+  const plan = () => p.find(".guide-plan").textContent;
+  assert.match(plan(), /medium/);
+  assert.match(plan(), /GPT-5.4 mini/);
+  assert.match(plan(), /0.75 \/ 4.5/);
+  assert.match(plan(), /2026-12-29/);
+  assert.match(plan(), /Latency unmeasured/);
+  assert.equal(p.find(".guide-plan a").referrerPolicy, "no-referrer");
+  fields[2].value = "critical";
+  fields[2].listeners.change();
+  assert.match(plan(), /Independent reviewer/);
+  assert.match(plan(), /high/);
+  assert.doesNotMatch(p.find(".guide textarea").value, /GPT-|Claude|USD|https:|quota/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a muted conflict stays in the recommendation even when the user requests independent work", async () => {
+  const live = { state: "working", edits: [{ path: "/demo/app.ts", at: iso(2) }] };
+  const p = await world(make("writer", "", live), make("peer", "", live)).open();
+  p.press("reveal", "t3:writer");
+  p.press("guide", "t3:writer");
+  assert.ok(p.find(".guide"));
+  const fields = p.doc.body.querySelectorAll(".guide-fields select");
+  for (const [i, v] of ["large", "separate", "routine"].entries()) { fields[i].value = v; fields[i].listeners.change(); }
+  const mute = p.doc.body.querySelectorAll(".guide button").find(b => b.textContent.includes("Mute"));
+  assert.ok(mute);
+  mute.focus();
+  mute.click();
+  assert.ok(p.doc.activeElement.isConnected, "mute keeps focus on its replacement");
+  assert.equal(p.find(".guide-fields").hidden, true, "scope choices cannot override an observed conflict");
+  assert.match(p.find(".guide textarea").value, /Pause parallel edits/);
+  assert.match(p.find(".guide").textContent, /peer/);
+  assert.doesNotMatch(p.find(".guide textarea").value, /peer|app.ts/);
+  assert.equal(p.find(".guide-plan"), null);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("tailoring the suggestion survives closing this question without overwriting an edit", async () => {
+  const p = await world(A(), B()).open();
+  p.press("round", "t3:alpha");
+  p.press("guide");
+  const selects = () => p.doc.body.querySelectorAll(".guide-fields select");
+  const choose = (field, value) => { field.value = value; field.listeners.change(); };
+  choose(selects()[1], "shared");
+  assert.match(p.find(".guide textarea").value, /Pause parallel edits/);
+  p.press("guide");
+  p.press("guide");
+  assert.equal(selects()[1].value, "shared");
+  assert.match(p.find(".guide textarea").value, /Pause parallel edits/);
+  const draft = p.find(".guide textarea");
+  draft.value = "Just read the diff";
+  draft.listeners.input();
+  p.press("guide");
+  p.press("guide");
+  assert.equal(p.doc.body.querySelectorAll(".guide-links a").length, 2);
+  choose(selects()[1], "unknown");
+  assert.equal(p.find(".guide textarea").value, draft.value);
+  p.press("jump", "1");
+  p.press("guide");
+  assert.equal(selects()[1].value, "unknown");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("one navigation entry per thread, with separate suggestion drafts on either side of a jump", async () => {
+  const p = await world(A(), B()).open();
+  p.press("round", "t3:alpha");
+  assert.equal(p.doc.body.querySelectorAll("[data-act=jump]").length, 2);
+  assert.equal(p.act("jump", "0").getAttribute("aria-current"), "step");
+  assert.match(p.act("jump", "1").textContent, /T3 Code/);
+  assert.equal(p.act("threads").getAttribute("aria-expanded"), "false");
+  p.press("guide");
+  const draft = p.find(".guide textarea");
+  draft.value = "Only for alpha";
+  draft.listeners.input();
+  p.press("threads");
+  assert.equal(p.act("threads").getAttribute("aria-expanded"), "true");
+  p.press("jump", "1");
+  assert.equal(p.act("threads").getAttribute("aria-expanded"), "false");
+  assert.equal(p.act("guide").getAttribute("aria-expanded"), "false");
+  assert.ok(!p.find(".guide") && !p.find(".whole"));
+  p.press("guide");
+  assert.notEqual(p.find(".guide textarea").value, "Only for alpha");
+  assert.match(p.find(".whole").textContent, /beta/);
+  p.press("jump", "0");
+  p.press("guide");
+  assert.equal(p.find(".guide textarea").value, "Only for alpha");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("advancing within one thread resets the guide and keeps the new editor attached to its question", async () => {
+  const p = await world(make("two", "1. Should I deploy?\n2. Should I clear cache?")).open();
+  p.press("round");
+  p.press("pick", "yes");
+  p.press("guide");
+  p.press("confirm");
+  assert.match(p.find("#rq").textContent, /clear cache/);
+  assert.equal(p.act("guide").getAttribute("aria-expanded"), "false");
+  assert.ok(!p.find(".guide") && !p.find(".whole"));
+  p.press("full");
+  assert.equal(p.find(".whole mark")?.textContent, "Should I clear cache?");
+  p.press("full");
+  p.press("pick", "no");
+  p.press("confirm");
+  const reply = p.find(".reply2 textarea");
+  const complete = reply.value;
+  p.press("guide");
+  assert.ok(p.find(".reply2 .whole"));
+  p.press("guide");
+  assert.equal(p.find(".reply2 textarea").value, complete);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("using a suggestion must not silently erase a pick, even with no note", async () => {
+  for (const pick of ["yes", "no", "0"]) {
+    const s = pick === "0" ? make("alpha", "Which cache?\n- Local\n- Shared") : A();
+    const prompts = [];
+    const p = await world(s).open({ confirm: text => { prompts.push(text); return false; } });
+    p.elsewhere("es");
+    p.press("round", s.id);
+    assert.ok(p.press("pick", pick));
+    p.press("guide");
+    const proposal = p.find(".guide textarea");
+    p.find(".guide-actions button").click();
+    assert.match(prompts[0] ?? "", /opción/);
+    assert.equal(p.act("pick", pick).getAttribute("aria-pressed"), "true");
+    assert.ok(p.find(".guide textarea") === proposal);
+    assert.equal(p.find("#ra").value, "");
+    assert.deepEqual(p.sent(), []);
+  }
+});
+
+test("guidance for a thread with several questions covers the whole message and avoids guessing an answer", async () => {
+  const s = make("alpha", "Which cache?\n- Local\n- Shared\n\nShould I deploy now?");
+  const p = await world(s).open();
+  p.press("toggle", s.id);
+  p.press("guide", s.id);
+  assert.match(p.find(".guide textarea").value, /each question/i);
+  assert.doesNotMatch(p.find(".guide textarea").value, /deploy|local|shared/i);
+  p.press("round", s.id);
+  p.press("guide", s.id);
+  assert.match(p.find(".guide textarea").value, /options/i);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("guide edits cannot submit, inject a question or carry a previous Yes into the answer", async () => {
   const s = make("alpha", "Ready. Should I deploy alpha?"), w = world(s);
-  const p = await w.open();
+  const p = await w.open({ confirm: () => true });
   assert.ok(p.press("round", s.id));
   p.press("pick", "yes");
   assert.ok(p.press("guide"));
@@ -850,6 +1289,36 @@ test("guide edits cannot submit, inject a question or carry a previous Yes into 
   assert.equal(p.sent().length, 1);
   assert.equal(p.sent()[0].text, "Check the logs");
   assert.equal(p.sent()[0].rev, stateOf([s]).sessions[0].rev);
+});
+
+test("the thread suggestion shares the action row with Send but its editor stays outside the form", async () => {
+  const s = A(), p = await world(s).open();
+  p.press("toggle", s.id);
+  const trigger = p.act("guide", s.id);
+  assert.ok(trigger?.closest("form") && trigger.parentNode.querySelector(".send"));
+  assert.equal(trigger.getAttribute("type"), "button");
+  p.press("guide", s.id);
+  const area = p.find(".guide textarea");
+  assert.ok(area && !area.closest("form"));
+  area.focus();
+  p.key("Enter");
+  await p.poll();
+  assert.ok(area === p.find(".guide textarea"));
+  assert.deepEqual(p.sent(), []);
+});
+
+test("opening a suggestion in the inbox brings the latest message back into view without changing the draft", async () => {
+  const s = A(), p = await world(s).open();
+  p.press("toggle", s.id);
+  p.type(".reply textarea", "Not yet");
+  p.press("turn");
+  assert.ok(!p.find(".convo .answer"));
+  p.press("guide");
+  assert.match(p.find(".convo .answer")?.textContent ?? "", /Should I deploy alpha/);
+  assert.equal(p.find(".reply textarea").value, "Not yet");
+  p.press("guide");
+  assert.equal(p.find(".reply textarea").value, "Not yet");
+  assert.deepEqual(p.sent(), []);
 });
 
 test("card guide preserves an existing draft on cancel and blocks reuse after revision", async () => {
@@ -924,7 +1393,8 @@ test("todo requests show no fake Done option, focus the answer box, and send dir
   assert.doesNotMatch(p.find(".shortcuts").textContent, /1 Done/);
   assert.ok(p.act("deliver").hasAttribute("disabled"), "send CTA stays disabled while empty");
   assert.ok(p.find(".q-head [data-act=full]"), "full message toggle sits in the card header");
-  assert.ok(p.find(".q-head [data-act=guide]"), "guide trigger sits in the card header");
+  assert.ok(!p.find(".q-head [data-act=guide]"));
+  assert.ok(p.find(".ans [data-act=guide]"), "suggestion belongs to the reply editor");
   p.type("#ra", "Sí, borra los 73 perfiles y apaga Playwright");
   assert.ok(!p.act("deliver").hasAttribute("disabled"));
   p.wait(1000);
@@ -1030,11 +1500,11 @@ test("jumping ahead never finishes the round with untouched agents behind", asyn
   assert.ok(p.find(".over"));
 });
 
-test("top track tabs and upcoming pile jump directly to another pending agent", async () => {
+test("the thread list jumps directly to another pending agent", async () => {
   const w = world(A(), B(), make("gamma", "Ready. Should I deploy gamma?")), p = await w.open();
   p.press("round", "t3:alpha");
   assert.match(p.find(".q .who2 strong").textContent, /^alpha$/);
-  assert.ok(p.press("jump", "2"), "jumping via track/pile works");
+  assert.ok(p.press("jump", "2"));
   assert.match(p.find(".q .who2 strong").textContent, /^gamma$/);
   assert.ok(p.press("jump", "1"));
   assert.match(p.find(".q .who2 strong").textContent, /^beta$/);

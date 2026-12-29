@@ -72,7 +72,7 @@
   function matches(s, q, appName) {
     const words = fold(q).split(/\s+/).filter(Boolean);
     if (!words.length) return true;
-    const hay = fold([s.title, s.project, appName, s.model, s.branch, ...s.asks.map((q) => q.text), ...s.turns.map((t) => t.asked), ...s.children.map((c) => c.title)].filter(Boolean).join("\n"));
+    const hay = fold([s.title, s.project, appName, s.model, s.branch, s.lastText, ...s.asks.map((q) => q.text), ...s.turns.map((t) => t.asked), ...s.children.map((c) => c.title)].filter(Boolean).join("\n"));
     return words.every((w) => hay.includes(w));
   }
 
@@ -193,12 +193,14 @@
 
   globalThis.WaitdeckUI = { normalise, reading, bucket, byUrgency, roundOf, matches, big, figure, dur, spanFor, place, ticks, safeUrl, appUrl, tomorrow, markdown, gist, mark, baseName };
   if (typeof document === "undefined") return;
+  const privateCopy = document.documentElement.dataset.snapshot != null;
 
   /* ---------- Building and updating nodes ---------- */
 
   // h("div.card", { attr, style: {}, k: key }, ...children). Falsy children are skipped.
   function h(sel, props, ...kids) {
     const [tag, ...cls] = sel.split("."), el = document.createElement(tag);
+    if (privateCopy && tag === "textarea") el.setAttribute("autocomplete", "off");
     if (cls.length) el.className = cls.join(" ");
     for (const [k, v] of Object.entries(props ?? {})) {
       if (v == null || v === false) continue;
@@ -212,7 +214,8 @@
     if (el._value != null) el.value = el._value;
     return el;
   }
-  const node = (n) => (typeof n === "string" ? n : n[0] === "a" ? h("a", { ...n[1], target: "_blank", rel: "noopener noreferrer" }, ...n.slice(2).map(node)) : h(n[0], n[1], ...n.slice(2).map(node)));
+  const node = (n) => (typeof n === "string" ? n : n[0] === "a" ?
+    privateCopy ? h("span", null, ...n.slice(2).map(node)) : h("a", { ...n[1], target: "_blank", rel: "noopener noreferrer" }, ...n.slice(2).map(node)) : h(n[0], n[1], ...n.slice(2).map(node)));
 
   // Makes `old` look like `fresh` touching only what differs, so that focus, selection, scroll and
   // half-written text survive every refresh. Children with a key are followed wherever they move.
@@ -245,13 +248,13 @@
 
   /* ---------- State of the page ---------- */
 
-  const store = {
+  const store = privateCopy ? { get: (_, fallback) => fallback, set() {} } : {
     get(k, d) { try { return JSON.parse(localStorage.getItem(`waitdeck.${k}`)) ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(`waitdeck.${k}`, JSON.stringify(v)); } catch { /* private window: it lasts until reload */ } },
   };
   const temp = {
-    get(k) { try { return sessionStorage.getItem(`waitdeck.${k}`); } catch { return null; } },
-    set(k, v) { try { sessionStorage.setItem(`waitdeck.${k}`, v); return true; } catch { return false; } },
+    get(k) { if (privateCopy && k !== "token") return null; try { return sessionStorage.getItem(`waitdeck.${k}`); } catch { return null; } },
+    set(k, v) { if (privateCopy && k !== "token") return true; try { sessionStorage.setItem(`waitdeck.${k}`, v); return true; } catch { return false; } },
     read(k) { try { return Object(JSON.parse(this.get(k) || "{}")); } catch { return {}; } },
     // What the person has written. While something cannot be kept the page says so, even if something else is kept later.
     keep(k, v) { const ok = this.set(k, JSON.stringify(v)); S.unsaved[ok ? "delete" : "add"](k); return ok; },
@@ -262,8 +265,10 @@
     data: null, problem: null, readAt: 0, token: null,
     lang: LANGS.known(store.get("lang", null) ?? document.documentElement.dataset.lang ?? navigator.language) ?? "en", // chosen here, or the one of the person's tools, or the browser's
     filter: "all", project: "", agent: "", q: "",
+    activity: false, folded: new Set(),
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
+    clients: new Map(),
     absent: new Map(), // session -> the try that the person says did not arrive
     guided: new Set(),
     draftRevs: {}, // the moment of the session each draft was started on
@@ -275,7 +280,13 @@
   for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) { S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev; if (d.guided) S.guided.add(id); }
   const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, { text, rev: S.draftRevs[id], guided: S.guided.has(id) || undefined }])));
   let T = globalThis.WAITDECK_I18N[S.lang] ?? globalThis.WAITDECK_I18N.en;
-  const use = LANGS.latest(), speak = (lang) => use(lang, (l) => { S.lang = l; T = globalThis.WAITDECK_I18N[l]; render(); });
+  const use = LANGS.latest(), speak = (lang) => use(lang, (l) => {
+    const changed = S.lang !== l;
+    S.lang = l;
+    T = globalThis.WAITDECK_I18N[l];
+    if (changed) activeGuide?.translate();
+    render();
+  });
 
   // In the static preview the clock starts when the state was made, so an old build still reads as fresh.
   // If the server stops, the clock stops with it: nothing pretends to keep running.
@@ -292,6 +303,7 @@
   }
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   function reason(r, s) {
+    if (needsCheck(s)) return T.stopClient.check;
     if (!r.blocked && s?.pendingSteer) return T.reason.pendingSteer;
     if (!r.blocked && s?.stopped) return T.t3Stopped;
     if (!r.blocked && s?.queueHeld) return T.queueHeld;
@@ -334,7 +346,10 @@
         h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search, "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }),
         (projects.length > 1 || S.project) && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
         (agents.length > 1 || S.agent) && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
-        languages()));
+        languages()),
+      (S.q || S.agent || S.project) && h("div.scope", { k: "scope" },
+        h("span", { role: "status" }, [S.project, S.agent && appName(S.agent), str(S.q).trim(), T.destinations(v.near.length)].filter(Boolean).join(" · ")),
+        button("clear", null, T.clearFilters, " ×")));
   }
   const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
 
@@ -445,7 +460,7 @@
     const some = S.allAdvice ? A.live : A.live.slice(0, 2), more = A.live.length - some.length;
     const hasCollision = A.live.some((a) => a.code === "same_file");
     return h("section.advice", { k: "advice", class: [S.notesOpen && "expanded", hasCollision && "has-collision"].filter(Boolean).join(" "), "aria-labelledby": "adv" },
-      h("h2", { id: "adv" }, h("span.only-wide", null, T.advice),
+      h("h2", { id: "adv", tabindex: "-1" }, h("span.only-wide", null, T.advice),
         button("notesOpen", { class: "only-narrow fold", "aria-expanded": String(S.notesOpen) }, T.advice, " · ", A.live.length)),
       h("ul", null, some.map((a) => adviceRow(a, false, A.near))),
       h("p.more", null,
@@ -513,16 +528,21 @@
     const act = w && (s.activity && T.activity[s.activity.code] ? T.activity[s.activity.code](s.activity.detail) : T.working);
     const draft = !open && str(S.drafts.get(s.id)).trim();
     const dealt = !open && b === "waiting" && !r.blocked && told(s);
+    const compact = !S.activity;
+    const why = b === "waiting" ? reason(r, s) : w ? turnNotice(s) ?? act : b === "unknown" ? turnNotice(s) ?? T.reason.unknown : "";
+    const preview = open ? "" : compact && said && s.asks.length && !r.blocked && b === "waiting" ? splitLead(s.asks[0], s.asks).point : said;
+    const meta = [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length)];
+    if (!open && !slim && !compact) meta.push(...facts(s));
     return h("article.card", { k: s.id, "data-id": s.id, class: `${b} ${b === "waiting" ? `l${r.level}` : ""} ${open ? "open" : ""} ${slim ? "slim" : ""}`, "aria-labelledby": id },
       h("div.head", { "data-act": "toggle", "data-id": s.id, k: "head" },
         h("div.stub", null, h("p", null, h("b", null, n), " ", h("span", null, u)), h("em", null, word)),
         h("div.what", null,
-          h("h3", null, button("toggle", { id, "data-id": s.id, "aria-expanded": String(open), "data-card": "1" }, s.title)),
-          slim ? h("p.said", null, said)
-            : [b === "waiting" ? h("p.why", null, reason(r, s)) : w ? h("p.why", null, turnNotice(s) ?? act) : b === "unknown" ? h("p.why", null, turnNotice(s) ?? T.reason.unknown) : null,
-              said && h("p.said", null, said), w && steps(s)],
-          h("p.meta", null, [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length), ...(slim ? [] : facts(s))].filter(Boolean).map((f) => h("span", null, f)), S.sending.has(s.id) ? h("span", null, T.sending) : dealt && h("span", null, T.round.how[dealt]), draft && h("span.draft", null, T.draft))),
-        timeline(x, span, slim)),
+          h("h3", null, button("toggle", { id, title: s.title, "data-id": s.id, "aria-expanded": String(open), "data-card": "1" }, s.title)),
+          (why || preview) && h("div.summary", null, why && h("p.why", null, why), preview && h("p.said", null, preview)),
+          w && !compact && !open && steps(s),
+          h("p.meta", null, meta.filter(Boolean).map((f) => h("span", null, f)),
+            S.sending.has(s.id) ? h("span", null, T.sending) : dealt && h("span", null, T.round.how[dealt]), draft && h("span.draft", null, T.draft))),
+        S.activity && timeline(x, span, slim)),
       open && detail(x));
   }
 
@@ -542,8 +562,7 @@
     const so = [...facts(s), s.compactions > 0 && T.compactions(s.compactions)].filter(Boolean);
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
     const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed";
-    return h("div.detail", { k: "detail" }, h("div.inner", null, guideSlot(s), asksOfCard(x),
-      h("section.convo", null, h("h4", null, T.conversation), convo.length ? h("ol", null, convo) : h("p", null, T.noTurns)),
+    return h("div.detail", { k: "detail" }, h("div.inner", null, asksOfCard(x),
       h("aside", null,
         mine.length > 0 && h("section.advice.in", { k: "adv" }, h("ul", null, mine.map((a) => adviceRow(a, true)))),
         s.tasks.length > 0 && h("section", { k: "tasks" }, h("h4", null, T.tasks(done, s.tasks.length)), h("ul.tasks", null, s.tasks.map((t) => h("li", { class: t.status }, h("i", { "aria-hidden": "true" }), h("span", null, t.text, h("span.sr", null, `, ${T.task[t.status] ?? ""}`)))))),
@@ -551,38 +570,99 @@
         so.length > 0 && h("section", { k: "so" }, h("h4", null, T.soFar), h("p", null, cap(so.join(", ")))),
         (s.cwd || s.branch) && h("section", { k: "where" }, h("h4", null, T.where), h("p.path", null, s.cwd, s.cwd && s.branch && ", ", s.branch && T.branch(s.branch))),
         quota && h("section", { k: "quota" }, h("h4", null, T.quota), h("p", null, quota))),
-      h("footer", null, leftover(s), replyBox(x), h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)))));
+      h("section.convo", null, h("h4", null, T.conversation), convo.length ? h("ol", null, convo) : h("p", null, T.noTurns)),
+      h("footer", null, leftover(s), cardReply(x), h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)))));
   }
 
   const MAX_REPLY = 20_000; // what the server takes
   // In the demo you can write to it too: it is only pretended, and it says so.
   const receiptOf = (s) => s?.turnReceipt === "delivered" ? "sent" : s?.turnReceipt === "queued" ? "queued" : null;
+  function terminalNotice() {
+    if (S.data.terminalStarted) return T.cli.started;
+    if (!S.terminalDraft || S.terminalDraft.key !== S.data.terminalKey) return T.cli.busy;
+    return S.terminalDraft.copied ? T.cli.paste : T.cli.manual;
+  }
+  function terminalStatus() {
+    const draft = S.terminalDraft;
+    return h("div.changed", { k: "terminal", role: "status" }, h("p", null, terminalNotice()),
+      draft && draft.key === S.data.terminalKey && !draft.copied && h("textarea", { readonly: true, rows: "3", "aria-label": T.reply, value: draft.text }));
+  }
   function turnNotice(s) {
+    if (s?.resumeBlock === "check") return T.resumeCheck;
+    if (s && S.data?.terminalId === s.id) return terminalNotice();
     if (s?.stopped) return T.t3Stopped;
     if (s?.pendingSteer) return T.reason.pendingSteer;
     if (s?.queueHeld) return T.queueHeld;
     if (s?.queued || receiptOf(s) === "queued") return T.queuedUnsent;
     return receiptOf(s) === "sent" ? T.turnSent : null;
   }
-  const canReply = (s) => !receiptOf(s) && !s.stopped && !s.pendingSteer && !s.queueHeld && !(s.queued && S.attempts[s.id]?.doubt) && (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
+  // A local turn with an uncertain receipt is held even before the next poll.
+  // An older draft must not be mistaken for an attempt on a newer question.
+  function needsCheck(s) {
+    if (!native(s) || S.sending.has(s.id) || receiptOf(s) || told(s) === "sent") return false;
+    return s.resumeBlock === "check" || (doubtOf(s.id) === "check" && S.attempts[s.id].rev === sigOf(s));
+  }
+  const heldDraft = s => needsCheck(s) && S.attempts[s.id]?.rev === sigOf(s);
+  function heldCopy(s) {
+    return button("copyHeld", { "data-id": s.id, "data-v": S.attempts[s.id].n },
+      S.copiedAttempt === S.attempts[s.id].n ? T.round.how.copied : T.round.copyOnly);
+  }
+  async function copyHeld({ id, v }) {
+    const t = S.attempts[id];
+    if (!t?.cli || t.n !== v || !t.doubt || !heldDraft(sessionOf(id))) return;
+    // This is a manual fallback only. Preserve the receipt and every send guard.
+    try {
+      await navigator.clipboard.writeText(t.text);
+      if (S.attempts[id] !== t) return;
+      S.copiedAttempt = t.n;
+      render();
+      live.textContent = T.round.how.copied;
+    } catch {
+      const area = S.round ? root.querySelector(".reply2 textarea") : box(id);
+      if (S.attempts[id] === t && area?.value === t.text) { area.focus(); area.select(); }
+      live.textContent = T.round.copyFailed;
+    }
+  }
+  const canReply = (s) => S.data?.terminalId !== s.id && !receiptOf(s) && !s.stopped && !s.pendingSteer && !s.queueHeld && !(s.queued && S.attempts[s.id]?.doubt) && (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
   const native = (s) => s?.harness === "claude" || s?.harness === "codex";
-  const checkResume = (s) => !native(s) || globalThis.confirm([T.resumeHere, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
+  const checkResume = (s, prompt = T.resumeHere) => !native(s) || globalThis.confirm([prompt, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
+  const cliHint = (s) => native(s) && !demoMode() ? T.cli[s.resumeBlock] ?? (canReply(s) ? T.cli.limited : "") : "";
+  function replyHint(s, e, can) {
+    if (privateCopy) return "";
+    if (demoMode()) return T.round.demoHint;
+    if (can || cliHint(s)) return cliHint(s);
+    if (e.reply && e.reply !== "none") return [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."];
+    return T.round.pasteIn(appName(e.harness));
+  }
+  const canOpen = s => native(s) && S.data?.terminalEnabled && !S.data.terminalId && !demoMode() && !S.problem && canReply(s) && !doubtOf(s.id) && !S.sending.has(s.id);
+  const canStart = (s, e, ask) => S.data.startOnYes && canOpen(s) && ask?.kind === "yesno" && isDirect(e) && singleYes(s.lastText, s.asks) &&
+    !changed(e) && !str(answerOf(e, ask).text).trim() && !record(e).lost?.length && !S.drafts.get(s.id);
+  const terminalButton = (s, disabled) => canOpen(s) && button("terminal", { "data-id": s.id, disabled, class: "move-alt" }, T.cli.open);
   const unknown = (s) => native(s) ? T.resumeCheck : T.sendUnknown(appName(s.harness));
-  function replyBox({ s, r }) {
+  function cardReply(x) {
+    const trigger = guideButton(x.s), reply = replyBox(x, trigger);
+    // Keep the draft editor outside the send form, including on read-only cards.
+    return [reply, reply.nodeName !== "FORM" && trigger, trigger && h("div.guide-slot", { id: `guide-${x.s.id}`, k: "guide-slot" })];
+  }
+  function replyBox({ s, r }, trigger) {
+    if (privateCopy) return h("p.sr", null, T.readOnly);
     const app = appName(s.harness);
+    if (S.data.terminalId === s.id) return terminalStatus();
     // A try in doubt, from here or from a round, takes the place of the draft until it is settled.
     const own = str(S.drafts.get(s.id)), t = S.attempts[s.id], text = t?.doubt ? t.text : own, busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id), note = S.notes.get(s.id);
-    if (turnNotice(s) && !canReply(s)) {
+    if (turnNotice(s) && !canReply(s) && !(doubt && heldDraft(s))) {
       return h("div.where", { k: "held" }, h("p", null, turnNotice(s)),
+        doubt && t.rev !== sigOf(s) && h("p", null, T.round.older),
         text && h("textarea", { readonly: true, "aria-label": T.reply, value: text }));
     }
-    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.answerThere(app));
-    const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : "";
+    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : cliHint(s) || T.answerThere(app));
+    const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
-      h("div", null, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
+      h("div.reply-tools", null, trigger, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
-        doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), button("cardAbsent", { "data-id": s.id }, T.round.absent)],
+        doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), needsCheck(s) ? heldCopy(s) : button("cardAbsent", { "data-id": s.id }, T.round.absent)],
+        terminalButton(s, !text.trim()),
         canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)));
   }
 
@@ -596,13 +676,34 @@
     return lost.length > 0 && lostList(lost, s.id);
   }
 
+  function board(v, cards, span) {
+    const notices = adviceList(v);
+    const layout = (value, label, active) => button("layout", { "data-v": value, "aria-pressed": String(active) }, label);
+    return h("div.workbench", { k: "workbench" },
+      h("div.overview", { k: "overview" }, sign(v), adviceBlock(notices)),
+      h("div.board", { k: "board" },
+        h("div.layouts", { role: "group", "aria-label": T.inbox.view },
+          layout("list", T.inbox.threads, !S.activity), layout("activity", T.inbox.activity, S.activity),
+          notices.live.length > 0 && button("showAdvice", { class: "only-wide", "aria-controls": "adv" }, T.advice, " · ", notices.live.length),
+          (notices.live.length || notices.muted.length) > 0 && button("notesOpen", { class: "only-narrow fold", "aria-controls": "adv", "aria-expanded": String(S.notesOpen) }, T.advice, " · ", notices.live.length)),
+        h("main.deck", { k: "deck", class: S.activity ? "activity" : "threads", style: { "--grid": grid(span) } },
+          cards.length ? [S.activity && ruler(span), cards] : h("p.nomatch", { k: "nomatch", role: "status" }, T.noMatch, " ", !(S.q || S.agent || S.project) && button("clear", null, T.clearFilters))),
+        h("footer.foot", { k: "foot" },
+          S.activity && h("p.legend", null, h("span", null, icon("worked"), T.keyWorked), h("span", null, icon("working"), T.keyWorking), h("span", null, icon("wait"), T.keyWaiting), h("span", null, icon("cut"), T.keyCut)),
+          h("p.shortcuts", null, [pending(v).length > 0 && ["a", T.round.keyStart], ["j k", T.keyMove], ["Enter", T.keyOpen], ["r", T.keyReply], ["Esc", T.keyEsc], ["/", T.keySearch]].filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))));
+  }
+
   function deck(v, span) {
     const out = [], live = v.shown.filter((x) => ["waiting", "working", "unknown"].includes(x.b)), groups = new Map();
     const rank = { waiting: 0, working: 1, unknown: 2 };
     for (const x of [...live].sort((a, b) => rank[a.b] - rank[b.b])) groups.has(x.s.project) ? groups.get(x.s.project).push(x) : groups.set(x.s.project, [x]);
     for (const [p, xs] of groups) {
       const c = (b) => xs.filter((x) => x.b === b).length;
-      out.push(h("h2.group", { k: `g:${p}` }, p || T.noProject, h("span", null, T.projectCount(c("waiting"), c("working")))), ...xs.map((x) => card(x, span)));
+      const expanded = !S.folded.has(p || "");
+      out.push(h("h2.group", { k: `g:${p}` },
+        button("foldProject", { "data-id": p || "", "aria-expanded": String(expanded) }, p || T.noProject,
+          h("span", null, T.projectCount(c("waiting"), c("working"))))));
+      if (expanded) out.push(...xs.map((x) => card(x, span)));
     }
     const recent = (a, b) => (ms(b.s.since) || 0) - (ms(a.s.since) || 0);
     const done = v.shown.filter((x) => x.b === "done").sort(recent), closed = v.shown.filter((x) => x.b === "closed").sort(recent);
@@ -640,7 +741,7 @@
 
   /* ---------- The round: every question of every agent, one at a time ---------- */
 
-  const { composeReply, answerText, langOf, splitOptions, splitLead } = globalThis.WaitdeckReply;
+  const { composeReply, answerText, langOf, singleYes, splitOptions, splitLead } = globalThis.WaitdeckReply;
   const demoMode = () => !!(demo || S.data?.demo);
   // Names the exact answer the questions came from: if it changes, what was written is not sent blindly. The server works it out and checks it again.
   const sigOf = (s) => str(s.rev);
@@ -719,7 +820,7 @@
   }
   const OVER = new Set(["sending", "sent", "queued", "demo", "gone"]); // nothing left to go back to
   // The agent has moved on: its reply can be taken by hand, but no longer sent. Unless a try is in doubt, which can still be asked about.
-  const onlyCopy = (e) => !S.round.busy && !!changed(e) && !doubtIn(e);
+  const onlyCopy = (e) => privateCopy || (!S.round.busy && !!changed(e) && !doubtIn(e));
   // A try in doubt that can no longer be asked about: only the person can tell whether it arrived.
   // Stop or a queue may remove the very words that matched the search. Check
   // holds by ID, but keep navigation and positive actions within the filter.
@@ -747,7 +848,7 @@
       if (rec.text != null && rec.text === rec.spent && Object.values(rec.a).some((a) => a.used)) { delete rec.text; delete rec.base; }
       for (const a of Object.values(rec.a)) delete a.skip; // a new round asks again what was skipped
     }
-    S.round = { queue: list.map(strip), at: 0, pos: 0, dir: "on", full: false, note: null, hint: "", busy: null, from: first ?? null };
+    S.round = { queue: list.map(strip), at: 0, pos: 0, threads: false, full: privateCopy, note: null, hint: "", busy: null, from: first ?? null };
     goTo(0, resumeAt(S.round.queue[0]));
   }
   // The first question without an answer; the reply, if they all have one (except single-question direct cards).
@@ -757,15 +858,18 @@
     const i = e.asks.findIndex((ask) => { const a = answerOf(e, ask); return !a.skip && !answered(e, ask); });
     return i >= 0 ? i : anyAnswered(e) ? e.asks.length : 0;
   }
-  function goTo(at, pos, dir = "on", note = null) {
+  function goTo(at, pos, note = null) {
     const R = S.round, e = R.queue[at];
+    activeGuide?.close(false);
+    R.threads = false;
     if (at !== R.at) R.full = false;
     if (e && !OVER.has(e.how) && e.how !== "copied") e.how = null;
-    Object.assign(R, { at, pos, dir, note, hint: "", shown: Date.now() });
+    Object.assign(R, { at, pos, note, hint: "", shown: Date.now() });
     render();
     if (note) live.textContent = note.text;
     root.querySelector(".track .here")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     scrollTo({ top: 0, behavior: "instant" });
+    if (R.full) alignMessage();
     focusRound();
   }
   function focusRound() {
@@ -784,9 +888,9 @@
         if (c !== "new") { e.how = "gone"; continue; }
         R.queue[i] = strip(liveOf(e)); // nothing written yet: just ask what it asks now
       }
-      return goTo(i, resumeAt(R.queue[i]), "on", note);
+      return goTo(i, resumeAt(R.queue[i]), note);
     }
-    goTo(R.queue.length, 0, "on", note);
+    goTo(R.queue.length, 0, note);
   }
   function forward() {
     const { R, e } = here();
@@ -800,7 +904,7 @@
     if (R.busy || at < 0) return;
     const target = R.queue[at];
     const pos = at === R.at ? R.pos - 1 : isDirect(target) ? 0 : anyAnswered(target) ? target.asks.length : target.asks.length - 1;
-    goTo(at, pos, "back");
+    goTo(at, pos);
   }
   function say(text) { S.round.hint = text; render(); live.textContent = text; }
   // Editing after Back reopens this batch only. Earlier copies in the same turn stay used.
@@ -839,6 +943,7 @@
   function leave() {
     const { R } = here();
     if (!R || R.busy === "send") return;
+    activeGuide?.close(false);
     S.round = null;
     render();
     if (R.from && cardEl(R.from)) { headOf(R.from).focus({ preventScroll: true }); cardEl(R.from).scrollIntoView({ block: "start", behavior: "instant" }); return; }
@@ -859,7 +964,7 @@
   function settled(e, how, other, t) {
     clearDraft(e.id, t);
     if (!other) return finish(e, how, how === "queued" ? T.round.queuedTo(e.title) : T.round.sentTo(e.title));
-    goTo(S.round.at, resumeAt(e), "on", { text: T.round.olderSent(e.title) });
+    goTo(S.round.at, resumeAt(e), { text: T.round.olderSent(e.title) });
   }
   // The second half of a double click, or of a double tap, lands on a screen nobody has read yet.
   const unread = () => Date.now() - S.round.shown < 400;
@@ -972,15 +1077,16 @@
       h("div.first", null,
         h("div.lead", null, h("h2", null, `${T.round.asks(n)} · ${T.destinations(Q.length)}`),
           h("ul.tools", null, [...tools].map(([id, c]) => h("li", { k: id }, h("b", null, appName(id)), " ", T.round.asks(c)))),
-          button("round", { class: "go-round" }, begun ? T.round.resume : T.round.start(n)),
+          button("round", { class: "go-round" }, needsCheck(Q[0].s) ? T.stopClient.check : begun ? T.round.resume : T.round.start(n)),
           h("p.sr", null, T.round.pitch)),
         button("queueOpen", { class: "only-narrow fold", "aria-expanded": String(S.queueOpen) },
           WaitdeckGuide.words(S.lang).pendingList),
         h("ol", null, some.map(({ s, r }) => {
           const [ask] = s.asks, due = dueText({ due: ask.due ?? r.due });
-          return h("li", { k: s.id }, button("round", { "data-id": s.id, class: "destination" },
+          const prompt = needsCheck(s) ? T.stopClient.check : splitLead(ask, s.asks).point;
+          return h("li", { k: s.id }, button("round", { "data-id": s.id, class: "destination", title: `${s.title}\n${prompt}` },
             h("span.qty", { "aria-hidden": "true" }, s.asks.length), h("b", null, s.title), h("span.sr", null, `, ${T.round.asks(s.asks.length)}`),
-            h("q", null, splitLead(ask, s.asks).point), h("span.due", null, due && cap(due)),
+            h("q", null, prompt), h("span.due", null, due && cap(due)),
             h("span.where", null, [appName(s.harness), s.project, s.branch && T.branch(s.branch)].filter(Boolean).join(", "))));
         })),
         Q.length > 5 && button("expandQueue", { "aria-expanded": String(S.fullQueue), class: "expand-queue" },
@@ -995,62 +1101,109 @@
     return h("section.asklist", { k: "asks" }, h("h4", null, T.round.itAsks(s.asks.length)),
       h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
         ask.options.length > 0 && h("ul", null, ask.options.map((o) => h("li", null, o.text, o.recommended && h("em", null, ` ${T.round.recommended}`))))))),
-      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, how ? T.round.again : T.round.start(openAsks(s).length)));
+      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, needsCheck(s) ? T.stopClient.check : how ? T.round.again : T.round.start(openAsks(s).length)));
   }
 
   function roundTop() {
-    const { R } = here(), kind = (e, ask) => (e.how === "gone" ? "out" : answerOf(e, ask).skip ? "skip" : answered(e, ask) ? "done" : "");
-    const all = R.queue.flatMap((e) => e.asks.map((ask) => kind(e, ask) || (e.how === "left" ? "skip" : ""))), n = (k) => all.filter((x) => x === k).length;
-    return h("header.rtop", { k: "rtop" }, h("h1", null, T.round.name, h("small", null, T.destinations(R.queue.length)), " ", mode()),
-      h("nav.track", { "aria-label": T.round.name }, R.queue.map((e, i) => {
-        const over = OVER.has(e.how), cur = i === R.at;
-        const label = [e.title, e.project, appName(e.harness), e.branch].filter(Boolean).join(" · ");
-        return button("jump", { k: e.id, "data-v": i, class: [cur && "here", over && "over-tab"].filter(Boolean).join(" "), disabled: !!R.busy || over, "aria-current": cur ? "step" : null, "aria-label": label, title: label },
-          h("span", null, e.title),
-          h("p", { "aria-hidden": "true" }, e.asks.map((ask, j) => h("i", { class: `${kind(e, ask)} ${cur && j === R.pos ? "now" : ""}`.trim() }))));
-      })),
-      h("p.count", null, R.queue[R.at] && T.round.progress(n("done"), n("skip"), n(""))),
-      button("leave", { disabled: R.busy === "send" }, T.round.leave, " ", h("kbd", null, "Esc")));
+    const { R } = here(), kind = (e, ask) => (e.how === "gone" ? "out" : answerOf(e, ask).skip ? "skip" : answered(e, ask) ? "done" : e.how === "left" ? "skip" : "");
+    const all = R.queue.flatMap((e) => e.asks.map((ask) => kind(e, ask))), n = (k) => all.filter((x) => x === k).length;
+    const threads = T.destinations(R.queue.length);
+    return h("header.rtop", { k: "rtop" },
+      h("div.round-line", null, h("h1", null, T.round.name, " ", !privateCopy && mode()),
+        !privateCopy && button("threads", { class: "thread-toggle", "aria-expanded": String(!!R.threads), "aria-controls": "threads" }, threads),
+        h("p.count", null, R.queue[R.at] && T.round.progress(n("done"), n("skip"), n(""))),
+        button("leave", { disabled: R.busy === "send" }, T.round.leave, " ", h("kbd", null, "Esc"))),
+      !privateCopy && h("nav.track", { id: "threads", class: R.threads ? "expanded" : "", "aria-label": threads },
+        h("h2", null, threads),
+        R.queue.map((e, i) => {
+          const over = OVER.has(e.how), cur = i === R.at, total = e.asks.length;
+          const done = e.asks.filter(ask => kind(e, ask) === "done").length;
+          const status = e.how === "sending" ? T.sending : needsCheck(sessionOf(e.id)) ? T.stopClient.check : e.how === "unknown" ? T.unknown : T.round.how[e.how];
+          const meta = [e.project, appName(e.harness), e.branch, status || dueText(e)].filter(Boolean).join(" · ");
+          const label = [e.title, meta, T.round.nOf(done, total)].join(" · ");
+          return button("jump", { k: e.id, "data-v": i, class: cur ? "here" : null, disabled: !!R.busy || over, "aria-current": cur ? "step" : null, "aria-label": label, title: label },
+            h("span", null, e.title), h("b", { "aria-hidden": "true" }, `${done}/${total}`), h("small", null, meta));
+        })));
   }
 
-  function roundCardHead(e, ask, badge, badgeSub, s) {
-    const { R } = here(), due = dueText({ due: ask?.due ?? e.due }), hasGuide = !!s?.coach && !s.closed && !turnNotice(s);
-    const meta = [appName(e.harness), e.project, e.branch && T.branch(e.branch), waitWords(e)].filter(Boolean).join(" · ");
+  // Opening a suggestion reveals its source, without changing a manually opened message.
+  const messageOpen = () => S.round.full || !!activeGuide?.showMessage;
+  function roundCardHead(e, ask, badge, badgeSub) {
+    const due = dueText({ due: ask?.due ?? e.due });
+    const meta = !privateCopy && [appName(e.harness), e.project, e.branch && T.branch(e.branch), waitWords(e)].filter(Boolean).join(" · ");
     return h("div.q-head", null,
       h("div.q-meta", null,
         h("span.q-badge", { "aria-hidden": "true" }, h("b", null, badge), " ", badgeSub),
-        h("div.who2", null, h("strong", null, e.title), h("span.who-sub", null, meta), due && h("strong.q-due", null, cap(due)))),
-      h("div.q-tools", null,
-        button("full", { class: "q-tool", "aria-expanded": String(R.full), k: "full" }, R.full ? T.round.hideWhole : T.round.showWhole),
-        hasGuide && button("guide", { class: "q-tool guide-trigger", disabled: !!S.problem || S.sending.has(s.id) || !!doubtOf(s.id) || !!(R && (R.busy || changed(e))), "data-id": s.id, "aria-expanded": String(activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide)));
+        h("div.who2", null, h("strong", null, e.title), meta && h("span.who-sub", null, meta), due && h("strong.q-due", null, cap(due)))),
+      button("full", { class: "q-tool", "aria-expanded": String(messageOpen()), k: "full" }, messageOpen() ? T.round.hideWhole : T.round.showWhole));
   }
   function changeNotice(e) {
+    if (S.data.terminalId === e.id) return terminalStatus();
+    if (sessionOf(e.id)?.resumeBlock === "check") return h("div.changed", { role: "status" }, T.resumeCheck);
     const c = !here().R.busy && changed(e); // while it is going out, that it starts working is the good news
     return c && h("div.changed", { k: "changed", role: "status" }, h("p", null, holdFor(e) ?? T.round.changed[c], " ", T.round.notBlind),
       c === "new" && !doubtIn(e) && button("resync", null, T.round.seeNew), here().ask && button("later", null, T.round.nextAgent));
   }
   const lostAnswers = (e) => record(e).lost && lostList(record(e).lost);
   const lostList = (lost, id) => h("section.lost", { k: "lost" }, h("p", null, T.round.lost), h("ul", null, lost.map((x) => h("li", null, h("span", null, x.q), " ", h("b", null, x.a)))), button("dropLost", { "data-id": id }, T.round.dropLost));
+  // Match a single, literal passage. Never interpret a question as HTML or as a pattern.
+  function messageBlocks(e) {
+    const { ask } = here(), blocks = markdown(e.text);
+    if (!ask) return blocks;
+    const { point } = splitLead(ask, e.asks);
+    const lines = blocks.flatMap(b => ["ul", "ol"].includes(b[0]) ? b.slice(2) : [b]);
+    const hits = lines.filter(b => ["p", "li", "h5"].includes(b[0]) && flat(b).includes(point));
+    if (point && hits.length === 1) {
+      const line = hits[0], text = flat(line);
+      if (text.indexOf(point) !== text.lastIndexOf(point)) return blocks;
+      const i = line.findIndex((part, i) => i >= 2 && typeof part === "string" && part.includes(point));
+      if (i >= 0) {
+        const [before, after] = line[i].split(point);
+        line.splice(i, 1, before, ["mark", null, point], after);
+      } else if (text === point) line.push(["mark", null, ...line.splice(2)]);
+    }
+    return blocks;
+  }
   function fullAnswer(e) {
-    return h("section.whole", { k: "whole", "aria-labelledby": "wh" }, h("h3", { id: "wh", tabindex: "-1" }, T.round.wholeOf(e.title)), h("div.answer", null, markdown(e.text).map(node)),
+    return h("section.whole", { k: "whole", "aria-labelledby": "wh" },
+      h("h3", { id: "wh", tabindex: "-1" }, T.round.showWhole, h("span.sr", null, " · ", e.title)),
+      h("div.answer", { tabindex: "0", "aria-labelledby": "wh" }, messageBlocks(e).map(node)),
       e.text.length >= 20_000 && h("p.cutoff", null, T.round.cutoff(appName(e.harness)), " ", toApp(e)));
+  }
+  // Scroll inside the source only when opening it or moving to a different question.
+  function alignMessage() {
+    const message = root.querySelector(".whole .answer"), mark = message?.querySelector("mark");
+    if (!mark) return;
+    const line = mark.getBoundingClientRect(), box = message.getBoundingClientRect();
+    if (line.top < box.top || line.bottom > box.bottom)
+      message.scrollTop += line.top - box.top - Math.max(0, (box.height - line.height) / 2);
+  }
+  function contextPane(e) {
+    return h("aside.context", { k: "context" }, messageOpen() && fullAnswer(e), h("div", { id: "suggestion", k: "guide-slot" }));
   }
 
   // "This no longer waits for me", only where the card would take it: never over a permission, a stuck helper or news from the agent.
   const dismissible = (e) => { const x = liveOf(e); return !!x && !x.r.blocked && x.s.state !== "working" && !changed(e) && !doubtIn(e); };
   function questionCard(e, ask) {
-    const { R } = here(), a = answerOf(e, ask), { lead, point } = splitLead(ask, e.asks), n = countAsks(R.queue.slice(0, R.at)) + R.pos + 1, total = countAsks(R.queue);
+    const { R } = here(), a = answerOf(e, ask), n = countAsks(R.queue.slice(0, R.at)) + R.pos + 1, total = countAsks(R.queue);
     const s = liveOf(e)?.s, direct = isDirect(e), app = appName(e.harness), can = !!s && canReply(s), c = R.busy ? null : changed(e);
     const row = (v, key, on, name, rest, tag) => button("pick", { "data-v": v, disabled: !!R.busy, "aria-pressed": String(!!on), k: `p${v}`, class: tag ? "agent" : null }, h("kbd", { "aria-hidden": "true" }, key), h("span", null, h("b", null, name), rest && h("span", null, rest)), tag && h("em", null, tag));
+    const quick = !R.busy && canStart(s, e, ask);
+    const { lead, point } = quick ? { point: s.lastText.trim() } : splitLead(ask, e.asks);
+    if ((S.data.terminalStarted && S.data.terminalId === e.id) || s?.resumeBlock === "check") {
+      return h("article.q", { k: "started" }, roundCardHead(e, ask, n, T.round.of(total)),
+        h("div.body", null, h("h2", { id: "rq", tabindex: "-1" }, ask.text), changeNotice(e),
+          button("later", { class: "send", disabled: !!R.busy }, T.round.nextAgent)), contextPane(e));
+    }
     const rows = ask.kind === "choice" ? splitOptions(ask.options).map((o, i) => row(i, i + 1, a.option === i, o.name, o.rest, ask.options[i].recommended && T.agentChoice))
-      : ask.kind === "yesno" ? [row("yes", T.round.yesKey, a.yes === true, T.round.yes), row("no", T.round.noKey, a.yes === false, T.round.no)]
+      : ask.kind === "yesno" ? [quick ? button("startYes", { k: "startYes", "data-id": e.id, "data-rev": e.sig, "data-run": S.data.run }, T.cli.start)
+        : row("yes", T.round.yesKey, a.yes === true, T.round.yes), row("no", T.round.noKey, a.yes === false, T.round.no)]
       : null;
     const draftOut = answerText(ask, a, e.lang ?? S.lang), hasAns = !!draftOut;
     // Older drafts had a Done toggle. Expose its full text for editing instead.
     const input = ask.kind === "todo" && a.done ? draftOut : str(a.text);
     const showPreview = direct && hasAns && draftOut !== input.trim();
-    const hint = R.hint || (direct && !c && !holdFor(e) ? (can ? (demoMode() ? T.round.demoHint : "")
-      : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app)) : "");
+    const hint = R.hint || (quick ? T.cli.quick : direct && !c && !holdFor(e) ? replyHint(s, e, can) : "");
     const primary = direct
       ? (onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy || !hasAns }, T.round.copyOnly)
         : button("deliver", { class: "send", disabled: !!R.busy || !hasAns }, R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : T.round.sendTo(app)))
@@ -1058,31 +1211,32 @@
     const leftActs = [
       before() >= 0 && button("back", { class: "move-back", disabled: !!R.busy }, `← ${T.round.back}`),
       button("skip", { disabled: !!R.busy }, T.round.skip),
-      dismissible(e) && button("dismiss", { class: "move-dismiss", disabled: !!R.busy }, T.markDone),
+      !privateCopy && dismissible(e) && button("dismiss", { class: "move-dismiss", disabled: !!R.busy }, T.markDone),
     ].filter(Boolean);
     const rightActs = [
+      direct && !c && (!quick || hasAns) && terminalButton(s, !!R.busy || !hasAns),
       direct && can && !c && hasAns && button("copy", { class: "move-alt", disabled: !!R.busy }, T.round.copyInstead),
-      primary,
+      (!quick || hasAns) && primary,
     ].filter(Boolean);
-    return h("article.q", { k: `q:${e.id}:${e.sig}:${ask.id}`, "data-dir": R.dir, class: R.full ? "with" : "" },
-      h("div.body", null, roundCardHead(e, ask, n, T.round.of(total), s), changeNotice(e),
+    return h("article.q", { k: `q:${e.id}:${e.sig}:${ask.id}` },
+      roundCardHead(e, ask, n, T.round.of(total)),
+      h("div.body", null, changeNotice(e),
         h("h2", { id: "rq", tabindex: "-1", class: point.length > 110 ? "long" : "" }, h("span.sr", null, `${T.round.at(n, total)} `), lead && h("small", null, `${lead} `), point),
         rows && h("div.picks", { role: "group", "aria-labelledby": "rq", class: ask.kind }, rows),
         h("div.ans", { class: rows ? "ans-note" : "ans-main" },
           h("label", { for: "ra" }, ask.kind === "todo" ? T.round.label.open : T.round.label[ask.kind]),
-          h("textarea", { id: "ra", "data-act": "answer", readonly: !!R.busy, rows: rows ? "1" : "3", maxlength: String(MAX_REPLY), "aria-labelledby": !rows ? "rq" : null, value: input })),
+          h("textarea", { id: "ra", "data-act": "answer", readonly: !!R.busy, rows: rows ? "1" : "3", maxlength: String(MAX_REPLY), "aria-labelledby": !rows ? "rq" : null, value: input }),
+          guideButton(s)),
         showPreview && h("p.preview-out", { k: "preview" }, h("span", { "aria-hidden": "true" }, "→ "), draftOut),
-        h("div.guide-slot", { k: "guide" }, h("div", { k: "guide-slot" })),
-        hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e),
-        h("div.moves", null, h("div.moves-left", null, leftActs), h("div.moves-right", null, rightActs))),
-      R.full && fullAnswer(e));
+        hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e)),
+      contextPane(e),
+      h("div.moves", null, h("div.moves-left", null, leftActs), h("div.moves-right", null, rightActs)));
   }
 
   function replyCard(e) {
     const { R } = here(), s = liveOf(e)?.s, app = appName(e.harness), c = R.busy ? null : changed(e), can = !!s && canReply(s), text = finalText(e), n = e.asks.filter((ask) => answered(e, ask)).length, rec = record(e), doubt = doubtIn(e);
     const remade = !doubt && !R.busy && rec.text != null && rec.base !== baseOf(e) && rec.text !== text; // an answer changed after editing by hand
-    const hint = holdFor(e) ? "" : R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${unknown(e)}` : c ? "" : remade ? T.round.remade : can ? (demoMode() ? T.round.demoHint : "")
-      : e.reply && e.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : T.round.pasteIn(app));
+    const hint = holdFor(e) ? "" : R.hint || (doubt ? `${olderTry(e) ? `${T.round.older} ` : ""}${unknown(e)}` : c ? "" : remade ? T.round.remade : replyHint(s, e, can));
     const main = onlyTold(e) ? null : onlyCopy(e) ? button("copy", { class: "send", disabled: !!R.busy }, T.round.copyOnly) : button("deliver", { class: "send", disabled: !!R.busy || !text.trim() },
       R.busy === "send" ? T.sending : !can ? (appUrl(e.openUrl) ? T.round.copyOpen(app) : T.round.copyOnly) : doubt ? T.round.askAgain : T.round.sendTo(app));
     const leftActs = [
@@ -1091,25 +1245,26 @@
       remade && button("mine", null, T.round.useMine),
     ].filter(Boolean);
     const rightActs = [
-      doubt && !holdFor(e) && [button("arrived", null, T.round.arrived), button("absent", null, T.round.absent)],
+      doubt && (!holdFor(e) || heldDraft(s)) && [button("arrived", null, T.round.arrived), heldDraft(s) ? heldCopy(s) : button("absent", null, T.round.absent)],
+      !c && terminalButton(s, !!R.busy || !text.trim()),
       can && !c && !doubt && button("copy", { class: "move-alt", disabled: !!R.busy }, T.round.copyInstead),
       main,
     ].filter(Boolean);
-    return h("article.q.reply2", { k: `r:${e.id}:${e.sig}`, "data-dir": R.dir, class: R.full ? "with" : "" },
-      h("div.body", null, roundCardHead(e, null, n, T.round.answers(n), s), changeNotice(e),
-        h("h2", { id: "rq", tabindex: "-1" }, T.round.yourReply),
-        h("div.ans.ans-main", null, h("textarea", { "data-act": "final", rows: "4", "aria-labelledby": "rq", readonly: !!R.busy || !!doubt, value: text })),
-        h("div.guide-slot", { k: "guide" }, h("div", { k: "guide-slot" })),
-        hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e),
-        h("div.moves", null, h("div.moves-left", null, leftActs), h("div.moves-right", null, rightActs))),
-      R.full && fullAnswer(e));
+    return h("article.q.reply2", { k: `r:${e.id}:${e.sig}` },
+      roundCardHead(e, null, n, T.round.answers(n)),
+      h("div.body", null, changeNotice(e),
+        h("h2", { id: "rq", tabindex: "-1" }, doubt && olderTry(e) ? T.round.older : needsCheck(s) ? T.stopClient.check : T.round.yourReply),
+        h("div.ans.ans-main", null, h("textarea", { "data-act": "final", rows: "4", "aria-labelledby": "rq", readonly: !!R.busy || !!doubt, value: text }), guideButton(s)),
+        hint && h("p.hint", { k: "hint" }, hint), lostAnswers(e)),
+      contextPane(e),
+      h("div.moves", null, h("div.moves-left", null, leftActs), h("div.moves-right", null, rightActs)));
   }
 
   function roundEnd() {
     const { R } = here(), many = (...hows) => R.queue.filter((e) => hows.includes(e.how)).length;
     const skipped = R.queue.filter((e) => e.how !== "gone").flatMap((e) => e.asks.filter((ask) => !answered(e, ask))).length, open = countAsks(pending(view()));
     const parts = [[many("sent"), T.round.nSent], [many("queued"), (n) => T.round.how.queued + " (" + n + ")"], [many("demo"), T.round.nDemo], [many("copied"), T.round.nCopied], [many("left"), T.round.nLeft], [skipped, T.round.nSkipped], [many("gone"), T.round.nGone]].filter(([n]) => n).map(([n, f]) => f(n));
-    return h("section.over", { k: "over", "data-dir": R.dir }, h("h2", { id: "rq", tabindex: "-1" }, T.round.over), h("p", null, parts.length ? `${cap(parts.join(", "))}.` : "", many("demo") > 0 && ` ${T.round.demoSent}`),
+    return h("section.over", { k: "over" }, h("h2", { id: "rq", tabindex: "-1" }, T.round.over), h("p", null, parts.length ? `${cap(parts.join(", "))}.` : "", many("demo") > 0 && ` ${T.round.demoSent}`),
       h("ol.pile", null, R.queue.map((e) => h("li", { k: e.id, class: `was-${e.how}` }, h("span.stub", null, e.how === "sending" ? T.sending : e.how === "unknown" ? T.unknown : T.round.how[e.how] ?? ""), h("b", null, e.title),
         h("span", null, e.how === "gone" ? "" : T.round.nOf(e.asks.filter((ask) => answered(e, ask)).length, e.asks.length))))),
       h("div.moves", null, button("leave", { class: "send" }, T.round.toBoard), open > 0 && button("round", null, T.round.stillOpen(open))));
@@ -1117,20 +1272,14 @@
 
   function roundPage() {
     const { R, e, ask } = here();
-    if (!e) return [roundTop(), h("main.round", { k: "round" }, R.note && h("p.said2", { k: "note" }, R.note.text), roundEnd())];
-    const after = R.queue.slice(R.at + 1), some = after.slice(0, 4), direct = isDirect(e), s = liveOf(e)?.s;
-    const actionHint = !onlyTold(e) && ["Ctrl Enter", canReply(s ?? e) && !onlyCopy(e) ? T.send : T.round.copyOnly];
-    return [roundTop(), h("main.round", { k: "round" }, R.note && h("p.said2", { k: "note" }, R.note.text),
-      ask ? questionCard(e, ask) : replyCard(e),
-      after.length > 0 && h("ol.pile", { k: "pile", "aria-label": T.then }, some.map((x, i) => {
-        const idx = R.at + 1 + i, over = OVER.has(x.how);
-        return h("li", { k: x.id }, button("jump", { "data-v": idx, class: "pile-item", disabled: !!R.busy || over },
-          h("span.stub", null, x.asks.length), h("b", null, x.title),
-          h("span", null, [T.round.asks(x.asks.length), dueText(x)].filter(Boolean).join(", "))));
-      }), after.length > some.length && h("li.rest2", null, "+" + T.destinations(after.length - some.length))),
-      h("p.shortcuts", { k: "keys" }, (ask ? [ask.kind === "choice" && [`1-${ask.options.length}`, T.round.keyPick], ask.kind === "yesno" && [`${T.round.yesKey} ${T.round.noKey}`, T.round.keyPick],
+    const direct = isDirect(e), s = e && liveOf(e)?.s;
+    const actionHint = e && !onlyTold(e) && ["Ctrl Enter", canReply(s ?? e) && !onlyCopy(e) ? T.send : T.round.copyOnly];
+    return [h("div.round-space", { k: "workspace" }, roundTop(),
+      h("main.round", { k: "round" }, R.note && h("p.said2", { k: "note" }, R.note.text),
+      !e ? roundEnd() : ask ? questionCard(e, ask) : replyCard(e),
+      e && h("p.shortcuts", { k: "keys" }, (ask ? [ask.kind === "choice" && [`1-${ask.options.length}`, T.round.keyPick], ask.kind === "yesno" && [`${T.round.yesKey} ${T.round.noKey}`, T.round.keyPick],
         direct ? actionHint : ["Enter", T.round.keyConfirm], ["← →", T.round.keyMove], ["r", T.round.keyWrite], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]
-        : [actionHint, ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t))))];
+        : [actionHint, ["←", T.round.back], ["v", T.round.showWhole], ["Esc", T.round.keyLeave]]).filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t)))))];
   }
 
   // Enter that only accepts a word of an input method. Safari says it with the old code.
@@ -1165,7 +1314,11 @@
     else if (k === "v" && e) ACT.full();
     else if (k === "r") root.querySelector(".q textarea")?.focus();
     else if (ask?.kind === "choice" && /^[1-6]$/.test(k) && ask.options[k - 1]) choose(k - 1);
-    else if (ask?.kind === "yesno" && (/^[syn]$/.test(k) || [T.round.yesKey, T.round.noKey].includes(k.toUpperCase()))) choose(k === "n" || k.toUpperCase() === T.round.noKey ? "no" : "yes");
+    else if (ask?.kind === "yesno" && (/^[syn]$/.test(k) || [T.round.yesKey, T.round.noKey].includes(k.toUpperCase()))) {
+      if (k === "n" || k.toUpperCase() === T.round.noKey) choose("no");
+      else if (root.querySelector("[data-act=startYes]")) root.querySelector("[data-act=startYes]").focus();
+      else choose("yes");
+    }
     else return;
     ev.preventDefault();
   }
@@ -1178,21 +1331,78 @@
 
   const unsaved = () => S.unsaved.size > 0 && h("p.demo", { k: "unsaved", role: "alert" }, T.unsaved);
 
+  function snapshotForm() {
+    const w = T.snapshot;
+    return h("main.snapshot", { k: "snapshot" },
+      h("div.snapshot-bar", null, h("b", null, T.appTitle), h("span.mode", null, T.readOnly), languages()),
+      h("h1", null, w.title), h("p", null, w.detail),
+      h("form.snapshot-form", { autocomplete: "off" },
+        h("label", null, T.agent, h("select", { id: "source", disabled: S.submitting }, ["t3", "claude", "codex"].map(id => h("option", { value: id }, appName(id))))),
+        h("label", null, w.label, h("textarea", { id: "excerpt", rows: "7", required: true, disabled: S.submitting, spellcheck: "false",
+          autocomplete: "off", autocapitalize: "off", "aria-describedby": "copy-error" })),
+        h("label.consent", null, h("input", { id: "consent", type: "checkbox", required: true, disabled: S.submitting }), w.allowed),
+        h("p", { id: "copy-error", role: "alert" }, S.copyError && (S.copyError === "invalid" ? w.invalid : T.stopped)),
+        h("button.send", { type: "submit", disabled: S.submitting, "aria-busy": String(!!S.submitting) }, w.open)));
+  }
+
+  async function reviewSnapshot() {
+    if (!privateCopy || S.data || S.submitting) return;
+    const message = root.querySelector("#excerpt").value, authorized = root.querySelector("#consent").checked;
+    if (!authorized || !globalThis.WaitdeckReply.safeExcerpt(message)) {
+      S.copyError = "invalid"; render(); return;
+    }
+    const harness = root.querySelector("#source").value;
+    S.submitting = true; S.copyError = null; render();
+    try {
+      const response = await fetch("api/snapshot", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(15_000),
+        headers: { Authorization: "Bearer " + S.token, "content-type": "application/json" },
+        body: JSON.stringify({ harness, message, authorized }) });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (data.repliesEnabled !== false || data.demo || data.sessions?.length !== 1) throw Error();
+      accept(data);
+    } catch { S.copyError = "stopped"; }
+    S.submitting = false;
+    if (S.data) {
+      const [s] = S.data.sessions;
+      S.open.add(s.id);
+      if (s.asks.length) return startRound();
+    }
+    render();
+    root.querySelector(".excerpt-message")?.focus();
+  }
+
   function render() {
+    if (S.round?.busy) activeGuide?.close(false);
     document.documentElement.lang = S.lang;
     const page = h("div", { id: "app", class: S.problem && S.data ? "stale" : "" });
-    if (!S.data) page.append(trouble() ?? message("loading", T.loading));
+    for (const [id, client] of S.clients) {
+      if (privateCopy || demoMode() || S.attempts[id] !== client.t) continue;
+      page.append(h("div.inflight", { k: "pending:" + client.t.n },
+        h("p", { role: "status" }, sessionOf(id)?.title || id, " · ", client.note || T.sending),
+        button("stopClient", { "data-id": id, "data-v": client.t.n, disabled: !!client.note }, T.stopClient.action)));
+    }
+    if (privateCopy && S.data) page.append(h("div.snapshot-bar", { k: "private" },
+      h("span.mode", null, T.readOnly), h("p", null, T.snapshot.notice), languages(), button("forgetSnapshot", {}, T.snapshot.close)));
+    if (!S.data) page.append(trouble() ?? (privateCopy ? snapshotForm() : message("loading", T.loading)));
     else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo), unsaved(), trouble(), ...roundPage()].filter(Boolean));
+    else if (privateCopy) {
+      const [x] = view().all;
+      page.append(h("main.snapshot", { k: "copy" }, h("h1", null, x.s.title),
+        h("article.card.open", { "data-id": x.s.id }, asksOfCard(x),
+          h("section.convo", null, h("h2", null, T.round.showWhole),
+            h("div.answer.excerpt-message", { tabindex: "-1" }, markdown(x.s.lastText).map(node))),
+          cardReply(x))));
+    }
     else {
       const v = view(), W = v.near.filter((x) => x.b === "waiting").length;
       const ages = v.near.filter((x) => x.b !== "closed").flatMap((x) => x.s.turns.map((t) => now() - (ms(t.endedAt) || ms(t.startedAt)))).filter(Number.isFinite), span = spanFor(Math.max(0, ...ages));
-      const cards = deck(v, span), parts = [demo || S.data.demo ? h("p.demo", { k: "demo" }, T.demo) : null, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors()];
+      // Older self-contained exercises only ship the inbox.
+      const demoBar = demoMode() && h("p.demo", { k: "demo" }, T.demo,
+        (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
+      const cards = deck(v, span), parts = [demoBar, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors()];
       if (!v.all.length) parts.push(empty());
-      else parts.push(h("div.overview", { k: "overview" }, sign(v), adviceBlock(adviceList(v))),
-        h("main.deck", { k: "deck", style: { "--grid": grid(span) } }, cards.length ? [ruler(span), cards] : h("p.nomatch", { k: "nomatch" }, T.noMatch, " ", button("clear", null, T.clearFilters))),
-        h("footer.foot", { k: "foot" },
-          h("p.legend", null, h("span", null, icon("worked"), T.keyWorked), h("span", null, icon("working"), T.keyWorking), h("span", null, icon("wait"), T.keyWaiting), h("span", null, icon("cut"), T.keyCut)),
-          h("p.shortcuts", null, [pending(v).length > 0 && ["a", T.round.keyStart], ["j k", T.keyMove], ["Enter", T.keyOpen], ["r", T.keyReply], ["Esc", T.keyEsc], ["/", T.keySearch]].filter(Boolean).map(([k, t]) => h("span", null, h("kbd", null, k), " ", t)))), bottom(v));
+      else parts.push(board(v, cards, span), bottom(v));
       page.append(...parts.filter(Boolean));
       document.title = W ? `(${W}) ${T.appTitle}` : T.appTitle;
       if (T.liveWaiting(W) !== said) live.textContent = said = T.liveWaiting(W);
@@ -1220,11 +1430,12 @@
   function reveal(id) {
     const v = view();
     if (!v.shown.some((x) => x.s.id === id)) Object.assign(S, v.near.some((x) => x.s.id === id) ? { filter: "all" } : { filter: "all", project: "", agent: "", q: "" });
+    S.folded.delete(sessionOf(id)?.project || "");
     toggle(id, true);
     headOf(id)?.focus({ preventScroll: true });
     cardEl(id)?.scrollIntoView({ block: "start", behavior: glide() });
   }
-  function setFilter(patch) { S.fullQueue = false; Object.assign(S, patch); S.kept.clear(); render(); }
+  function setFilter(patch) { S.fullQueue = false; Object.assign(S, patch); S.folded.clear(); S.kept.clear(); render(); }
   function step(d) {
     const B = [...root.querySelectorAll("[data-card]")], cur = document.activeElement?.closest?.(".card")?.querySelector("[data-card]"), i = B.indexOf(cur);
     const b = B[i < 0 ? (d > 0 ? 0 : B.length - 1) : Math.max(0, Math.min(B.length - 1, i + d))];
@@ -1281,11 +1492,44 @@
     const signal = AbortSignal.timeout(CLI_WAIT);
     const body = JSON.stringify({ id, attempt: t.n, rev: t.rev, run: t.run });
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token}`, Prefer: "respond-async" };
-    for (;;) {
-      const r = await fetch("api/receipt", { method: "POST", headers, body, signal });
-      if (r.status !== 202) return r;
-      await r.json();
-      await new Promise(resolve => setTimeout(resolve, 2500));
+    const pause = () => new Promise(resolve => setTimeout(resolve, 2500));
+    let dropped = false;
+    try {
+      for (;;) {
+        let r;
+        try { r = await fetch("api/receipt", { method: "POST", headers, body, signal }); }
+        catch (error) {
+          // One lost poll of a known live client must not remove its stop button.
+          if (dropped || signal.aborted || S.clients.get(id)?.t !== t) throw error;
+          dropped = true;
+          await pause();
+          continue;
+        }
+        if (r.status !== 202) return r;
+        const info = await r.json();
+        dropped = false;
+        if ((info.canStop || info.stopping) && !S.clients.has(id)) {
+          S.clients.set(id, { t, note: info.stopping ? T.stopClient.wait : "" });
+          render();
+        }
+        await pause();
+      }
+    } finally { if (S.clients.get(id)?.t === t) S.clients.delete(id); }
+  }
+  async function stopClient({ id, v }) {
+    const client = S.clients.get(id), t = client?.t;
+    if (!t?.cli || t.n !== v || client.note || S.attempts[id] !== t || t.run !== S.data?.run || demoMode() || privateCopy) return;
+    if (!globalThis.confirm([T.stopClient.confirm, "", sessionOf(id)?.title, id].join("\n"))) return;
+    client.note = T.stopClient.wait;
+    render();
+    try {
+      const body = JSON.stringify({ id, attempt: t.n, rev: t.rev, run: t.run });
+      const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token}` };
+      const r = await fetch("api/cancel", { method: "POST", headers, body, signal: AbortSignal.timeout(10000) });
+      if (r.status !== 202) throw Error();
+    } catch {
+      client.note = T.stopClient.failed;
+      if (S.clients.get(id) === client) render();
     }
   }
   async function recoverReceipt(id, t) {
@@ -1386,14 +1630,55 @@
     render(); box(id)?.focus();
   }
 
-  const ONCE = new Set(["deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine", "dismiss"]); // a double click is still one
+  async function toTerminal({ id, rev, run }, startYes = false) {
+    const s = sessionOf(id), { R, e, ask } = here();
+    if (!canOpen(s) || (R && (R.busy || unread() || e?.id !== id || changed(e) || (ask && !isDirect(e))))) return;
+    const last = S.notes.get(id);
+    if (!R && last?.look && Date.now() - last.t < 1000) return;
+    if (!R && S.draftRevs[id] !== sigOf(s)) {
+      S.draftRevs[id] = sigOf(s); keepDrafts();
+      S.notes.set(id, { bad: true, text: T.sendChanged, look: true, t: Date.now() });
+      return render();
+    }
+    const text = !R ? str(S.drafts.get(id)) : ask ? answerText(ask, answerOf(e, ask), e.lang ?? S.lang) : finalText(e);
+    if (startYes) {
+      if (!R || !canStart(s, e, ask) || rev !== s.rev || run !== S.data.run) return;
+    } else if (!text.trim() || !checkResume(s, T.cli.ask)) return;
+    const body = JSON.stringify({ id, rev: s.rev, run: S.data.run, startYes: startYes || undefined });
+    if (R) R.busy = "terminal";
+    S.sending.add(id); render();
+    let opened = false;
+    try {
+      const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token}` };
+      const r = await fetch("api/terminal", { method: "POST", headers, body, signal: AbortSignal.timeout(25_000) });
+      const reply = r.ok && await r.json();
+      if (reply?.opened === true && reply.terminalKey) {
+        opened = true;
+        S.data.terminalId = id;
+        S.data.terminalKey = reply.terminalKey;
+        S.data.terminalStarted = startYes;
+        if (!startYes) {
+          // A competing request must never replace the first project's clipboard.
+          const draft = S.terminalDraft = { key: reply.terminalKey, text, copied: false };
+          await navigator.clipboard.writeText(text);
+          draft.copied = true;
+        }
+      }
+    } catch { /* Check the terminal before trying again. Never fall back to sending. */ }
+    S.sending.delete(id);
+    if (R) { R.busy = null; R.hint = opened ? "" : startYes ? T.resumeCheck : T.cli.failed; }
+    else if (!opened) S.notes.set(id, { bad: true, text: T.cli.failed });
+    else S.notes.delete(id);
+    render(); load();
+  }
+
+  const ONCE = new Set(["startYes", "terminal", "deliver", "copy", "arrived", "absent", "later", "confirm", "skip", "pick", "resync", "mine", "dismiss"]); // a double click is still one
   const isMuted = key => Date.now() - S.muted[key] < 30 * DAY;
   let activeGuide = null;
-  function guideSlot(s) {
+  function guideButton(s) {
     if (!s?.coach || s.closed || turnNotice(s)) return null;
-    return h("div.guide-slot", { k: "guide" },
-      button("guide", { class: "guide-trigger", disabled: !!S.problem || S.sending.has(s.id) || !!doubtOf(s.id) || !!(S.round && (S.round.busy || changed(here().e))), "data-id": s.id, "aria-expanded": String(activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide),
-      h("div", { k: "guide-slot" }));
+    return button("guide", { class: "guide-trigger", disabled: !guideSnapshot(s.id), "data-id": s.id,
+      "aria-controls": S.round ? "suggestion" : `guide-${s.id}`, "aria-expanded": String(activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide);
   }
   function guideSnapshot(id) {
     const s = sessionOf(id), { R, e, ask } = here();
@@ -1401,29 +1686,35 @@
     const muted = s.coach.collisions.filter(isMuted);
     return { id, question: R ? ["round", ask?.id ?? null] : null, title: s.title, rev: s.rev, stateLabel: T.childState[s.state]?.(ago(s.since)),
       agents: arr(s.children).filter(c => c.state === "working").length, muted,
-      coach: { ...s.coach, collisions: s.coach.collisions.filter(key => !isMuted(key)), review: isMuted("no_review:" + id) ? 0 : s.coach.review,
-        compacted: isMuted("compacted:" + id) ? 0 : s.coach.compacted } };
+      peers: s.coach.collisions.length ? WaitdeckCoach.peers(s, view().near.map(x => x.s)) : [], coach: s.coach };
   }
   function openGuide(id, trigger) {
     const host = trigger.closest(".q, .card")?.querySelector('[data-k="guide-slot"]') ?? trigger.nextElementSibling;
     if (activeGuide) {
       const same = activeGuide.host === host;
-      activeGuide.close();
+      activeGuide.close(same);
       if (same) return;
     }
     const initial = guideSnapshot(id);
     if (!initial) return;
-    function close() {
+    function close(restore = true) {
       activeGuide = null;
       host.replaceChildren();
       trigger.setAttribute("aria-expanded", "false");
-      trigger.focus();
+      if (restore) {
+        if (S.round) render();
+        trigger.focus({ preventScroll: true });
+        trigger.scrollIntoView({ block: "nearest" });
+      }
     }
     function use(text) {
       const { R, e, ask } = here();
       if (guideSnapshot(id)?.rev !== initial.rev || text.length > MAX_REPLY) return false;
       const area = R ? root.querySelector(ask ? "#ra" : "[data-act=final]") : box(id);
-      if (!area || area.readOnly || (area.value && !globalThis.confirm(WaitdeckGuide.words(S.lang).replace))) return false;
+      if (!area || area.readOnly) return false;
+      const a = ask && answerOf(e, ask);
+      const picked = a && (a.yes != null || a.option != null || a.done);
+      if ((picked || area.value) && !globalThis.confirm(picked ? T.replyHelp.replacePick : WaitdeckGuide.words(S.lang).replace)) return false;
       if (R) {
         reopenCopy(e);
         if (ask) {
@@ -1442,23 +1733,60 @@
         writeBox(id, text);
       }
       area.value = text;
-      close();
+      close(false);
       render();
       area.focus();
       return true;
     }
     trigger.setAttribute("aria-expanded", "true");
-    const panel = WaitdeckGuide.mount(host, initial, {
-      lang: S.lang, close, use: S.round || canReply(sessionOf(id)) ? use : null,
+    const { R, ask } = here();
+    const questions = arr(sessionOf(id).asks);
+    const kind = R ? ask?.kind ?? "review" : questions.length > 1 ? "multiple" : questions[0]?.kind;
+    const transfer = R || canReply(sessionOf(id)) ? use : null;
+    const mount = (quiet) => WaitdeckGuide.mount(host, initial, {
+      lang: S.lang, close, use: transfer,
+      reply: { quiet, adjust: T.replyHelp.adjust, text: kind ? T.replyHelp[kind] ?? T.replyHelp.open : null },
       mute(ids, on) {
         for (const key of ids) { if (on) S.muted[key] = Date.now(); else delete S.muted[key]; }
         store.set("muted", S.muted);
         render();
       },
     });
-    activeGuide = { id, host, panel, close };
+    activeGuide = { id, host, panel: mount(false), close, showMessage: !!R,
+      translate() {
+        // Use the original revision. A language change cannot authorise an obsolete draft.
+        const area = host.querySelector("textarea"), editing = document.activeElement === area;
+        const expanded = host.querySelector("details").open, stale = this.panel.stale;
+        this.panel = mount(true);
+        if (stale) this.panel.update(null);
+        host.querySelector("details").open = expanded;
+        if (editing) {
+          const next = host.querySelector("textarea");
+          next.focus({ preventScroll: true });
+          next.setSelectionRange?.(area.selectionStart, area.selectionEnd, area.selectionDirection);
+        }
+      },
+    };
+    if (!R && S.turns.has(id)) {
+      const latest = withKeys(arr(sessionOf(id).turns)).at(-1);
+      if (latest) S.turns.get(id).add(latest.key);
+    }
+    render();
+    if (R) alignMessage();
+    // Fit the relevant passage and draft actions together, even with the inbox bar pinned.
+    const source = R ? host.closest(".context") : [...host.closest(".card").querySelectorAll(".convo .answer")].at(-1) ?? host;
+    const top = source.getBoundingClientRect().top - 10;
+    const bar = root.querySelector("nav.bar")?.getBoundingClientRect();
+    const edge = bar && bar.bottom === innerHeight ? bar.top : innerHeight;
+    const bottom = host.querySelector(".guide-actions").getBoundingClientRect().bottom + 12 - edge;
+    if (bottom > 0 || top < 0) {
+      // A long conversation ends at the reply box. In a round the source has its own scroll.
+      const offset = R ? Math.min(top, Math.max(bottom, 0)) : Math.max(bottom, Math.min(top, 0));
+      scrollBy({ top: offset, behavior: "instant" });
+    }
   }
   const ACT = {
+    forgetSnapshot: () => { if (privateCopy) location.reload(); },
     guide: (d, ev) => openGuide(d.id, ev.target.closest("button")),
     toggle: (d, ev) => {
       const i = ev.target.closest(".bar")?.dataset.turn, s = i != null && arr(S.data.sessions).find((x) => x.id === d.id);
@@ -1471,10 +1799,29 @@
     filters: () => { S.filters = !S.filters; render(); },
     expandQueue: () => { S.fullQueue = !S.fullQueue; render(); },
     queueOpen: () => { S.queueOpen = !S.queueOpen; render(); },
-    notesOpen: () => { S.notesOpen = !S.notesOpen; render(); },
+    notesOpen: () => {
+      S.notesOpen = !S.notesOpen;
+      render();
+      const target = S.notesOpen ? document.getElementById("adv") : root.querySelector(".layouts [data-act=notesOpen]");
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "nearest", behavior: glide() });
+    },
     barOpen: () => { S.barOpen = !S.barOpen; render(); },
+    layout: (d) => { S.activity = d.v === "activity"; render(); },
+    showAdvice: () => {
+      const title = document.getElementById("adv");
+      title?.focus({ preventScroll: true });
+      title?.scrollIntoView({ block: "start", behavior: glide() });
+    },
+    foldProject: ({ id }) => {
+      if (!S.folded.delete(id)) S.folded.add(id);
+      render();
+    },
     filter: (d) => { setFilter({ filter: d.v }); if (d.go) root.querySelector(".deck")?.scrollIntoView({ block: "start", behavior: glide() }); },
-    clear: () => setFilter({ filter: "all", project: "", agent: "", q: "" }),
+    clear: () => {
+      setFilter({ filter: "all", project: "", agent: "", q: "" });
+      root.querySelector(".tabs [aria-pressed=true]")?.focus({ preventScroll: true });
+    },
     turn: (d) => {
       const s = arr(S.data.sessions).find((x) => x.id === d.id), seen = S.turns.get(d.id) ?? new Set([withKeys(arr(s?.turns)).at(-1)?.key]);
       seen.has(d.v) ? seen.delete(d.v) : seen.add(d.v);
@@ -1496,11 +1843,23 @@
       S.hand = Object.fromEntries(Object.entries(S.hand).filter(([id]) => known.has(id))); S.hand[d.id] = [mark(s), d.v];
       store.set("hand", S.hand); S.kept.add(d.id); if (d.v === "done") S.open.delete(d.id); render(); headOf(d.id)?.focus({ preventScroll: true });
     },
+    stopClient, copyHeld,
     round: (d) => startRound(d.id),
+    threads: () => {
+      const { R } = here();
+      R.threads = !R.threads;
+      render();
+      if (R.threads) root.querySelector(".track .here")?.scrollIntoView({ block: "nearest" });
+    },
     jump: (d) => {
       const { R } = here(), to = Number(d.v);
-      if (!R || R.busy || !Number.isInteger(to) || to < 0 || to >= R.queue.length || to === R.at || OVER.has(R.queue[to].how)) return;
-      goTo(to, resumeAt(R.queue[to]), to < R.at ? "back" : "on");
+      if (!R || R.busy || !Number.isInteger(to) || to < 0 || to >= R.queue.length || OVER.has(R.queue[to].how)) return;
+      if (to === R.at) {
+        R.threads = false;
+        render();
+        return focusRound();
+      }
+      goTo(to, resumeAt(R.queue[to]));
     },
     pick: (d) => choose(d.v),
     confirm, skip, back, leave, deliver, resync,
@@ -1521,14 +1880,21 @@
       keepSaid(); render(); headOf(d.id)?.focus({ preventScroll: true });
     },
     copy: () => copyReply(false),
+    terminal: d => toTerminal(d),
+    startYes: d => toTerminal(d, true),
     later: () => { const { R, e } = here(); if (R.busy) return; if (e.how !== "copied") e.how = "left"; nextAgent(); },
     arrived: () => { const { R, e } = here(); if (R.busy || unread() || S.sending.has(e.id)) return; const other = apart(e), t = S.attempts[e.id]; forgetAttempt(e.id); settled(e, "sent", other, t); },
     absent: () => { const { R, e } = here(); if (R.busy || S.sending.has(e.id)) return; didNotArrive(e.id); goTo(R.at, resumeAt(e)); },
     mine: () => { const { e } = here(), rec = record(e); rec.base = baseOf(e); keepSaid(); render(); document.getElementById("rq")?.focus({ preventScroll: true }); },
     cardArrived: (d) => cardDoubt(d.id, true), cardAbsent: (d) => cardDoubt(d.id, false),
     full: () => {
-      S.round.full = !S.round.full; render();
-      if (S.round.full) document.getElementById("wh")?.focus({ preventScroll: matchMedia("(min-width: 1001px)").matches });
+      S.round.full = !messageOpen();
+      if (activeGuide) activeGuide.showMessage = false;
+      render();
+      if (S.round.full) {
+        alignMessage();
+        document.getElementById("wh")?.focus({ preventScroll: matchMedia("(min-width: 821px)").matches });
+      }
       else if (document.activeElement === document.body) document.getElementById("rq")?.focus();
     },
     continue: (d) => { writeBox(d.id, T.continueWord); render(); box(d.id)?.focus(); },
@@ -1539,7 +1905,7 @@
     if (!el || ev.target.closest("a") || /^(INPUT|SELECT|TEXTAREA|FORM)$/.test(el.nodeName) || (ev.detail > 1 && ONCE.has(el.dataset.act))) return;
     if (!String(getSelection()).trim() || el.nodeName === "BUTTON") ACT[el.dataset.act]?.(el.dataset, ev);
   });
-  document.addEventListener("submit", (ev) => { ev.preventDefault(); send(ev.target.dataset.id); });
+  document.addEventListener("submit", (ev) => { ev.preventDefault(); if (privateCopy) reviewSnapshot(); else send(ev.target.dataset.id); });
   document.addEventListener("input", (ev) => {
     const { act, id } = ev.target.dataset;
     if (act === "search") setFilter({ q: ev.target.value });
@@ -1561,7 +1927,16 @@
     else if (act === "lang") { store.set("lang", ev.target.value); speak(ev.target.value); }
   });
   document.addEventListener("keydown", (ev) => {
+    if ((privateCopy && !S.data) || ev.target.nodeName === "SELECT") return;
     if (ev.target.closest?.(".guide")) return;
+    if (ev.key === "Escape" && !composing(ev) && !ev.repeat) {
+      if (S.round?.threads) {
+        ev.preventDefault();
+        ACT.threads();
+        return root.querySelector(".thread-toggle")?.focus();
+      }
+      if (activeGuide) { ev.preventDefault(); return activeGuide.close(); }
+    }
     if (S.round && S.data) return roundKey(ev);
     if (ev.ctrlKey || ev.metaKey || ev.altKey || composing(ev)) return;
     const t = ev.target, area = t.nodeName === "TEXTAREA", id = t.closest?.(".card")?.dataset.id;
@@ -1616,6 +1991,7 @@
     if (S.data) for (const { s } of view().shown) if (S.open.has(s.id)) S.kept.add(s.id); // an open card does not vanish under your hands
     const first = !S.data;
     S.data = data; S.readAt = Date.now();
+    if (S.terminalDraft && S.terminalDraft.key !== data.terminalKey) delete S.terminalDraft;
     if (first && !demoMode()) for (const [id, t] of Object.entries(S.attempts)) {
       if (t?.cli && t.run && t.run === data.run && t.doubt === "retry") recoverReceipt(id, t);
     }
@@ -1624,7 +2000,11 @@
 
   if (!globalThis.WAITDECK_I18N[S.lang]) speak(S.lang);
   addEventListener("storage", (ev) => { const to = ev.key === "waitdeck.lang" && LANGS.known(store.get("lang", null)); if (to) speak(to); }); // chosen in another tab, or in the page around the demo
-  if (demo) { accept(demo); render(); setInterval(() => document.hidden || render(), 5000); }
+  if (privateCopy) {
+    takeToken();
+    if (!S.token) S.problem = "token";
+    render();
+  } else if (demo) { accept(demo); render(); setInterval(() => document.hidden || render(), 5000); }
   else {
     takeToken(); render(); load();
     addEventListener("hashchange", () => takeToken() && load());

@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse, resolve } from "node:path";
+import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -12,11 +13,18 @@ See every coding agent you have running and what each one needs from you.
 
   waitdeck                   open the deck in your browser
   waitdeck --demo            the same with invented sessions
+  waitdeck --snapshot        review one manually anonymized message in memory.
+                            No history, live tools or reply permissions.
   waitdeck --t3-only         load T3 Code sessions only
   waitdeck --allow-replies   let the page send replies to T3 Code
   waitdeck --allow-replies --resume-here
                             also resume finished Claude Code and Codex CLI chats
                             in this trusted folder. Close them elsewhere first.
+  --resume-tree <folder>    trust this folder AND its subprojects (repeatable)
+  --interactive             also let the page open a chat in this terminal.
+                            Paste the copied reply there to use native tools.
+  --start-on-yes            enable interactive mode and let "Yes, start" submit
+                            a single Yes immediately with the CLI's usual tools.
 
   --port <n>   port to use (default 4747)
   --no-open    do not open the browser, only print the link
@@ -34,9 +42,12 @@ try {
   options = parseArgs({
     allowNegative: true,
     options: {
-      "t3-only": { type: "boolean", default: false },
+      "t3-only": { type: "boolean", default: false }, snapshot: { type: "boolean", default: false },
       demo: { type: "boolean", default: false }, "allow-replies": { type: "boolean", default: false },
       "resume-here": { type: "boolean", default: false },
+      "resume-tree": { type: "string", multiple: true, default: [] },
+      interactive: { type: "boolean", default: false },
+      "start-on-yes": { type: "boolean", default: false },
       open: { type: "boolean", default: true }, port: { type: "string", default: "4747" },
       version: { type: "boolean", short: "v" }, help: { type: "boolean", short: "h" },
     },
@@ -46,7 +57,17 @@ try {
 }
 if (options.help) { console.log(HELP); process.exit(0); }
 if (options.version) { console.log(version); process.exit(0); }
+if (options.snapshot && (options.demo || options["t3-only"] || options["allow-replies"] || options["resume-here"] ||
+    options["resume-tree"].length || options.interactive || options["start-on-yes"]))
+  fail("--snapshot cannot be combined with other sources or reply permissions.");
+if (options["start-on-yes"]) options.interactive = true;
 if (options["resume-here"] && !options["allow-replies"]) fail("--resume-here requires --allow-replies.");
+const trees = options["resume-tree"], resume = options["resume-here"] || trees.length > 0;
+if (trees.length && !options["allow-replies"]) fail("--resume-tree requires --allow-replies.");
+if (trees.some(p => !p.trim() || resolve(p) === parse(resolve(p)).root || resolve(p) === homedir()))
+  fail("Choose a trusted project folder, not a drive, your entire home or an empty path.");
+if (options.interactive && !resume) fail("--interactive requires --resume-tree or --resume-here.");
+if (resume && options["t3-only"]) fail("Remove --t3-only to resume CLI chats.");
 const port = Number(options.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) fail("--port must be a number between 0 and 65535.");
 
@@ -56,18 +77,29 @@ const adapters = options["t3-only"] ? available.filter(a => a.id === "t3") : ava
 const { run } = await import("../src/adapters/util.js");
 const { demoSessions } = await import("../src/demo.js");
 
-const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run,
+const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run, passive: !resume, t3Only: options["t3-only"],
   claudeHome: process.env.CLAUDE_CONFIG_DIR, codexHome: process.env.CODEX_HOME };
-if (options["resume-here"] && !options.demo && !options["t3-only"]) {
+if (resume && !options.demo) {
   const { localTools } = await import("../src/adapters/resume.js");
-  env.local = localTools(process.cwd(), process.env.PATH, env.home);
-  console.log(`Resume here: ${env.local.cwd} (${["claude", "codex"].filter(k => env.local[k]).join(", ") || "no native CLI found"}). Close chats elsewhere before replying. This may use quota.`);
+  try { env.local = localTools(options["resume-here"] ? process.cwd() : null, process.env.PATH, env.home, trees); }
+  catch { fail("Cannot open a trusted project folder. Check --resume-tree."); }
+  if (env.local.cwd) console.log("Resume here:", env.local.cwd);
+  for (const root of env.local.trees) console.log("Trusted folder including subprojects:", root.real);
+  console.log(`CLI replies: ${["claude", "codex"].filter(k => env.local[k]).join(", ") || "no native CLI found"}. Close chats elsewhere before replying. This may use quota.`);
+  if (options.interactive) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) fail("--interactive requires a terminal.");
+    env.terminal = spawn;
+    env.startOnYes = options["start-on-yes"];
+    console.log(env.startOnYes
+      ? 'Anyone with the page key can start work with "Yes" in eligible chats. Check this terminal for approvals.'
+      : "Interactive mode: the page can open a native chat in this terminal. Check the chat before pasting.");
+  }
 }
 const demo = options.demo && {
   adapters: adapters.map(({ id, name }) => ({ id, name, found: true, detail: null, error: null })),
   sessions: options["t3-only"] ? now => demoSessions(now).filter(s => s.harness === "t3") : demoSessions,
 };
-const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"], demo: demo || null });
+const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"], demo: demo || null, snapshot: options.snapshot });
 
 let base;
 try { base = await deck.listen(port); } catch (e) { fail(`Could not open port ${port}: ${e.code ?? e.message}`); }

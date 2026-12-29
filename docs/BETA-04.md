@@ -2,9 +2,13 @@
 
 Esta candidata sirve para evaluar decisiones entre hilos. Las recomendaciones de respuesta proceden del agente que hizo la pregunta. La persona elige y revisa cada respuesta. No se asignan tareas, se reanudan colas ni se seleccionan modelos automáticamente.
 
-## Probar con tus hilos de T3 Code
+## Primera prueba privada
 
-Con T3 abierto en el mismo ordenador, ejecuta `node bin/waitdeck.js --t3-only --port 0` desde esta copia. Se abrirá una pestaña local. Busca **Solo lectura** bajo Waitdeck. Comprueba los pendientes de un proyecto conocido, abre una ronda y revisa el destino. Puedes preparar una respuesta y copiarla. Si decides usarla, pégala tú en el hilo original.
+Empieza con la demo. Después, si cuentas con permiso, `node bin/waitdeck.js --snapshot --port 0` admite un único extracto anonimizado. Elige el origen y pega el último mensaje de un turno terminado. Solo se procesa la copia que confirmes. El filtro puede pasar datos sensibles por alto. [Pasos de inicio, límites y retirada en Windows](CANDIDATA-LOCAL.md).
+
+## Lectura amplia opcional de T3 Code
+
+Este modo accede al índice de T3. Los filtros de proyecto solo cambian la vista. Úsalo únicamente si tienes autorización sobre todos los hilos que pueda leer. Con T3 abierto en el mismo ordenador, ejecuta `node bin/waitdeck.js --t3-only --port 0` desde esta copia. Se abrirá una pestaña local. Busca **Solo lectura** bajo Waitdeck. Comprueba los pendientes de un proyecto conocido, abre una ronda y revisa el destino.
 
 Esta opción limita las fuentes a T3 Code, incluidos los modelos que uses dentro de T3. Waitdeck no consulta las sesiones independientes de Claude Code ni de Codex. Sin `--allow-replies` los envíos permanecen desactivados. No compartas el enlace de inicio, que lleva una clave temporal. Cierra la pestaña y pulsa Ctrl+C en la terminal para detener la instancia. Cerrar solo la pestaña deja el servidor local activo.
 
@@ -21,6 +25,12 @@ Para comprobar el paquete sin conexión, `npm run check:031` instala la versión
 ```sh
 node --test test/destinations.test.js test/filters.test.js test/collision-ui.test.js test/silence.test.js test/pending.test.js test/single-send.test.js
 ```
+
+## Practicar en la demo
+
+En la bandeja de la demo, pulsa **Mapa y práctica** y luego **Empezar práctica** en el [mapa ficticio](preview/map.html). Resuelve cuatro casos sin ayuda y cuatro distintos con una lista opcional de comprobaciones. Hay que elegir entre seguir en el hilo, repartir el trabajo, dejar una sola persona editando y pedir una revisión independiente. La explicación llega después de confirmar. El mapa usa las rutas y las ediciones observadas en los ejemplos.
+
+Al terminar, compara aciertos, pasos, tiempo activo y pistas abiertas. Despliega una decisión para revisar sus motivos. Cada selección, cambio de opción, pista abierta y confirmación suma un paso. Puedes volver al mapa con Escape y continuar. Al recargar se pierde el intento. Los grupos, los casos y las opciones se barajan. La práctica y el orden influyen en el resultado, así que este ejercicio individual queda separado del estudio con personas.
 
 ## Decisión después del piloto
 
