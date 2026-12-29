@@ -392,6 +392,56 @@ function nightly(t) {
   return { env, db, insert, calls, thread, run, read, state };
 }
 
+test("a T3 chat opened by MCP accepts one answer to the same visible turn, never to its helper", async t => {
+  const { env, thread, insert, calls, run } = nightly(t);
+  const id = "mcp:launch:" + "ab51".repeat(16);
+  thread(id);
+  thread(CHILD, { lineage: { relationshipToParent: "subagent", parentThreadId: id } });
+  run("question", 1, "completed", {}, id);
+  insert(P + "messages", id, "prompt", "question", "assistant", END, '{"text":"¿Preparo el borrador?"}');
+  assert.equal((await t3.read(env, id)).reply, "now");
+  assert.equal((await t3.read(env, CHILD)).reply, "none");
+  const deck = createWaitdeck({ env, adapters: [t3], allowReplies: true });
+  const { origin } = new URL(await deck.listen(0));
+  t.after(() => deck.server.close());
+  const headers = { origin, Authorization: "Bearer " + deck.token, "content-type": "application/json" };
+  const state = await (await fetch(origin + "/api/state", { headers })).json();
+  const s = state.sessions.find(s => s.id === "t3:" + id);
+  assert.equal(s.reply, "now");
+  assert.equal(s.children.length, 1);
+  const text = "Sí, solo el borrador. & %PATH%";
+  const reply = async (target, rev) => (await fetch(origin + "/api/send", { method: "POST", headers,
+    body: JSON.stringify({ id: target, rev, run: state.run, text, attempt: crypto.randomUUID() }) })).json();
+  const child = await t3.read(env, CHILD);
+  assert.notEqual((await reply(child.id, revisionOf(child))).result, "delivered");
+  const results = await Promise.all([reply(s.id, s.rev), reply(s.id, s.rev)]);
+  assert.ok(results.some(r => r.result === "delivered"));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].at(-1), '"".\\t3.cmd" thread send ' + id + ' -"');
+  assert.equal(calls[0][2].input, text);
+  insert(P + "runs", id, "later", 2, "queued", END, null, '{"queueHeld":true}');
+  assert.equal((await t3.read(env, id)).reply, "none");
+  assert.notEqual((await reply(s.id, s.rev)).result, "delivered");
+  assert.equal(calls.length, 1);
+});
+
+test("only exact launch IDs or UUIDs can reach the T3 launcher, on either shell", async () => {
+  const id = "mcp:launch:" + "f0".repeat(32);
+  for (const platform of ["linux", "win32"]) {
+    const calls = [];
+    const env = { platform, home: "fixture", run: async (...args) => { calls.push(args); return { code: 0, stdout: "Sent." }; } };
+    for (const bad of [id + "\n", id + "\r", id.slice(1), id + "a", id.slice(0, -1), id.toUpperCase(), id.replace("f", "g"),
+      id.replace("f", "&"), id.replace("f", "%"), id.replace("f", " "), "thread:delegated-task:" + ROOT, "-v", null]) {
+      assert.equal((await t3.send(env, bad, "Yes")).detail, "invalid_reply");
+    }
+    assert.equal(calls.length, 0);
+    assert.equal((await t3.send(env, id, "Yes")).result, "delivered");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][2].input, "Yes");
+    if (platform !== "win32") assert.deepEqual(calls[0][1], ["thread", "send", id, "-"]);
+  }
+});
+
 test("T3 compact recovery keeps held messages out of the round across a second restart", async t => {
   const { db, insert, run, read, state, calls } = nightly(t);
   run("compact", 1, "cancelled", { userMessageId: "cmd", startedAt: AT });

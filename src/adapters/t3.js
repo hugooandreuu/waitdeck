@@ -10,6 +10,10 @@ const ACTIVE = new Set(["preparing", "starting", "running", "waiting"]);
 const CUT = new Set(["failed", "interrupted", "cancelled"]);
 const snapshots = new WeakMap();
 const QUIET = 6 * 3_600_000; // T3 Code writes to a running thread all the time: one this silent was left behind by a crash
+// Windows passes this single argument through cmd.exe. Keep the two literal
+// formats for top-level threads, even when the database contains other IDs.
+const replyId = id => typeof id === "string" && ((id.length === 36 && UUID.test(id)) ||
+  (id.length === 75 && /^mcp:launch:[a-f0-9]{64}$/.test(id)));
 const ACTIVITY = {
   file_change: "edit", command_execution: "command", file_search: "search_files", web_search: "search_web",
   subagent: "subagent", reasoning: "thinking", compaction: "compacting", assistant_message: "writing", dynamic_tool: "tool",
@@ -228,7 +232,8 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,
     openUrl: environment ? "t3code://threads/" + encodeURIComponent(environment) + "/" + encodeURIComponent(tid) : null,
     closed, queued, queueHeld, stopped, pendingSteer,
-    reply: canReply && !closed && !paused && UUID.test(tid) ? (working || waiting ? "queued" : "now") : "none",
+    reply: canReply && !closed && !paused && p.lineage?.relationshipToParent !== "subagent" && replyId(tid)
+      ? (working || waiting ? "queued" : "now") : "none",
     turns: recentTurns, activity: state === "working" ? (latestItem ? activityFor(latestItem) : { code: "starting", detail: null }) : null,
     counts, tasks, edits, compactions,
     // Where T3 Code keeps it. Only the map uses this; the deck does not send it.
@@ -359,7 +364,7 @@ export default {
     }
   },
   async send(env, nativeId, text) {
-    if (typeof nativeId !== "string" || nativeId.length !== 36 || !UUID.test(nativeId) || typeof text !== "string" || !text.trim())
+    if (!replyId(nativeId) || typeof text !== "string" || !text.trim())
       return { result: "failed", detail: "invalid_reply" };
     const options = { input: text, timeoutMs: 60_000 };
     let cmd = executable(env) ?? "t3";
