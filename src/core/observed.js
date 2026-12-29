@@ -1,4 +1,5 @@
 // Only compact, closed fields enter the map. A display name is never a model id.
+import { createHash } from "node:crypto";
 import "./catalog.js";
 const { validModel, validEffort } = globalThis.WaitdeckCatalog;
 
@@ -12,13 +13,16 @@ export function observed(s, advice, now, helpers = []) {
   const current = !s.quota?.resetsAt || Date.parse(s.quota.resetsAt) > now;
   const mine = advice.filter(a => a.sessionIds.includes(s.id));
   const team = new Set([s.id, ...helpers.filter(c => !c.closed).map(c => c.id)]);
-  // Only the opaque file flag crosses the parent boundary. Quota, model and review remain the author's.
-  const collisions = advice.filter(a => a.code === "same_file" && a.sessionIds.some(id => team.has(id))).map(a => a.id);
+  const shared = advice.filter(a => a.code === "same_file" && a.sessionIds.some(id => team.has(id)));
+  // Keep file mutes stable. An edited brief also depends on who is writing each file.
+  // Neither helper IDs nor file paths belong in the map.
+  const writers = shared.map(a => JSON.stringify([a.id, ...[...a.sessionIds].sort()])).sort();
   return {
     harness: ["claude", "codex", "t3"].includes(s.harness) ? s.harness : null,
     modelId: validModel(s.modelId) ? s.modelId : null,
     effort: validEffort(s.effort) ? s.effort : null,
-    collisions,
+    collisions: shared.map(a => a.id),
+    ...(writers.length && { writers: createHash("sha256").update(JSON.stringify(writers)).digest("base64url").slice(0, 22) }),
     review: mine.find(a => a.code === "no_review")?.evidence.lines ?? 0,
     compacted: mine.find(a => a.code === "compacted")?.evidence.times ?? 0,
     permission: s.state === "waiting_permission" || helpers.some(c => !c.closed && c.state === "waiting_permission"),

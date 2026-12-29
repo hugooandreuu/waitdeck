@@ -230,6 +230,24 @@ test("the queue resumes the actual next question, before equally urgent new ones
   assert.deepEqual(p.sent(), []);
 });
 
+test("the queue and thread show the same question as reopening after a skip or a cleared choice", async () => {
+  for (const step of ["clear", "skip", "confirm"]) {
+    const { p } = await open([make("alpha", TWO)]);
+    p.press("round", "t3:alpha");
+    if (step === "skip") p.press("skip");
+    else { p.press("pick", "yes"); p.press("confirm"); }
+    if (step === "clear") { p.press("back"); p.press("pick", "yes"); }
+    p.press("leave");
+    const prompt = p.find(".destination q").textContent;
+    const match = step === "confirm" ? /delete the old logs/ : /deploy alpha/;
+    assert.match(prompt, match);
+    assert.match(p.find(".card .said").textContent, match);
+    p.press("round", "t3:alpha");
+    assert.ok(p.find("#rq").textContent.endsWith(prompt));
+    assert.deepEqual(p.sent(), []);
+  }
+});
+
 test("a check, a helper permission, a paired conflict and a card draft each point to the right thread", async () => {
   const a = make("alpha", TWO), b = make("beta", "Which time?");
   const w = await open([a, b]), p = w.p;
@@ -258,6 +276,16 @@ test("a check, a helper permission, a paired conflict and a card draft each poin
   assert.equal(p.find(".priority button").dataset.id, b.id);
   assert.doesNotMatch(p.find(".priority").textContent, /alpha|peer|check|Private time/);
   assert.deepEqual(p.sent(), []);
+});
+
+test("a permission stays ahead of another helper's question with or without a round", async () => {
+  const w = await open([make("input", "", { state: "waiting_input" }),
+    make("approval", "", { state: "waiting_permission", since: iso(30) })]);
+  assert.equal(w.p.find(".sign [data-act=reveal]").dataset.id, "t3:approval");
+  w.sessions.push(make("later", TWO));
+  await w.p.poll();
+  assert.equal(w.p.find(".priority button").dataset.id, "t3:approval");
+  assert.deepEqual(w.p.sent(), []);
 });
 
 test("missing thread recovery is opt-in and read-only, scoped to the adapter and the current tab", async () => {
@@ -302,6 +330,7 @@ test("recovery hides used replies, flags uncertain receipts and closes if a thre
   assert.ok(p.press("recovery"));
   const fields = () => p.doc.body.querySelectorAll(".recovery textarea").map(t => t.value);
   assert.deepEqual(fields(), [attempted.text]);
+  assert.ok(!p.find('.recovery [data-k="t3:alpha"]'));
   assert.match(p.find(".recovery").textContent, /check in T3 Code/i);
   rows = [make("alpha", TWO)];
   await p.poll();

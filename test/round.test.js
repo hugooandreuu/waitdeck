@@ -1424,6 +1424,26 @@ test("a conflict that appears after editing preserves the suggestion but require
   assert.deepEqual(p.sent(), []);
 });
 
+test("changing writers on the same file invalidates an edited brief even with identical titles", async () => {
+  const helper = (owner, at) => make("helper-" + owner, "", { parentId: "t3:" + owner, state: "working",
+    edits: [{ path: "/demo/app.ts", at: iso(at) }] });
+  const w = world(A(), B(), make("gamma", "", { title: "beta" }), helper("alpha", 1), helper("beta", 2));
+  const p = await w.open();
+  p.press("round", "t3:alpha"); p.press("guide");
+  const draft = p.find(".guide textarea");
+  draft.value = "Only beta may write"; draft.listeners.input();
+  w.sessions[4] = helper("beta", 0);
+  await p.poll();
+  assert.equal(p.find(".guide-actions button").disabled, false, "times and order do not change ownership");
+  w.sessions[4] = helper("gamma", 0);
+  await p.poll();
+  assert.equal(p.find(".guide textarea").value, draft.value);
+  assert.ok(p.doc.body.querySelectorAll(".guide-actions button").slice(0, 2).every(b => b.disabled));
+  p.press("guide"); p.press("guide");
+  assert.equal(p.find(".guide-actions button").disabled, true);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("a pending helper question cannot turn into a delegation brief", async () => {
   const p = await world(A(), make("question", "", { parentId: "t3:alpha", state: "waiting_input" })).open();
   p.press("reveal", "t3:alpha");

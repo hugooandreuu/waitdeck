@@ -84,7 +84,7 @@
     const fields = element("div", "", "guide-fields"), result = element("div", "", "guide-result");
     result.setAttribute("aria-live", "polite");
     let current = initial, dirty = saved?.text != null, previous = saved?.mode, invalid = false;
-    const context = f => JSON.stringify([!!f.blocked, [...f.collisions].sort()]);
+    const context = f => JSON.stringify([!!f.blocked, f.writers, [...f.collisions].sort()]);
     for (const [key, values] of Object.entries({ size: ["small", "large"], split: ["separate", "shared", "explore"], risk: ["routine", "critical"] })) {
       const [name, ...labels] = w[key], label = element("label", name), select = element("select");
       select.name = key;

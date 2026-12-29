@@ -56,9 +56,10 @@
   }
 
   const soon = (r) => (r.level === 3 && r.due) || "9"; // a date only jumps the queue when it is what makes it urgent
+  const blocker = r => !r.blocked ? 0 : r.code === "permission" || r.code === "helper_permission" ? 2 : 1;
   // Resolve blockers and deadlines first. Within a tie, finish the answer already started.
   function byUrgency(a, b) {
-    return (b.r.level ?? 0) - (a.r.level ?? 0) || !!b.r.blocked - !!a.r.blocked
+    return (b.r.level ?? 0) - (a.r.level ?? 0) || blocker(b.r) - blocker(a.r)
       || soon(a.r).localeCompare(soon(b.r)) || !!b.resume - !!a.resume || (ms(b.s.since) || 0) - (ms(a.s.since) || 0);
   }
 
@@ -574,7 +575,7 @@
     const dealt = !open && b === "waiting" && !r.blocked && told(s);
     const compact = !S.activity;
     const why = b === "waiting" ? reason(r, s) : w ? turnNotice(s) ?? act : b === "unknown" ? turnNotice(s) ?? T.reason.unknown : "";
-    const preview = open ? "" : compact && said && s.asks.length && !r.blocked && b === "waiting" ? splitLead(s.asks[0], s.asks).point : said;
+    const preview = open ? "" : compact && said && s.asks.length && !r.blocked && b === "waiting" ? nextPrompt(s).prompt : said;
     const meta = [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length)];
     if (!open && !slim && !compact) meta.push(...facts(s));
     return h("article.card", { k: s.id, "data-id": s.id, class: `${b} ${b === "waiting" ? `l${r.level}` : ""} ${open ? "open" : ""} ${slim ? "slim" : ""}`, "aria-labelledby": id },
@@ -768,9 +769,9 @@
     S.missing = key;
     return h("section.recovery", { k: "recovery" },
       button("recovery", { "aria-expanded": String(expanded) }, T.recovery[0], " · ", rows.length),
-      expanded && [h("p", null, T.recovery[1]), rows.map(({ id, harness, texts, check }, i) => {
+      expanded && [h("p", null, T.recovery[1]), rows.map(({ harness, texts, check }, i) => {
         const label = (i + 1) + " · " + appName(harness);
-        return h("div", { k: id }, h("b", null, label), check && h("p", null, T.sendUnknown(appName(harness))),
+        return h("div", { k: "row" + i }, h("b", null, label), check && h("p", null, T.sendUnknown(appName(harness))),
           [...texts].map((value, j) => h("textarea", { k: "text" + j, readonly: true, autocomplete: "off", "aria-label": label + " · " + (j + 1), value })));
       })]);
   }
@@ -780,7 +781,7 @@
     const active = v.shown.filter(x => !x.s.closed && !S.sending.has(x.s.id));
     const check = active.find(({ s }) => needsCheck(s) || (doubtOf(s.id) && !receiptOf(s)));
     if (check) return { s: check.s, kind: "check", label: T.stopClient.check };
-    const blocked = active.find(x => x.r.blocked && str(x.r.code).endsWith("permission")) ?? active.find(x => x.r.blocked);
+    const blocked = active.find(x => x.r.blocked);
     if (blocked) return { s: blocked.s, kind: "block", label: reason(blocked.r, blocked.s) };
     const conflict = active.find(({ s }) => !turnNotice(s) && s.coach?.collisions?.some(key => !isMuted(key)));
     if (conflict) {
@@ -943,7 +944,8 @@
     return (S.said[e.id] = rec);
   }
   const answerOf = (e, ask) => (record(e).a[ask.id] ??= {});
-  const answered = (e, ask) => { const a = answerOf(e, ask); return a.ok && !a.skip && answerText(ask, a, e.lang) ? a : null; };
+  const complete = (ask, a, lang) => a?.ok && !a.skip && answerText(ask, a, lang) ? a : null;
+  const answered = (e, ask) => complete(ask, answerOf(e, ask), e.lang);
   const anyAnswered = (e) => e.asks.some((ask) => answered(e, ask));
   const madeText = (e) => composeReply((e.all ?? e.asks).map((ask) => ({ ask, answer: e.asks.some((q) => q.id === ask.id) ? answered(e, ask) : null })), e.lang ?? S.lang);
   // The answers behind a text edited by hand, whatever the language of the page.
@@ -992,12 +994,22 @@
     S.round = { queue: list.map(strip), at: 0, pos: 0, threads: false, full: memoryOnly, note: null, hint: "", busy: null, from: first ?? null };
     goTo(0, resumeAt(S.round.queue[0]));
   }
-  // The first question without an answer; the reply, if they all have one (except single-question direct cards).
+  // The list and the round must agree even after going back and clearing a confirmed choice.
+  function pendingIndex(asks, rec, reopening = false) {
+    const i = asks.findIndex(q => (reopening || !rec?.a[q.id]?.skip) && !complete(q, rec?.a[q.id], rec?.lang));
+    if (i >= 0) return i;
+    return asks.some(q => complete(q, rec?.a[q.id], rec?.lang)) ? asks.length : 0;
+  }
+  function nextPrompt(s) {
+    if (needsCheck(s) || doubtOf(s.id)) return { prompt: T.stopClient.check };
+    const asks = s.all ? s.asks : openAsks(s);
+    const ask = asks[pendingIndex(asks, recordOf(s), true)];
+    return { ask, prompt: ask ? splitLead(ask, asks).point : T.round.yourReply };
+  }
   function resumeAt(e) {
     if (doubtOf(e.id)) return e.asks.length; // first, what became of the last one
     if (isDirect(e)) return 0;
-    const i = e.asks.findIndex((ask) => { const a = answerOf(e, ask); return !a.skip && !answered(e, ask); });
-    return i >= 0 ? i : anyAnswered(e) ? e.asks.length : 0;
+    return pendingIndex(e.asks, record(e));
   }
   function goTo(at, pos, note = null) {
     const R = S.round, e = R.queue[at];
@@ -1231,10 +1243,8 @@
         button("queueOpen", { class: "only-narrow fold", "aria-expanded": String(S.queueOpen) },
           WaitdeckGuide.words(S.lang).pendingList),
         h("ol", null, some.map(({ s, r, resume }) => {
-          const rec = recordOf(s);
-          const ask = s.asks.find(q => !rec?.a[q.id]?.ok || rec.a[q.id].skip);
+          const { ask, prompt } = nextPrompt(s);
           const due = dueText({ due: ask?.due ?? r.due });
-          const prompt = needsCheck(s) || doubtOf(s.id) ? T.stopClient.check : ask ? splitLead(ask, s.asks).point : T.round.yourReply;
           return h("li", { k: s.id }, button("round", { "data-id": s.id, class: "destination", title: `${s.title}\n${prompt}` },
             h("span.qty", { "aria-hidden": "true" }, s.asks.length), h("b", null, s.title), h("span.sr", null, `, ${T.round.asks(s.asks.length)}`),
             h("q", null, prompt), h("span.due", null, due && cap(due)),
