@@ -1,6 +1,7 @@
 // Português (Brasil). The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N["pt-BR"] = {
   appTitle: "Waitdeck",
+  recovery: ["Rascunhos de conversas indisponíveis","Somente leitura. Confira a conversa original antes de usar este texto."],
   codexLive: {
     title: "Codex ao vivo",
     link: "Confira a conexão no Codex",

@@ -56,10 +56,10 @@
   }
 
   const soon = (r) => (r.level === 3 && r.due) || "9"; // a date only jumps the queue when it is what makes it urgent
-  // Most urgent first; at the same level, whatever is stopped mid-task, then the nearest date, then the most recent.
+  // Resolve blockers and deadlines first. Within a tie, finish the answer already started.
   function byUrgency(a, b) {
     return (b.r.level ?? 0) - (a.r.level ?? 0) || !!b.r.blocked - !!a.r.blocked
-      || soon(a.r).localeCompare(soon(b.r)) || (ms(b.s.since) || 0) - (ms(a.s.since) || 0);
+      || soon(a.r).localeCompare(soon(b.r)) || !!b.resume - !!a.resume || (ms(b.s.since) || 0) - (ms(a.s.since) || 0);
   }
 
   // Whose questions go in the round and in what order: by urgency, and inside each one as they were written.
@@ -227,7 +227,7 @@
     for (const { name, value } of fresh.attributes) if (name !== "style" && old.getAttribute(name) !== value) old.setAttribute(name, value);
     if (old.style.cssText !== fresh.style.cssText) old.style.cssText = fresh.style.cssText;
     if (old.nodeName === "TEXTAREA") { // its text belongs to the person, but the reply of a round always shows exactly what would go out
-      if (fresh.dataset.act === "final" && old.value !== fresh._value) old.value = fresh._value;
+      if ((fresh.dataset.act === "final" || fresh.hasAttribute("readonly")) && old.value !== fresh._value) old.value = fresh._value;
       return;
     }
     if (fresh.dataset.k === "guide-slot") return; // the editor owns its children across refreshes
@@ -327,7 +327,8 @@
       const how = b === "waiting" && !r.blocked && !r.byHand && s.state === "done" &&
         s.harness === "t3" && !demoMode() && told(s);
       const answered = how === "sent" || how === "queued" ? how : null;
-      return { s, r, b: answered ? "answered" : b, answered };
+      const resume = b === "waiting" && !answered && !!pendingWriting(recordOf(s));
+      return { s, r, b: answered ? "answered" : b, answered, resume };
     }).sort(byUrgency);
     const near = all.filter(({ s }) => inScope(s));
     const shown = near.filter((x) => S.filter === "all" || x.b === S.filter || (S.filter === "done" && x.b === "closed") || S.kept.has(x.s.id));
@@ -403,8 +404,6 @@
     rest.length > 3 && button("filter", { "data-v": "waiting", "data-go": "1" }, T.moreWaiting(rest.length - 3)));
 
   function sign(v) {
-    const Q = pending(v);
-    if (Q.length) return invitation(v, Q);
     if (!v.near.length) return null;
     const W = v.near.filter((x) => x.b === "waiting" && (x.r.blocked || (!S.sending.has(x.s.id) && !told(x.s)))), k = v.near.filter((x) => x.b === "working").length;
     // The local handoff settles a question, not the agent's work. Its next
@@ -713,9 +712,12 @@
         doubt && t.rev !== sigOf(s) && h("p", null, T.round.older),
         text && h("textarea", { readonly: true, "aria-label": T.reply, value: text }));
     }
-    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app));
+    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("div.where", { k: "no" },
+      h("p", null, doubt ? unknown(s) : s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app)),
+      text && h("textarea", { readonly: true, "aria-label": T.draft, value: text }));
     const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
+      !doubt && own && S.draftRevs[s.id] !== sigOf(s) && h("p.review-note", { k: "older", role: "status" }, T.round.older),
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
       h("div.reply-tools", null, reviewButton(s), trigger, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
@@ -726,20 +728,100 @@
   }
 
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
-  function leftover(s) {
-    const rec = S.said[s.id], lost = [...arr(rec?.lost)];
-    if (rec && (!s.asks.length || recordOf(s)?.cardHow || receiptOf(s))) {
-      for (const q of arr(rec.asks)) { const a = !usedUp(rec, q) && answerText(q, rec.a[q.id], rec.lang); if (a) lost.push({ q: q.text, a }); }
-      if (rec.text && rec.text !== rec.spent && !DONE.has(rec.how)) lost.push({ q: T.round.yourReply, a: rec.text });
+  function unsentAnswers(rec, includeCurrent) {
+    const lost = arr(rec?.lost).filter(pair => str(pair?.a).trim());
+    if (!rec || !includeCurrent) return lost;
+    for (const q of arr(rec.asks)) {
+      if (!q?.id || !rec.a?.[q.id] || usedUp(rec, q)) continue;
+      const a = answerText(q, rec.a[q.id], rec.lang);
+      if (a) lost.push({ q: q.text, a });
     }
+    if (rec.text && rec.text !== rec.spent && !DONE.has(rec.how)) lost.push({ q: T.round.yourReply, a: rec.text });
+    return lost;
+  }
+  function leftover(s) {
+    const lost = unsentAnswers(S.said[s.id], !s.asks.length || recordOf(s)?.cardHow || receiptOf(s));
     return lost.length > 0 && lostList(lost, s.id);
   }
 
+  // Only material already kept by this tab and only for an adapter still selected.
+  // Missing threads have no destination. No form, action, thread identifier or automatic clipboard access.
+  function missingDrafts(v) {
+    S.missing = null;
+    if (memoryOnly || demoMode() || S.q || S.agent || S.project || S.filter !== "all") return null;
+    const present = new Set(v.all.map(x => x.s.id)), enabled = new Set(arr(S.data.adapters).map(a => a.id));
+    const ids = new Set([...S.drafts.keys(), ...Object.keys(S.said), ...Object.keys(S.attempts)]);
+    const rows = [];
+    for (const id of ids) {
+      const harness = id.split(":")[0];
+      if (present.has(id) || !enabled.has(harness) || S.sending.has(id)) continue;
+      const rec = S.said[id], t = S.attempts[id], texts = new Set();
+      const add = text => { if (str(text).trim()) texts.add(text); };
+      add(S.drafts.get(id));
+      if (t?.doubt) add(t.text);
+      for (const pair of unsentAnswers(rec, true)) add(pair.a);
+      if (texts.size) rows.push({ id, harness, check: !!t?.doubt, texts });
+    }
+    if (!rows.length) return null;
+    const key = JSON.stringify(rows.map(x => x.id));
+    const expanded = S.recovery === key;
+    S.missing = key;
+    return h("section.recovery", { k: "recovery" },
+      button("recovery", { "aria-expanded": String(expanded) }, T.recovery[0], " · ", rows.length),
+      expanded && [h("p", null, T.recovery[1]), rows.map(({ id, harness, texts, check }, i) => {
+        const label = (i + 1) + " · " + appName(harness);
+        return h("div", { k: id }, h("b", null, label), check && h("p", null, T.sendUnknown(appName(harness))),
+          [...texts].map((value, j) => h("textarea", { k: "text" + j, readonly: true, autocomplete: "off", "aria-label": label + " · " + (j + 1), value })));
+      })]);
+  }
+
+  // A single, explainable next step. It can only navigate, never answer a prompt or grant a permission.
+  function attention(v) {
+    const active = v.shown.filter(x => !x.s.closed && !S.sending.has(x.s.id));
+    const check = active.find(({ s }) => needsCheck(s) || (doubtOf(s.id) && !receiptOf(s)));
+    if (check) return { s: check.s, kind: "check", label: T.stopClient.check };
+    const blocked = active.find(x => x.r.blocked && str(x.r.code).endsWith("permission")) ?? active.find(x => x.r.blocked);
+    if (blocked) return { s: blocked.s, kind: "block", label: reason(blocked.r, blocked.s) };
+    const conflict = active.find(({ s }) => !turnNotice(s) && s.coach?.collisions?.some(key => !isMuted(key)));
+    if (conflict) {
+      const peers = WaitdeckCoach.peers(conflict.s, active.map(x => x.s));
+      return { s: conflict.s, kind: "file", label: WaitdeckGuide.words(S.lang).collision, peers };
+    }
+    // A card draft is separate from the answers composed in a round.
+    const card = active.find(({ s }) => str(S.drafts.get(s.id)).trim());
+    if (card && !active.some(x => x.b === "waiting" && x.r.level === 3 && !handled(x.s))) {
+      return { s: card.s, kind: "draft", label: S.draftRevs[card.s.id] === sigOf(card.s) ? T.draft : T.round.older };
+    }
+    return null;
+  }
+  function priority(item) {
+    if (!item) return null;
+    const { s, kind, label, peers } = item;
+    return h("section.priority", { k: "priority", "aria-label": T.first },
+      button(kind === "block" ? "reveal" : "priority", { k: s.id, "data-id": s.id, "data-v": kind, "data-rev": s.rev },
+        h("span", null, label), h("b", null, [s.title, ...arr(peers)].join(" · ")),
+        h("i", { "aria-hidden": "true" }, "→")));
+  }
+  function inspectPriority(d) {
+    const item = attention(view());
+    if (!item || item.s.id !== d.id || item.s.rev !== d.rev || item.kind !== d.v || S.round) return;
+    reveal(d.id);
+    if (d.v === "file") {
+      const trigger = cardEl(d.id)?.querySelector(".guide-trigger");
+      if (trigger && !trigger.disabled && activeGuide?.id !== d.id) openGuide(d.id, trigger);
+    } else if (d.v === "draft" || d.v === "check") {
+      const area = box(d.id) ?? cardEl(d.id)?.querySelector(".where textarea");
+      area?.focus({ preventScroll: true });
+      area?.scrollIntoView({ block: "center", behavior: glide() });
+    }
+  }
   function board(v, cards, span) {
     const notices = adviceList(v);
+    const ahead = attention(v), Q = pending(v);
     const layout = (value, label, active) => button("layout", { "data-v": value, "aria-pressed": String(active) }, label);
     return h("div.workbench", { k: "workbench" },
-      h("div.overview", { k: "overview" }, sign(v), adviceBlock(notices)),
+      h("div.overview", { k: "overview" },
+        Q.length ? invitation(v, Q, ahead) : [ahead?.kind !== "block" && priority(ahead), sign(v)], adviceBlock(notices)),
       h("div.board", { k: "board" },
         h("div.layouts", { role: "group", "aria-label": T.inbox.view },
           layout("list", T.inbox.threads, !S.activity), layout("activity", T.inbox.activity, S.activity),
@@ -1135,11 +1217,12 @@
   const waitWords = (e) => (Number.isFinite(ms(e.since)) ? T.waitingSince(ago(e.since)) : "");
 
   // The sign when there are questions: how many, where, and the first of each agent in its own words.
-  function invitation(v, Q) {
-    const inRound = new Set(Q.map((x) => x.s.id)), rest = v.near.filter((x) => x.b === "waiting" && (x.r.blocked || (!inRound.has(x.s.id) && !S.sending.has(x.s.id) && !handled(x.s)))); // answering its questions does not free a stuck helper
+  function invitation(v, Q, ahead) {
+    const inRound = new Set(Q.map((x) => x.s.id)), rest = v.near.filter((x) => x.s.id !== ahead?.s.id && x.b === "waiting" && (x.r.blocked || (!inRound.has(x.s.id) && !S.sending.has(x.s.id) && !handled(x.s)))); // answering its questions does not free a stuck helper
     const n = countAsks(Q), some = S.fullQueue ? Q : Q.slice(0, 5), tools = new Map(), begun = Q.some(({ s }) => s.asks.some((q) => recordOf(s)?.a[q.id]?.ok));
     for (const { s } of Q) tools.set(s.harness, (tools.get(s.harness) ?? 0) + s.asks.length);
     return h("section.sign.asks", { k: "sign", class: [rest.length ? "" : "solo", S.queueOpen && "expanded"].filter(Boolean).join(" "), "aria-label": T.first },
+      priority(ahead),
       h("div.first", null,
         h("div.lead", null, h("h2", null, `${T.round.asks(n)} · ${T.destinations(Q.length)}`),
           h("ul.tools", null, [...tools].map(([id, c]) => h("li", { k: id }, h("b", null, appName(id)), " ", T.round.asks(c)))),
@@ -1147,13 +1230,16 @@
           h("p.sr", null, T.round.pitch)),
         button("queueOpen", { class: "only-narrow fold", "aria-expanded": String(S.queueOpen) },
           WaitdeckGuide.words(S.lang).pendingList),
-        h("ol", null, some.map(({ s, r }) => {
-          const [ask] = s.asks, due = dueText({ due: ask.due ?? r.due });
-          const prompt = needsCheck(s) ? T.stopClient.check : splitLead(ask, s.asks).point;
+        h("ol", null, some.map(({ s, r, resume }) => {
+          const rec = recordOf(s);
+          const ask = s.asks.find(q => !rec?.a[q.id]?.ok || rec.a[q.id].skip);
+          const due = dueText({ due: ask?.due ?? r.due });
+          const prompt = needsCheck(s) || doubtOf(s.id) ? T.stopClient.check : ask ? splitLead(ask, s.asks).point : T.round.yourReply;
           return h("li", { k: s.id }, button("round", { "data-id": s.id, class: "destination", title: `${s.title}\n${prompt}` },
             h("span.qty", { "aria-hidden": "true" }, s.asks.length), h("b", null, s.title), h("span.sr", null, `, ${T.round.asks(s.asks.length)}`),
             h("q", null, prompt), h("span.due", null, due && cap(due)),
-            h("span.where", null, [appName(s.harness), s.project, s.branch && T.branch(s.branch)].filter(Boolean).join(", "))));
+            h("span.where", null, resume && h("strong.draft", null, T.draft, " · "),
+              [appName(s.harness), s.project, s.branch && T.branch(s.branch)].filter(Boolean).join(", "))));
         })),
         Q.length > 5 && button("expandQueue", { "aria-expanded": String(S.fullQueue), class: "expand-queue" },
           S.fullQueue ? T.lessAdvice : "+" + T.destinations(Q.length - some.length))),
@@ -1706,7 +1792,8 @@
       const demoBar = demoMode() && h("p.demo", { k: "demo" }, T.demo,
         lessonAvailable() && button("lesson", { class: "lesson-start", "data-v": "start" }, T.firstTask.name),
         (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
-      const cards = deck(v, span), parts = [demoBar, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors()];
+      const cards = deck(v, span), parts = [demoBar, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors(), missingDrafts(v)];
+      if (S.missing !== S.recovery) S.recovery = null;
       if (!v.all.length) parts.push(empty());
       else parts.push(board(v, cards, span), bottom(v));
       page.append(...parts.filter(Boolean));
@@ -1720,7 +1807,8 @@
     // Buttons may move under a pointer when threads arrive, disappear or change.
     const layout = [...root.querySelectorAll(".card")].map(c => [c.dataset.id,
       c.querySelector("[data-act=inboxAnswer]")?.dataset.rev, c.className]);
-    const next = JSON.stringify([S.data?.run, S.lang, layout]);
+    const ahead = root.querySelector(".priority button")?.dataset;
+    const next = JSON.stringify([S.data?.run, S.lang, layout, ahead?.id, ahead?.v, S.missing, S.recovery]);
     if (next !== quickLayout) { quickLayout = next; quickShown = Date.now(); }
     if (activeGuide) {
       if (!activeGuide.host.isConnected) activeGuide = null;
@@ -1909,6 +1997,17 @@
   }
   const sendTrouble = (got, app) => ({ token: T.token, forbidden: T.sendForbidden, changed: T.sendChanged, unknown: T.sendUnknown(app), unsupported: T.sendUnsupported(app), unkept: T.sendUnkept })[got] ?? T.sendFailed;
 
+  // A warning is not a permanent change of the draft's addressee. Keep the original revision on disk.
+  // A second click only confirms that one action, in this tab, on this exact turn.
+  function reviewedDraft(s, action, force = false) {
+    const last = S.notes.get(s.id), elapsed = Date.now() - last?.t;
+    if (!force && last?.look && elapsed >= 0 && elapsed < 1000) return false;
+    if (!force && (S.draftRevs[s.id] === sigOf(s) || (last?.look === action && last.mark === mark(s) &&
+      last.run === S.data.run && elapsed >= 1000 && elapsed < 5 * MIN))) return true;
+    S.notes.set(s.id, { bad: true, text: T.sendChanged, look: action, mark: mark(s), run: S.data.run, t: Date.now() });
+    render();
+    return false;
+  }
   async function send(id, quick) {
     const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? quick?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
     if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
@@ -1916,15 +2015,10 @@
       if (s.rev !== S.draftRevs[id] || (S.guided.has(id) && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n")))) return;
       return liveAction({ id, rev: s.rev, run: S.data.run }, "text", text);
     }
-    const note = (t, bad, look = false) => S.notes.set(id, { text: t, bad, look, mark: mark(s), t: Date.now() });
+    const note = (t, bad) => S.notes.set(id, { text: t, bad, mark: mark(s), t: Date.now() });
     if (demoMode()) { note(T.sendDemo); return render(); }
-    const last = S.notes.get(id), rev = quick?.rev ?? S.draftRevs[id];
-    if (last?.look && Date.now() - last.t < 1000) return; // the second half of a double click
-    const lookFirst = () => {
-      if (!quick) { S.draftRevs[id] = sigOf(sessionOf(id) ?? {}); keepDrafts(); }
-      note(T.sendChanged, true, true); render();
-    };
-    if (rev !== sigOf(s) && !t) return lookFirst(); // it was written to an answer that is no longer the last one
+    const rev = quick?.rev ?? t?.rev ?? sigOf(s);
+    if (!t && (quick ? rev !== sigOf(s) : !reviewedDraft(s, "send"))) return;
     if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n"))) return;
     if (!checkResume(s)) return;
     S.sending.add(id); S.notes.delete(id); render();
@@ -1939,7 +2033,8 @@
     // The next press answers what the page shows by then, so it has to be showing it.
     if (got !== "changed") return;
     await load();
-    if (doubtOf(id)) { S.notes.delete(id); render(); } else if (!S.problem) lookFirst();
+    if (doubtOf(id)) { S.notes.delete(id); render(); }
+    else if (!S.problem && sessionOf(id)) reviewedDraft(sessionOf(id), "send", true);
   }
   function cardDoubt(id, arrived) {
     const t = S.attempts[id];
@@ -1952,13 +2047,7 @@
   async function toTerminal({ id, rev, run }, startYes = false) {
     const s = sessionOf(id), { R, e, ask } = here();
     if (!canOpen(s) || (R && (R.busy || unread() || e?.id !== id || changed(e) || (ask && !isDirect(e))))) return;
-    const last = S.notes.get(id);
-    if (!R && last?.look && Date.now() - last.t < 1000) return;
-    if (!R && S.draftRevs[id] !== sigOf(s)) {
-      S.draftRevs[id] = sigOf(s); keepDrafts();
-      S.notes.set(id, { bad: true, text: T.sendChanged, look: true, t: Date.now() });
-      return render();
-    }
+    if (!R && !reviewedDraft(s, "terminal")) return;
     const text = !R ? str(S.drafts.get(id)) : ask ? answerText(ask, answerOf(e, ask), e.lang ?? S.lang) : finalText(e);
     if (startYes) {
       if (!R || !canStart(s, e, ask) || rev !== s.rev || run !== S.data.run) return;
@@ -2142,6 +2231,8 @@
       if (s) cardEl(d.id)?.querySelector(`li[data-turn="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: glide() });
     },
     reveal: (d) => reveal(d.id),
+    priority: inspectPriority,
+    recovery: () => { S.recovery = S.recovery === S.missing ? null : S.missing; render(); },
     filters: () => { S.filters = !S.filters; render(); },
     expandQueue: () => { S.fullQueue = !S.fullQueue; render(); },
     queueOpen: () => { S.queueOpen = !S.queueOpen; render(); },

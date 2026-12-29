@@ -1,6 +1,7 @@
 // Deutsch. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.de = {
   appTitle: "Waitdeck",
+  recovery: ["Entwürfe aus nicht verfügbaren Threads","Nur zum Lesen. Prüfe den ursprünglichen Thread, bevor du den Text verwendest."],
   codexLive: {
     title: "Codex live",
     link: "Verbindung in Codex prüfen",

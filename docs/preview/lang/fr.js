@@ -1,6 +1,7 @@
 // Français. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.fr = {
   appTitle: "Waitdeck",
+  recovery: ["Brouillons de fils indisponibles","Lecture seule. Vérifiez le fil d’origine avant d’utiliser ce texte."],
   codexLive: {
     title: "Codex en direct",
     link: "Vérifiez la connexion dans Codex",
