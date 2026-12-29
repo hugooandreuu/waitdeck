@@ -78,6 +78,12 @@ globalThis.WAITDECK_I18N.fr = {
     selected: "Collez l’identifiant de session affiché dans /status de Codex.",
     guide: "Choisissez un numéro. Entrée lance l’exercice.",
   },
+  entryHints: {
+    prepare: "Préparer une réponse",
+    windows: "Sous Windows, ouvre Start-Waitdeck.cmd et choisis",
+    enable: "Pour répondre sous Windows, ouvre Start-Waitdeck.cmd et choisis 3.",
+    experimental: "Expérimental",
+  },
   liveChat: {
     title: "Claude Code en direct",
     link: "Saisissez cette commande dans la conversation Claude Code à connecter.",

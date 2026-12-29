@@ -78,6 +78,12 @@ globalThis.WAITDECK_I18N.ko = {
     selected: "Codex의 /status에 표시된 세션 ID를 붙여 넣으세요.",
     guide: "번호를 선택하세요. Enter로 연습을 시작합니다.",
   },
+  entryHints: {
+    prepare: "답변 준비",
+    windows: "Windows에서 Start-Waitdeck.cmd를 열고 다음 번호 선택",
+    enable: "답변을 보내려면 Windows에서 Start-Waitdeck.cmd를 열고 3번을 선택하세요.",
+    experimental: "실험 기능",
+  },
   liveChat: {
     title: "Claude Code 실시간",
     link: "연결할 Claude Code 채팅에 이 명령을 입력하세요.",

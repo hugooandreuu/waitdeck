@@ -81,6 +81,12 @@
       selected: "Paste the session ID from /status in Codex.",
       guide: "Choose a number. Enter starts practice.",
     },
+    entryHints: {
+      prepare: "Prepare a reply",
+      windows: "On Windows, open Start-Waitdeck.cmd and choose",
+      enable: "To send replies, open Start-Waitdeck.cmd on Windows and choose 3.",
+      experimental: "Experimental",
+    },
     liveChat: {
       title: "Claude Code live",
       link: "Type this command in the Claude Code chat you want to connect.",
@@ -630,6 +636,12 @@
       hook: "Crea un hooks.json temporal en este perfil. Un filtro local se ejecuta tras cada turno. Solo pasan las preguntas del chat elegido. Ctrl+C retira el archivo.",
       selected: "Pega el identificador de sesión que muestra /status en Codex.",
       guide: "Elige un número. Intro abre la práctica.",
+    },
+    entryHints: {
+      prepare: "Preparar respuesta",
+      windows: "En Windows, abre Start-Waitdeck.cmd y elige",
+      enable: "Para enviar respuestas, abre Start-Waitdeck.cmd en Windows y elige 3.",
+      experimental: "Experimental",
     },
     liveChat: {
       title: "Claude Code en directo",

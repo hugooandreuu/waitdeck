@@ -83,6 +83,12 @@ globalThis.WAITDECK_I18N.ru = (() => {
     selected: "Вставьте идентификатор сеанса из /status в Codex.",
     guide: "Выберите номер. Enter запускает тренировку.",
   },
+  entryHints: {
+    prepare: "Подготовить ответ",
+    windows: "В Windows откройте Start-Waitdeck.cmd и выберите",
+    enable: "Чтобы отправлять ответы в Windows, откройте Start-Waitdeck.cmd и выберите 3.",
+    experimental: "Экспериментально",
+  },
   liveChat: {
     title: "Claude Code в реальном времени",
     link: "Введите эту команду в чате Claude Code, который хотите подключить.",

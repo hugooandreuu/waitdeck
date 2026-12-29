@@ -590,7 +590,11 @@
     const so = [...facts(s), s.compactions > 0 && T.compactions(s.compactions)].filter(Boolean);
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
     const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed";
-    return h("div.detail", { k: "detail" }, h("div.inner", null, asksOfCard(x),
+    const first = singleInbox(x);
+    const composer = h("footer", { k: "composer" }, leftover(s), cardReply(x),
+      h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)));
+    return h("div.detail", { k: "detail" }, h("div.inner", { class: first ? "reply-first" : "" }, asksOfCard(x),
+      first && composer,
       h("aside", null,
         mine.length > 0 && h("section.advice.in", { k: "adv" }, h("ul", null, mine.map((a) => adviceRow(a, true)))),
         s.tasks.length > 0 && h("section", { k: "tasks" }, h("h4", null, T.tasks(done, s.tasks.length)), h("ul.tasks", null, s.tasks.map((t) => h("li", { class: t.status }, h("i", { "aria-hidden": "true" }), h("span", null, t.text, h("span.sr", null, `, ${T.task[t.status] ?? ""}`)))))),
@@ -599,7 +603,7 @@
         (s.cwd || s.branch) && h("section", { k: "where" }, h("h4", null, T.where), h("p.path", null, s.cwd, s.cwd && s.branch && ", ", s.branch && T.branch(s.branch))),
         quota && h("section", { k: "quota" }, h("h4", null, T.quota), h("p", null, quota))),
       h("section.convo", null, h("h4", null, T.conversation), convo.length ? h("ol", null, convo) : h("p", null, T.noTurns)),
-      h("footer", null, leftover(s), cardReply(x), h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)))));
+      !first && composer));
   }
 
   const MAX_REPLY = 20_000; // what the server takes
@@ -660,12 +664,15 @@
   const native = (s) => !liveMode && (s?.harness === "claude" || s?.harness === "codex");
   const checkResume = (s, prompt = T.resumeHere) => !native(s) || globalThis.confirm([prompt, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
   const cliHint = (s) => native(s) && !demoMode() ? T.cli[s.resumeBlock] ?? (canReply(s) ? T.cli.limited : "") : "";
+  function disabledHint(s) {
+    return [s?.harness === "t3" && T.entryHints.enable + " ", T.repliesOff + " ", h("code", null, "--allow-replies"), "."];
+  }
   function replyHint(s, e, can) {
     if (privateCopy) return "";
     if (liveMode) return liveWordsForChat().permissions;
     if (demoMode()) return T.round.demoHint;
     if (can || cliHint(s)) return cliHint(s);
-    if (e.reply && e.reply !== "none") return [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."];
+    if (e.reply && e.reply !== "none") return disabledHint(e);
     return T.round.pasteIn(appName(e.harness));
   }
   const canOpen = s => native(s) && S.data?.terminalEnabled && !S.data.terminalId && !demoMode() && !S.problem && canReply(s) && !doubtOf(s.id) && !S.sending.has(s.id);
@@ -689,7 +696,7 @@
         doubt && t.rev !== sigOf(s) && h("p", null, T.round.older),
         text && h("textarea", { readonly: true, "aria-label": T.reply, value: text }));
     }
-    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? [`${T.repliesOff} `, h("code", null, "--allow-replies"), "."] : cliHint(s) || T.answerThere(app));
+    if (!canReply(s) && !(native(s) && (text || busy || note))) return h("p.where", { k: "no" }, s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app));
     const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
@@ -1119,7 +1126,7 @@
       h("div.first", null,
         h("div.lead", null, h("h2", null, `${T.round.asks(n)} · ${T.destinations(Q.length)}`),
           h("ul.tools", null, [...tools].map(([id, c]) => h("li", { k: id }, h("b", null, appName(id)), " ", T.round.asks(c)))),
-          button("round", { class: "go-round" }, needsCheck(Q[0].s) ? T.stopClient.check : begun ? T.round.resume : T.round.start(n)),
+          button("round", { class: "go-round" }, needsCheck(Q[0].s) ? T.stopClient.check : begun ? T.round.resume : roundLabel(n)),
           h("p.sr", null, T.round.pitch)),
         button("queueOpen", { class: "only-narrow fold", "aria-expanded": String(S.queueOpen) },
           WaitdeckGuide.words(S.lang).pendingList),
@@ -1171,21 +1178,24 @@
     box(s.id)?.focus();
   }
   const reviewButton = s => reviewReady(s) && button("reviewDraft", { ...replyTarget(s), class: "review-draft" }, T.review.ask);
+  const roundLabel = n => !S.data?.repliesEnabled && !demoMode() ? T.entryHints.prepare : T.round.start(n);
+  const singleInbox = ({ s, b, r }) => b === "waiting" && !r.blocked && s.harness === "t3" &&
+    !s.parentId && !demoMode() && !memoryOnly && s.state === "done" && singleYes(s.lastText, s.asks);
   function asksOfCard({ s, b, r }) {
     if (b !== "waiting" || !s.asks.length) return null;
     const how = handled(s), gone = how === "sent" || how === "queued";
-    if (!r.blocked && inboxQuick(s)) {
+    if (singleInbox({ s, b, r }) && (inboxQuick(s) || S.drafts.get(s.id))) {
       return h("section.asklist.direct-ask", { k: "direct:" + s.rev },
         h("h4", null, T.round.showWhole),
         h("p", { dir: "auto" }, s.lastText),
-        h("div.link-picks", null, directPicks("inboxAnswer", s, true),
-          button("round", { "data-id": s.id }, T.review.custom)),
-        h("small", null, T.review.cost));
+        inboxQuick(s) && h("div.link-picks", null, directPicks("inboxAnswer", s, true),
+          button("customReply", { "data-id": s.id }, T.review.custom)),
+        canReply(s) && h("small", null, T.review.cost));
     }
     return h("section.asklist", { k: "asks" }, h("h4", null, T.round.itAsks(s.asks.length)),
       h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
         ask.options.length > 0 && h("ul", null, ask.options.map((o) => h("li", null, o.text, o.recommended && h("em", null, ` ${T.round.recommended}`))))))),
-      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, needsCheck(s) ? T.stopClient.check : how ? T.round.again : T.round.start(openAsks(s).length)));
+      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, needsCheck(s) ? T.stopClient.check : how ? T.round.again : roundLabel(openAsks(s).length)));
   }
 
   function roundTop() {
@@ -1501,7 +1511,8 @@
     const w = liveWordsForChat(), { command, lastSeen, tag } = S.data.live, chats = S.data.sessions;
     const s = sessionOf(L.selected);
     const top = h("header.link-top", { k: "link-top" },
-      h("h1", null, T.appTitle, " ", h("span", null, w.title, tag && " · #" + tag)), languages());
+      h("h1", null, T.appTitle, " ", h("span", null, w.title, tag && " · #" + tag,
+        S.data.live.harness === "codex" && " · " + T.entryHints.experimental)), languages());
     const link = h("div.link-command", { k: "command" }, h("code", { dir: "ltr" }, command),
       button("liveCopy", { class: "send", "aria-label": T.site.copy + " " + command }, L.copied === true ? T.site.copied : T.site.copy));
     const label = L.status?.previous || L.status?.kind === "ok"
@@ -2094,6 +2105,7 @@
     liveChat: d => selectLive(d.id),
     liveAnswer: d => liveAction(d, d.v),
     inboxAnswer: answerFromCard,
+    customReply: d => box(d.id)?.focus(),
     reviewDraft: prepareReview,
     lesson: (d, ev) => { if (ev.detail <= 1) lessonAction(d.v); },
     liveRelease: d => liveAction(d, "release"),

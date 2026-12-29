@@ -136,6 +136,33 @@ test("a parent with a busy or blocked child never offers shortcuts, even at leve
     assert.ok(!p.act("reviewDraft"), state);
   }
 });
+test("the T3 editor follows the full question, keeps focus and comes before technical details", async () => {
+  const { page: p } = quickPage(make("alpha", "Read the brief. Should I change the date?", { cwd: "C:/test" }));
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  const editor = p.find(".reply textarea"), article = p.find(".inner");
+  assert.ok(article.textContent.indexOf(p.act("reviewDraft").textContent) < article.textContent.indexOf("C:/test"));
+  assert.ok(p.press("customReply"));
+  assert.equal(p.doc.activeElement, editor);
+  p.type(".reply textarea", "Not yet");
+  await p.poll();
+  assert.equal(p.find(".reply textarea"), editor);
+  assert.equal(p.doc.activeElement, editor);
+  assert.match(p.find(".asklist").textContent, /Read the brief/);
+  assert.ok(!p.act("inboxAnswer"));
+  assert.equal(p.sent().length, 0);
+});
+test("read-only onboarding labels a draft up front and gives Windows users the mode number", async () => {
+  const { page: p } = quickPage(A(), { repliesEnabled: false });
+  await settle();
+  p.elsewhere("es");
+  p.press("toggle", "t3:alpha");
+  assert.match(p.find(".go-round").textContent, /Preparar/);
+  assert.match(p.find(".inner").textContent, /Start-Waitdeck\.cmd.*3/);
+  assert.ok(!p.act("inboxAnswer") && !p.act("reviewDraft"));
+  assert.equal(p.sent().length, 0);
+});
 test("one confirmed T3 reply clears that turn from the waiting count, never a new request", async () => {
   const { page: p, state } = quickPage();
   await settle();

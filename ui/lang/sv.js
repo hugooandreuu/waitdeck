@@ -78,6 +78,12 @@ globalThis.WAITDECK_I18N.sv = {
     selected: "Klistra in sessions-ID från /status i Codex.",
     guide: "Välj ett nummer. Enter startar övningen.",
   },
+  entryHints: {
+    prepare: "Förbered svar",
+    windows: "Öppna Start-Waitdeck.cmd i Windows och välj",
+    enable: "Öppna Start-Waitdeck.cmd i Windows och välj 3 för att skicka svar.",
+    experimental: "Experimentell",
+  },
   liveChat: {
     title: "Claude Code live",
     link: "Skriv kommandot i den Claude Code-chatt du vill ansluta.",

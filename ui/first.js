@@ -60,10 +60,14 @@
           row(primary("all", w.all), action("reset", w.reset))];
       }
     }
-    function setup(w) {
+    function setup(T) {
+      const w = T.firstTask;
       const cmd = flags => h("code", null, "node bin/waitdeck.js " + flags + " --port 0");
       return h("section.lesson-setup", { k: "help", id: "lesson-setup" },
         h("h2", { tabindex: "-1" }, w.local, " · ", clients[source]),
+        h("p", null, T.entryHints.windows, " ", h("strong", null,
+          source === "t3" ? "2 · " + T.startMenu.read + " / 3 · " + T.startMenu.send :
+            source === "claude" ? "4 · Claude Code" : "5 · Codex · " + T.entryHints.experimental)),
         h("p", null, w.stop),
         source === "t3" ? [h("p", null, w.read), cmd("--t3-only"), h("p", null, w.grant), cmd("--t3-only --allow-replies")]
           : [h("p", null, source === "claude" ? w.link : w.choose),
@@ -84,7 +88,7 @@
             h("div.lesson-switch", { role: "group", "aria-label": T.agent },
               Object.entries(clients).map(([v, name]) => action(v, name, { "aria-pressed": String(v === source) }))),
             source !== "t3" && h("div.lesson-mode", { k: "mode", role: "status" },
-              source === "codex" ? T.codexLive.limits : T.liveChat.limits, " ",
+              source === "codex" ? T.entryHints.experimental + " · " + T.codexLive.limits : T.liveChat.limits, " ",
               action("help", w.help, { "aria-expanded": String(help), "aria-controls": "lesson-setup" })),
             h("div.lesson-work", null,
               h("div.lesson-brief", null, h("b", null, w.brief), h("p", null, w.poster, " · ", w.day, " · 10:00–12:00 · ", w.room2)),
@@ -96,7 +100,7 @@
         ),
         h("footer.lesson-foot", null, source === "t3" && action("help", w.help, { "aria-expanded": String(help), "aria-controls": "lesson-setup" }),
           !finished && s.phase !== "question" && action("reset", w.reset), h("a", { href: "map.html" }, T.practice.mapLink)),
-        help && setup(w));
+        help && setup(T));
     }
     return { choose, edit, draw, get help() { return help; } };
   };

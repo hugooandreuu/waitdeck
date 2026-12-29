@@ -255,6 +255,7 @@ i.bar.working::after { content: ""; position: absolute; inset: 0 0 0 auto; width
 @container (min-width: 760px) {
   .inner aside { grid-area: 1 / 2; }
   .inner .asklist ~ aside { grid-row: 2; }
+  .inner.reply-first .asklist ~ aside { grid-row: 3; }
 }
 .tasks li { display: grid; grid-template-columns: 12px 1fr; gap: 9px; padding: 2px 0; }
 .tasks i { width: 12px; height: 12px; margin-top: 4px; border: 1.5px solid var(--work); }
@@ -335,7 +336,13 @@ nav.bar :focus-visible { outline-offset: -4px; }
 .direct-ask .link-picks button:not(.send), .reply-tools .review-draft {
   min-height: 44px; padding: 8px 12px; color: var(--ink); border: 1px solid #52545b; border-radius: 6px; background: var(--bay); }
 .direct-ask .link-picks button:not(.send):hover, .reply-tools .review-draft:hover { border-color: var(--soft); }
-.direct-ask .link-picks [data-act="round"]:not(.send) { border-color: transparent; background: none; color: var(--soft); }
+.direct-ask .link-picks [data-act="customReply"] { border-color: transparent; background: none; color: var(--soft); }
+.reply-first .asklist { border: 0; padding-bottom: 0; }
+.inner.reply-first footer { border-top: 0; padding: 0 0 16px; border-bottom: 1px solid var(--rule); }
+.inner.reply-first .convo { min-width: 0; }
+@container (max-width: 759px) {
+  .inner.reply-first aside { order: 1; }
+}
 .reply:has(.review-note) textarea { min-height: 104px; }
 .told { font-weight: 600; }
 

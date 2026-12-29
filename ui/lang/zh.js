@@ -78,6 +78,12 @@ globalThis.WAITDECK_I18N.zh = {
     selected: "请粘贴 Codex 的 /status 中显示的会话 ID。",
     guide: "选择编号。按回车开始练习。",
   },
+  entryHints: {
+    prepare: "准备回复",
+    windows: "在 Windows 中打开 Start-Waitdeck.cmd，选择",
+    enable: "要在 Windows 中发送回复，请打开 Start-Waitdeck.cmd 并选择 3。",
+    experimental: "实验性功能",
+  },
   liveChat: {
     title: "Claude Code 实时对话",
     link: "在要连接的 Claude Code 对话中输入此命令。",

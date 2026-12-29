@@ -78,6 +78,12 @@ globalThis.WAITDECK_I18N.ja = {
     selected: "Codex の /status に表示されるセッション ID を貼り付けてください。",
     guide: "番号を選んでください。Enter で練習を開始します。",
   },
+  entryHints: {
+    prepare: "返信を準備",
+    windows: "Windows で Start-Waitdeck.cmd を開き、次の番号を選択",
+    enable: "返信を送るには Windows で Start-Waitdeck.cmd を開き、3 を選びます。",
+    experimental: "試験運用中",
+  },
   liveChat: {
     title: "Claude Code ライブ",
     link: "接続したい Claude Code のチャットでこのコマンドを入力します。",
