@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { enableResume, resume } from "./resume.js";
+import { enableResume, localCommand, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
   pathName, requestText, run, session, shownTurns, STALE, textOr, UUID, WEEK } from "./util.js";
 
@@ -166,12 +166,18 @@ function parseLog(head, tail, partial) {
 }
 
 async function liveAgents(env, now) {
+  // Browsing transcripts is not permission to start a CLI, even to query status.
+  if (env.passive) return new Map();
+  // In reply mode localTools has already excluded binaries under the trusted
+  // project roots. A second search through PATH could pick one of them again.
+  const program = env.local && localCommand(env.local, "claude", ["agents", "--json"]);
+  if (env.local && !program) return new Map();
   const old = liveCache.get(env);
   if (old && now >= old.at && now - old.at < 2_000) return old.promise;
   const promise = (async () => {
     const windows = env.platform === "win32", local = join(env.home, ".local", "bin", windows ? "claude.exe" : "claude");
     // Installed with npm, on Windows it is a claude.cmd, and only cmd.exe can start one.
-    const [cmd, args, options] = env.local?.claude ? [env.local.claude, ["agents", "--json"], { cwd: env.home }] :
+    const [cmd, args, options] = program ? [...program, { cwd: env.home }] :
       existsSync(local) ? [local, ["agents", "--json"], {}] : windows ?
       ["cmd.exe", ["/d", "/s", "/c", "claude agents --json"], { cwd: env.home }] : ["claude", ["agents", "--json"], {}];
     try {
@@ -259,6 +265,9 @@ export default {
       if (live.verified && !agent && !duplicates.has(id.toLowerCase()) && data.interactive && !data.mixed &&
           data.sessionId === id && data.turns.at(-1)?.state === "done")
         enableResume(env, s, file, log, data.turnId);
+      else if (agent) s.resumeBlock = "active";
+      else if (env.passive && data.interactive && s.state === "done") s.resumeBlock = "folder";
+      else if (env.local && !env.local.claude && data.interactive && s.state === "done") s.resumeBlock = "tool";
       return s;
     });
   },

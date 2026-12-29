@@ -29,11 +29,11 @@ const texts = (p, sel) => p.doc.body.querySelectorAll(sel).map((el) => el.textCo
 
 test("counts questions per tool and destinations, and follows the filters", async () => {
   const p = await open();
-  assert.equal(p.find(".lead h2").textContent, "4 questions · 3 destinations");
+  assert.equal(p.find(".lead h2").textContent, "4 questions · 3 threads");
   assert.deepEqual(texts(p, ".lead .tools li").sort(), ["Claude Code 1 question", "T3 Code 3 questions"]);
   assert.deepEqual(texts(p, ".asks .where").sort(), ["Claude Code, beta, branch main", "T3 Code, alpha, branch main", "T3 Code, beta, branch main"]);
   p.type("[data-act=project]", "beta");
-  assert.equal(p.find(".lead h2").textContent, "2 questions · 2 destinations");
+  assert.equal(p.find(".lead h2").textContent, "2 questions · 2 threads");
   assert.deepEqual(texts(p, ".lead .tools li").sort(), ["Claude Code 1 question", "T3 Code 1 question"]);
 });
 
@@ -66,13 +66,13 @@ test("long inboxes can expand and collapse without changing the round or the act
   await settle();
   p.type("[data-act=project]", "alpha");
   assert.equal(texts(p, ".destination").length, 5);
-  assert.equal(p.act("expandQueue")?.textContent, "+3 destinations");
+  assert.equal(p.act("expandQueue")?.textContent, "+3 threads");
   p.press("expandQueue");
   assert.equal(texts(p, ".destination").length, 8);
   assert.equal(p.act("expandQueue").getAttribute("aria-expanded"), "true");
   p.press("expandQueue");
   assert.equal(texts(p, ".destination").length, 5);
   p.press("round");
-  assert.match(p.find(".rtop").textContent, /8 destinations/);
+  assert.match(p.find(".rtop").textContent, /8 threads/);
   assert.deepEqual(p.sent(), []);
 });

@@ -51,6 +51,52 @@ function world(sessions, more = {}) {
 const trackTitles = (p) => p.doc.body.querySelectorAll(".rtop .track span").map((el) => el.textContent);
 const cardIds = (p) => p.doc.body.querySelectorAll(".card").map((el) => el.dataset.id);
 
+test("the inbox switches between threads and activity without losing a draft or changing its scope", async () => {
+  const p = await world([
+    make("build", { project: "alpha", lastText: "Should I deploy alpha?" }),
+    make("worker", { project: "beta", state: "working" }),
+  ]).open();
+  p.type("[data-act=project]", "alpha");
+  assert.ok(p.act("layout", "list"));
+  assert.equal(p.act("layout", "list").getAttribute("aria-pressed"), "true");
+  assert.ok(!p.find(".ruler") && !p.find(".card .time"));
+  p.press("toggle", "t3:build");
+  p.type(".reply textarea", "Keep this in alpha");
+  const area = p.find(".reply textarea");
+  p.press("layout", "activity");
+  assert.ok(p.find(".ruler") && p.find(".card .time"));
+  await p.poll();
+  p.press("layout", "list");
+  assert.ok(p.find(".reply textarea") === area);
+  assert.equal(area.value, "Keep this in alpha");
+  assert.deepEqual(cardIds(p), ["t3:build"]);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("folding a project keeps pending questions reachable and unfolds for search and direct links", async () => {
+  const p = await world([
+    make("build", { project: "alpha", lastText: "Should I deploy alpha?" }),
+    make("worker", { project: "alpha", state: "working" }),
+    make("docs", { project: "beta", lastText: "Should I update the docs?" }),
+  ]).open();
+  p.press("toggle", "t3:build");
+  p.type(".reply textarea", "Check first");
+  assert.ok(p.press("foldProject", "alpha"));
+  assert.equal(p.act("foldProject", "alpha").getAttribute("aria-expanded"), "false");
+  assert.deepEqual(cardIds(p), ["t3:docs"]);
+  assert.ok(p.find(".destination"));
+  p.press("round");
+  assert.deepEqual(trackTitles(p).sort(), ["build", "docs"]);
+  p.press("leave");
+  assert.ok(p.press("reveal", "t3:worker"));
+  assert.equal(p.act("foldProject", "alpha").getAttribute("aria-expanded"), "true");
+  assert.equal(p.find('.card[data-id="t3:build"] .reply textarea').value, "Check first");
+  p.press("foldProject", "alpha");
+  p.type("#q", "build");
+  assert.deepEqual(cardIds(p), ["t3:build"]);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("project filter scopes invitation, besides list, round queue, roundEnd, bottom bar, advice and title", async () => {
   const sessions = [
     make("a-ask", { project: "alpha", title: "Alpha Ask", since: iso(2), lastText: "Ready. Should I deploy alpha?" }),
@@ -65,7 +111,7 @@ test("project filter scopes invitation, besides list, round queue, roundEnd, bot
 
   const sign = p.find(".sign");
   assert.ok(sign, "invitation is shown for alpha");
-  assert.match(sign.textContent, /1 question · 1 destination/);
+  assert.match(sign.textContent, /1 question · 1 thread/);
   assert.match(sign.textContent, /Alpha Ask/);
   assert.doesNotMatch(sign.textContent, /Beta Ask/);
   assert.match(sign.querySelector(".then")?.textContent ?? "", /Alpha Perm/);
@@ -120,6 +166,22 @@ test("agent filter scopes calm sign, working bar, shortcut hint and the 'a' key"
   assert.deepEqual(trackTitles(p), ["T3 Ask"]);
 });
 
+test("search includes the message you can see, and an active scope can be cleared even with matches", async () => {
+  const p = await world([
+    make("x", { project: "shop", title: "Gallery", lastText: "La galería necesita más imágenes. Should we continue?" }),
+    make("y", { project: "docs", title: "Guide", lastText: "Can I update it?" }),
+  ]).open();
+  p.type("[data-act=project]", "shop");
+  p.type("#q", "GALERIA imagenes");
+  assert.deepEqual(cardIds(p), ["t3:x"]);
+  assert.equal(p.find("#q").value, "GALERIA imagenes");
+  assert.ok(p.press("clear"));
+  assert.equal(p.find("#q").value, "");
+  assert.equal(p.find("[data-act=project]").value, "");
+  assert.deepEqual(cardIds(p).sort(), ["t3:x", "t3:y"]);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("search filter scopes invitation, 'a' key, round queue and zero-match view", async () => {
   const sessions = [
     make("billing", { project: "shop", title: "Billing checkout", lastText: "Ready. Should I charge the card?" }),
@@ -129,7 +191,7 @@ test("search filter scopes invitation, 'a' key, round queue and zero-match view"
   const p = await world(sessions).open();
   p.type("#q", "billing");
 
-  assert.match(p.find(".sign")?.textContent ?? "", /1 question · 1 destination/);
+  assert.match(p.find(".sign")?.textContent ?? "", /1 question · 1 thread/);
   assert.match(p.find(".sign")?.textContent ?? "", /Billing checkout/);
   assert.doesNotMatch(p.find(".sign")?.textContent ?? "", /Welcome emails/);
   assert.equal(p.find("nav.bar")?.textContent ?? null, null);

@@ -2,7 +2,8 @@
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse, resolve } from "node:path";
+import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -12,11 +13,21 @@ See every coding agent you have running and what each one needs from you.
 
   waitdeck                   open the deck in your browser
   waitdeck --demo            the same with invented sessions
+  waitdeck --snapshot        review one manually anonymized message in memory.
+                            No history, live tools or reply permissions.
   waitdeck --t3-only         load T3 Code sessions only
   waitdeck --allow-replies   let the page send replies to T3 Code
+  waitdeck --claude-live --allow-replies
+                            link open Claude Code chats by a temporary /waitdeck-…
+                            command. Only those chats. No history or CLI resumes.
   waitdeck --allow-replies --resume-here
                             also resume finished Claude Code and Codex CLI chats
                             in this trusted folder. Close them elsewhere first.
+  --resume-tree <folder>    trust this folder AND its subprojects (repeatable)
+  --interactive             also let the page open a chat in this terminal.
+                            Paste the copied reply there to use native tools.
+  --start-on-yes            enable interactive mode and let "Yes, start" submit
+                            a single Yes immediately with the CLI's usual tools.
 
   --port <n>   port to use (default 4747)
   --no-open    do not open the browser, only print the link
@@ -34,9 +45,13 @@ try {
   options = parseArgs({
     allowNegative: true,
     options: {
-      "t3-only": { type: "boolean", default: false },
+      "t3-only": { type: "boolean", default: false }, snapshot: { type: "boolean", default: false },
       demo: { type: "boolean", default: false }, "allow-replies": { type: "boolean", default: false },
       "resume-here": { type: "boolean", default: false },
+      "claude-live": { type: "boolean", default: false },
+      "resume-tree": { type: "string", multiple: true, default: [] },
+      interactive: { type: "boolean", default: false },
+      "start-on-yes": { type: "boolean", default: false },
       open: { type: "boolean", default: true }, port: { type: "string", default: "4747" },
       version: { type: "boolean", short: "v" }, help: { type: "boolean", short: "h" },
     },
@@ -46,7 +61,22 @@ try {
 }
 if (options.help) { console.log(HELP); process.exit(0); }
 if (options.version) { console.log(version); process.exit(0); }
+if (options["claude-live"]) {
+  if (!options["allow-replies"]) fail("--claude-live requires --allow-replies.");
+  if (options.demo || options.snapshot || options["t3-only"] || options["resume-here"] || options["resume-tree"].length ||
+      options.interactive || options["start-on-yes"]) fail("--claude-live cannot be combined with other sources or resume modes.");
+}
+if (options.snapshot && (options.demo || options["t3-only"] || options["allow-replies"] || options["resume-here"] ||
+    options["resume-tree"].length || options.interactive || options["start-on-yes"]))
+  fail("--snapshot cannot be combined with other sources or reply permissions.");
+if (options["start-on-yes"]) options.interactive = true;
 if (options["resume-here"] && !options["allow-replies"]) fail("--resume-here requires --allow-replies.");
+const trees = options["resume-tree"], resume = options["resume-here"] || trees.length > 0;
+if (trees.length && !options["allow-replies"]) fail("--resume-tree requires --allow-replies.");
+if (trees.some(p => !p.trim() || resolve(p) === parse(resolve(p)).root || resolve(p) === homedir()))
+  fail("Choose a trusted project folder, not a drive, your entire home or an empty path.");
+if (options.interactive && !resume) fail("--interactive requires --resume-tree or --resume-here.");
+if (resume && options["t3-only"]) fail("Remove --t3-only to resume CLI chats.");
 const port = Number(options.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) fail("--port must be a number between 0 and 65535.");
 
@@ -56,22 +86,57 @@ const adapters = options["t3-only"] ? available.filter(a => a.id === "t3") : ava
 const { run } = await import("../src/adapters/util.js");
 const { demoSessions } = await import("../src/demo.js");
 
-const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run,
+const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run, passive: !resume, t3Only: options["t3-only"],
   claudeHome: process.env.CLAUDE_CONFIG_DIR, codexHome: process.env.CODEX_HOME };
-if (options["resume-here"] && !options.demo && !options["t3-only"]) {
+if (resume && !options.demo) {
   const { localTools } = await import("../src/adapters/resume.js");
-  env.local = localTools(process.cwd(), process.env.PATH, env.home);
-  console.log(`Resume here: ${env.local.cwd} (${["claude", "codex"].filter(k => env.local[k]).join(", ") || "no native CLI found"}). Close chats elsewhere before replying. This may use quota.`);
+  try { env.local = localTools(options["resume-here"] ? process.cwd() : null, process.env.PATH, env.home, trees); }
+  catch { fail("Cannot open a trusted project folder. Check --resume-tree."); }
+  if (env.local.cwd) console.log("Resume here:", env.local.cwd);
+  for (const root of env.local.trees) console.log("Trusted folder including subprojects:", root.real);
+  console.log(`CLI replies: ${["claude", "codex"].filter(k => env.local[k]).join(", ") || "no native CLI found"}. Close chats elsewhere before replying. This may use quota.`);
+  if (options.interactive) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) fail("--interactive requires a terminal.");
+    env.terminal = spawn;
+    env.startOnYes = options["start-on-yes"];
+    console.log(env.startOnYes
+      ? 'Anyone with the page key can start work with "Yes" in eligible chats. Check this terminal for approvals.'
+      : "Interactive mode: the page can open a native chat in this terminal. Check the chat before pasting.");
+  }
 }
 const demo = options.demo && {
   adapters: adapters.map(({ id, name }) => ({ id, name, found: true, detail: null, error: null })),
   sessions: options["t3-only"] ? now => demoSessions(now).filter(s => s.harness === "t3") : demoSessions,
 };
-const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"], demo: demo || null });
+let live;
+if (options["claude-live"]) {
+  const { activate } = await import("../src/live/bridge.js");
+  try { live = await activate({ home: env.home, claudeHome: env.claudeHome }); }
+  catch (e) {
+    fail(e.code === "BAD_CLAUDE_FOLDER"
+      ? `The Claude Code configuration folder is not valid: ${env.claudeHome ?? join(env.home, ".claude")}\n${e.message}\nIt must be an existing folder, not a link, given as an absolute path. Check CLAUDE_CONFIG_DIR.`
+      : e.message === "Live inbox already open"
+        ? "A waitdeck --claude-live is already open for this Claude Code folder. Stop it first (Ctrl+C there)."
+        : `Could not start --claude-live: ${e.message}`);
+  }
+  // Synchronous cleanup also covers a failed web listener. Never touch the
+  // user's Claude settings or other skills.
+  process.once("exit", live.close);
+  // SIGHUP is also what Windows sends when the terminal window is closed.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => process.exit(0));
+}
+const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"], demo: demo || null, snapshot: options.snapshot, live });
 
 let base;
 try { base = await deck.listen(port); } catch (e) { fail(`Could not open port ${port}: ${e.code ?? e.message}`); }
 const link = `${base}#t=${deck.token}`;
+if (live) console.log(`In a trusted open Claude Code chat that uses ${live.claudeHome}, type ${live.command} (try /reload-skills if missing).
+Only that chat's text questions wait here for up to 5 minutes. Replies can start work and use quota.
+To stop waiting press Esc in Claude. Enter only queues your message behind the wait.
+Delivered means only that the hook wrote your answer on this computer, not that Claude read it.
+Use Ctrl+C for cleanup. If a crash leaves files behind, stop this inbox and verify its exact skill:
+${join(live.claudeHome, "skills", live.command.slice(1), "SKILL.md")}
+Only remove this unchanged skill and its matching .waitdeck-live-… descriptor listed in the skill arguments.`);
 console.log(`Waitdeck is running${options.demo ? " with invented sessions" : ""}.\n\n  ${link}\n\nThe link carries this session's key: do not share it. Ctrl+C stops it.`);
 if (options.open) await openBrowser(link);
 
@@ -85,6 +150,6 @@ async function openBrowser(url) {
     await openPage(pathToFileURL(file).href); // false if there is no browser here: the link is already printed
     const clean = () => rm(dir, { recursive: true, force: true }).catch(() => {});
     setTimeout(clean, 15_000).unref();
-    for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, async () => { await clean(); process.exit(0); });
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, async () => { await clean(); process.exit(0); });
   } catch { /* the link is already printed */ }
 }

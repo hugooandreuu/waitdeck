@@ -4,11 +4,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { createServer } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { sqlite } from "../adapters/util.js";
+import { lockPath, processLock } from "../process-lock.js";
 import { areMarks, isNote, NOTE_NAME } from "../sent-marks.js";
 import { isMapPage } from "./open.js";
 import { isConfig, isRunning, readConfig } from "./service.js";
@@ -353,42 +352,17 @@ async function editing(p, work) {
   }
 }
 
-/**
- * Outside Windows: the lock SQLite takes on a file. The system drops it when its process ends, however that ends, so none is
- * ever left behind for another run to take over. The file is in a folder only this user can write in, and not in
- * ~/.waitdeck, which uninstall may remove.
- */
-function fileLock(file, busy) {
-  const folder = dirname(file);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const found = lstatSync(folder);
-  if (!found.isDirectory() || found.uid !== process.getuid() || found.mode & 0o077) throw new Error(`${folder} is not a private folder of yours: remove it and run this again.`);
-  // SQLite deletes what has these names beside its file; with its journal in memory the lock never makes them
-  for (const beside of ["-journal", "-wal"].map((end) => file + end)) if (existsSync(beside)) throw new Error(`${beside} was not made by waitdeck-map: move it away and run this again.`);
-  const Database = sqlite();
-  const db = new Database(file);
-  try { db.exec("PRAGMA journal_mode = MEMORY; BEGIN EXCLUSIVE"); } catch (error) { db.close(); throw error.errcode === 5 ? busy : error; } // 5: another holds it
-  return () => db.close();
-}
-
-/** In Windows a pipe, which goes away with its process, however that ends, so nothing is left locked. */
-async function pipeLock(name, busy) {
-  const pipe = createServer((socket) => socket.destroy());
-  await new Promise((ok, fail) => pipe.once("error", fail).listen(`\\\\.\\pipe\\${name}`, ok)).catch((error) => { throw error.code === "EADDRINUSE" ? busy : error; });
-  return () => new Promise((ok) => pipe.close(ok));
-}
-
 /** What one lock is called: the same folder by another way (a link, a short name) is the same folder. */
 function lockName(p, what) {
   const real = (path) => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)); } };
   return `waitdeck-map-${createHash("sha256").update(real(p.dir).toLowerCase()).digest("hex").slice(0, 32)}${what}`;
 }
-export const lockFile = (p, what = "") => join(tmpdir(), `waitdeck-map-${process.getuid?.() ?? 0}`, `${lockName(p, what)}.lock`);
+export const lockFile = (p, what = "") => lockPath(lockName(p, what));
 
 /** One at a time. */
 async function alone(p, work, what = "") {
   const busy = Object.assign(new Error(`Another ${what ? "change of map.json" : "install or uninstall"} is under way: wait for it to end.`), { busy: true });
-  const release = process.platform === "win32" ? await pipeLock(lockName(p, what), busy) : fileLock(lockFile(p, what), busy);
+  const release = await processLock(lockName(p, what), busy);
   // Windows does not move or remove the folder a process stands in
   const here = relative(p.dir, process.cwd());
   if (!here.startsWith("..") && !isAbsolute(here)) process.chdir(p.home);

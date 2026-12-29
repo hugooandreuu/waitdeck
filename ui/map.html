@@ -74,16 +74,24 @@ path { fill: none; stroke: var(--c, var(--line)); stroke-width: 2 } path.you { s
 .guide-trigger:hover, .guide-trigger[aria-expanded=true] { color: var(--text); background: var(--raise); }
 .thread-row:has(.resume, .resume-note) { flex-wrap: wrap; }
 .thread-row:has(.resume, .resume-note) .thread { flex-basis: 300px; }
-@media (min-width: 1300px) {
+@media (min-width: 1200px) {
   #workspace:has(.guide) { grid-template-columns: minmax(0, 1fr) 410px; gap: 24px; }
   #panel { grid-column: 2; grid-row: 1; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
   #tree { grid-column: 1; grid-row: 1; }
   #workspace:has(.guide) .project { grid-template-columns: 132px minmax(0,1fr); column-gap: 32px; }
   #workspace:has(.guide) .group { column-gap: 30px; }
+  .thread-row:has(.guide-trigger[aria-expanded=true]) { outline: 1px solid var(--orange); outline-offset: 1px; }
 }
 @media (max-width: 520px) {
-  .guide-trigger { padding: 4px; font-size: 14px; }
-  .thread-row { margin-left: 0; }
+  :root { --time: 48px; }
+  header { gap: 2px 10px; margin-bottom: 12px; font-size: 13px; }
+  header b { font-size: 20px; }
+  .groups, .threads { padding-left: 12px; }
+  .guide-trigger { margin: 0; padding: 4px 10px; font-size: 14px; min-height: 44px; }
+  .thread-row { margin: 6px 0; flex-wrap: wrap; justify-content: flex-end; gap: 0; background: var(--row); }
+  .thread { flex-basis: 100%; }
+  .thread .title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .thread.yours > .since { color: var(--c); border-left: 3px solid; background: var(--row); }
   .thread .top, .thread .said { padding-inline: 8px; margin-inline: 0; }
   .thread .state { font-size: 13px; }
   .guide { padding-inline: 10px; }
@@ -142,6 +150,7 @@ async function call(url, { method = "GET", body = "", signal, ...more } = {}) {
   return { status: res.status, ok: res.ok, json: () => JSON.parse(new TextDecoder().decode(bytes)) };
 }
 const WORDS = {
+  // begin-es
   es: { permission: "espera tu permiso", input: "espera tu respuesta", asks: "te pregunta", quota: "sin cuota, a medias", cut: "se quedó a medias", unseen: "terminado, sin ver", working: "trabajando", done: "terminado", unknown: "no se sabe", new: "sin empezar",
     yours: (n) => n === 1 ? "1 te toca" : `${n} te tocan`, none: "Nada te espera", going: (n) => `${n} trabajando`, open: (n) => n === 1 ? "1 abierto" : `${n} abiertos`,
     agents: (n) => n === 1 ? "1 subagente" : `${n} subagentes`, review: "revisión cortada, sin repetir", ungrouped: "Sin grupo", close: (n) => `+${n} para cerrar`, less: "Plegar",
@@ -149,6 +158,7 @@ const WORDS = {
     resume: "Retomar", sending: "Enviando…", pendingSteer: "Pendiente en T3 Code", queueHeld: "Cola en pausa", stopped: "Detenido", queued: "En cola", delivered: "Enviado", failed: "No se pudo enviar", check: "Míralo en el hilo antes de repetir", changed: "El hilo cambió", autoResume: "Se retomará solo",
     down: "El servicio del mapa no responde. Pide «abre el mapa» en un hilo y se enciende.", old: "Sin conexión con el servicio: lo que ves puede ser antiguo.", key: "Este mapa es de una instalación anterior. Pide «abre el mapa» otra vez.",
     not_found: "No encuentro T3 Code en este ordenador.", format_changed: "T3 Code ha cambiado su forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer los hilos de T3 Code.", timeout: "Leer los hilos está tardando demasiado.", now: "ahora", tree: "Mapa de hilos" },
+  // end-es
   en: { permission: "needs your permission", input: "needs your answer", asks: "asks you", quota: "out of quota, unfinished", cut: "left unfinished", unseen: "finished, not seen", working: "working", done: "finished", unknown: "unknown", new: "not started",
     yours: (n) => `${n} waiting for you`, none: "Nothing waits for you", going: (n) => `${n} working`, open: (n) => `${n} open`,
     agents: (n) => n === 1 ? "1 subagent" : `${n} subagents`, review: "review cut, not repeated", ungrouped: "No group", close: (n) => `+${n} to close`, less: "Fold",
@@ -164,9 +174,11 @@ const MORE = {};
 const LOOSE = typeof parent !== "undefined" && parent === globalThis;
 const FEED = LOOSE ? new URL("all", URL_) : URL_;
 const LOOSE_WORDS = {
+  // begin-es
   es: { down: "El servicio del mapa no responde. Ejecuta «waitdeck-map open» para encenderlo.", key: "Este mapa es de una instalación anterior. Ejecuta «waitdeck-map open» otra vez.",
     not_found: "No encuentro T3 Code, Claude Code ni Codex en este ordenador.", format_changed: "Ha cambiado la forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer tus hilos.", timeout: "Leer los hilos está tardando demasiado.",
     readerFailed: (app, code) => `No se ha podido leer ${app} (${code}).`, noProject: "Sin proyecto", copied: "Orden copiada. Pégala en un terminal, en la carpeta del proyecto.", byHand: "Copia a mano:" },
+  // end-es
   en: { down: "The map's service does not answer. Run “waitdeck-map open” to start it.", key: "This map belongs to an earlier installation. Run “waitdeck-map open” again.",
     not_found: "T3 Code, Claude Code and Codex are not on this computer.", format_changed: "The way threads are stored changed and this map does not understand it yet.", unreadable: "Your threads cannot be read right now.", timeout: "Reading the threads is taking too long.",
     readerFailed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
@@ -216,14 +228,16 @@ try {
   const saved = JSON.parse(localStorage.getItem("waitdeck.mapMuted"));
   if (saved && typeof saved === "object" && !Array.isArray(saved)) muted = saved;
 } catch { /* sandbox */ }
-function snapshot(t) {
+function snapshot(t, details = false) {
   if (!t?.coach || trouble || data.error) return null;
   const mutedIds = t.coach.collisions.filter(id => Date.now() - muted[id] < 30 * 86400000);
   return { id: t.id, rev: t.rev, title: t.title, stateLabel: w()[t.state], age: ago(t.since), agents: t.agents,
-    command: t.command, muted: mutedIds, coach: { ...t.coach, collisions: t.coach.collisions.filter(id => !mutedIds.includes(id)) } };
+    command: t.command, muted: mutedIds, quote: t.line,
+    peers: details && t.coach.collisions.length ? WaitdeckCoach.peers(t, data.projects.flatMap(p => p.groups).flatMap(g => g.threads)) : [],
+    coach: details ? t.coach : { ...t.coach, collisions: t.coach.collisions.filter(id => !mutedIds.includes(id)) } };
 }
 function showGuide(id) {
-  const thread = threadById(id), initial = snapshot(thread);
+  const thread = threadById(id), initial = snapshot(thread, true);
   if (!initial) return;
   const close = () => {
     guide = selected = null;
@@ -248,6 +262,10 @@ function showGuide(id) {
     }
   });
   draw(true);
+  if (getComputedStyle($("panel")).position === "sticky") {
+    $("panel").scrollTop = 0;
+    document.querySelector(".guide-trigger[aria-expanded=true]")?.closest(".thread-row").scrollIntoView({ block: "nearest" });
+  }
 }
 function threadNode(t) {
   const still = LOOSE && !t.href && !t.command; // in a browser, a row that can do nothing does not look like a button
@@ -309,7 +327,7 @@ function threadNode(t) {
 }
 function draw(force) {
   // A held pointer freezes the tree, but a stale action must be disabled immediately.
-  if (guide) guide.update(snapshot(threadById(selected)));
+  if (guide) guide.update(snapshot(threadById(selected), true));
   if (held) return; // a click under way must find its button where it was
   const print = JSON.stringify([data && { ...data, generatedAt: 0 }, trouble, lang, mode, modes, [...open], [...resumes], copied, Math.floor(Date.now() / 60000)]);
   if (!force && print === drawn) return;

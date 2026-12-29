@@ -49,7 +49,7 @@ if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536))
 if (port !== undefined && command !== "install") die("--port only goes with \"install\": the port stays in map.json, the same for every command.");
 if (values.all && command !== "uninstall") die("--all only goes with \"uninstall\".");
 const at = places({ home: values.home, startup: values.startup, userHome: homedir() });
-const env = { home: at.home, platform: process.platform, now: () => Date.now(),
+const env = { home: at.home, platform: process.platform, now: () => Date.now(), passive: true,
   claudeHome: values.home ? undefined : process.env.CLAUDE_CONFIG_DIR, codexHome: values.home ? undefined : process.env.CODEX_HOME };
 
 /** Whether the Startup file is ours and starts this same copy. */

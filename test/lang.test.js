@@ -65,6 +65,7 @@ test("the language of T3 Code goes first, then the one of Claude Code; a broken 
   assert.equal(toolsLang({ home }), null);
   put(".claude", "settings.json", '{"language":"korean"}');
   assert.equal(toolsLang({ home }), "ko");
+  assert.equal(toolsLang({ home, t3Only: true }), null);
   put("other", "settings.json", '{"language":"polish"}');
   assert.equal(toolsLang({ home, claudeHome: join(home, "other") }), "pl");
   put(".t3/userdata", "client-settings.json", '{"language":"system"}');
@@ -111,6 +112,9 @@ test("the map carries the words of one language, and has all of them", () => {
   for (const l of MORE) assert.match(any, new RegExp(`MORE(\\.${l}|\\["${l}"\\]) = \\{`), l);
   new vm.Script(any.split("<script>")[1].split("</script>")[0]);
   const page = mapPage({ port: 1, token: "k", lang: "fr" });
+  assert.ok(!page.includes("espera tu respuesta") && page.includes("needs your answer"));
+  assert.ok(mapPage({ port: 1, token: "k", lang: "es" }).includes("espera tu respuesta"));
+  assert.ok(any.includes("espera tu respuesta"));
   assert.ok(page.includes("MORE.fr = {") && !page.includes("MORE.de") && !page.includes("__WAITDECK"));
   new vm.Script(page.split("<script>")[1].split("</script>")[0]);
 });

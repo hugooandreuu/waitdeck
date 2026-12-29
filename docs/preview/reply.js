@@ -190,5 +190,18 @@
     }).join("\n");
   }
 
-  globalThis.WaitdeckReply = { composeReply, answerText, langOf, withoutCode, splitOptions, splitLead, shortQuestion, QUOTE, HOME_WORDS: [...HOME.es, ...HOME.en].flatMap((s) => [...s]) };
+  // An extracted question can hide a second one in Markdown or omit a long condition.
+  function singleYes(text, asks) {
+    return asks.length === 1 && asks[0].kind === "yesno" && text.length <= 2000 &&
+      /[?？]$/.test(asks[0].text) && text.includes(asks[0].text) && text.match(/[?？]/g)?.length === 1;
+  }
+  // A guardrail for common paste mistakes, never a substitute for reading and redacting first.
+  function safeExcerpt(text) {
+    return typeof text === "string" && text.length <= 20_000 && !!text.trim() &&
+      !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]|[a-z]:[\\/]users[\\/]|\/(?:home|Users)\/[^/\s]+|"(?:sessionId|threadId|messages?|role|type)"\s*:/i.test(text) &&
+      !/\bBearer\s+\S|(?:api[_-]?key|password|contrase[ñn]a|clave|token|secret)["']?\s*[:=]|-----BEGIN [\w ]*PRIVATE KEY|:\/\/[^\s/@:]+:[^\s/@]*@/i.test(text) &&
+      !/(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{8}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{32}|eyJ[\w-]+\.[\w-]+\.[\w-]+/.test(text) &&
+      !/[\w.+-]@[\w.-]+\.|\b(?:[XYZ]\d{7}|\d{8})[A-Z]\b|(?:^|[^\w])(?:\+?34[. -]?)?[6789](?:[. -]?\d){8}\b/i.test(text);
+  }
+  globalThis.WaitdeckReply = { composeReply, answerText, langOf, singleYes, safeExcerpt, withoutCode, splitOptions, splitLead, shortQuestion, QUOTE, HOME_WORDS: [...HOME.es, ...HOME.en].flatMap((s) => [...s]) };
 })();

@@ -165,7 +165,8 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     const coach = observed(s, advice, now, mine);
     if (quotaByAccount.has(s.place?.nextAccount)) coach.near = true;
     const thread = {
-      ...(s.queued || s.stopped || s.pendingSteer ? {} : { coach }), rev: revisionOf(s),
+      // Held threads can explain another thread's conflict, never accept a draft.
+      ...(s.queued || s.stopped || s.pendingSteer ? (coach.collisions.length ? { overlaps: coach.collisions } : {}) : { coach }), rev: revisionOf(s),
       ...(s.queued && at.state === "working" ? { queued: true, queueHeld: s.queueHeld } : {}),
       id: app ? s.id : s.nativeId, title: short(s.title), ...at, href: app ? null : link(s.place?.environmentId, s.nativeId),
       agents: mine.filter((c) => !c.closed && c.state === "working").length, reviewCut: reviewCut(mine),

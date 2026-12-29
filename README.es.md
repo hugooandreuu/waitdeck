@@ -17,6 +17,8 @@ Funciona con las sesiones de T3 Code, Claude Code y Codex que ya tienes. Sin com
 
 Para probar la **0.4.0-beta.1** desde esta rama, ejecuta `node bin/waitdeck.js --demo --port 0`. La demo local usa hilos inventados. Filtra por `tide-api` para ver cuatro preguntas en dos destinos o por `orchard-shop` para ver quién ha editado `gallery.tsx`. [Prueba de la beta](docs/BETA-04.md).
 
+**Para leer un solo mensaje**, ejecuta `node bin/waitdeck.js --snapshot --port 0`. Pega únicamente un extracto propio o autorizado que hayas anonimizado. El filtro avisa de algunos datos sensibles y puede pasar otros por alto. Esta ventana trabaja en memoria, sin abrir historiales ni admitir envíos. Al recargar se pierde el borrador. [Inicio y retirada en Windows](docs/CANDIDATA-LOCAL.md).
+
 ## Cómo se abre
 
 Con [Node](https://nodejs.org) 22.15 o posterior y Git:
@@ -65,26 +67,50 @@ node bin/waitdeck.js
 | | Ver las sesiones | Sabe si espera un permiso | Contestar desde Waitdeck |
 |---|---|---|---|
 | T3 Code | sí | sí | sí, con `--allow-replies` |
-| Claude Code | sí | sí, con la sesión abierta | terminal con `--allow-replies --resume-here` |
-| Codex | sí | no | terminal con `--allow-replies --resume-here` |
+| Claude Code | sí | sí, con la sesión abierta | `--allow-replies` con `--claude-live` para chats abiertos, o `--resume-here` / `--resume-tree` para chats de terminal inactivos |
+| Codex | sí | no | terminal con `--allow-replies` y `--resume-here` o `--resume-tree` |
 
-### Contestar en el mismo chat · 0.3.1 experimental
+### Contestar en un chat abierto de Claude Code · experimental
+
+Deja abierto el chat. En otra terminal, desde la carpeta de Waitdeck y con el **mismo perfil de Claude**, ejecuta el siguiente comando.
+
+```sh
+node bin/waitdeck.js --claude-live --allow-replies --port 0
+```
+
+1. Escribe el comando temporal `/waitdeck-…` que aparece en la página **dentro del chat de Claude Code**. Hazlo una vez por chat. Si falta, prueba `/reload-skills`. Comprueba la última señal en Waitdeck.
+2. Lee el mensaje original. Si solo hay una pregunta clara de sí o no, un clic envía la respuesta indicada. Si quieres poner condiciones, escribe tu respuesta. Puedes contestar varias preguntas juntas. El chat original puede seguir trabajando con sus herramientas, permisos y cuota.
+3. Para contestar en la terminal, pulsa **Seguir en Claude** y espera a que vuelva a admitir texto. Escribir en ambos sitios puede dejar otro mensaje en cola. Sin respuesta, la espera acaba a los cinco minutos. Al salir normalmente con Ctrl+C en Waitdeck se retira el comando temporal.
+
+La bandeja solo muestra preguntas de texto de los chats vinculados. El enlace funciona sin leer historiales, abrir otro Claude ni gestionar permisos de herramientas. El recibo indica que el [hook de fin de turno](https://code.claude.com/docs/en/hooks#stop-decision-control) escribió la respuesta. Comprueba en el chat qué hizo Claude. **Si hay duda, evita repetir el envío.** Necesitas [Claude Code 2.1.163 o posterior](https://code.claude.com/docs/en/changelog) con skills personales y hooks de comando habilitados. [Primera prueba y retirada en Windows](docs/CANDIDATA-LOCAL.md#claude-code-abierto).
+
+### Reanudar un chat inactivo de terminal o responder en T3 · experimental
 
 Filtra por proyecto, agente o búsqueda antes de pulsar **Contestar** o la tecla **A**. Las pestañas de estado solo cambian las tarjetas. Si copias parte de una respuesta, la siguiente ronda recupera las preguntas que saltaste y sus borradores. La marca «Copiada» solo indica que la respuesta llegó al portapapeles.
 
 Para ensayar sin enviar nada, abre `node bin/waitdeck.js --demo`. En la ronda puedes contestar las tres preguntas de Claude Code sobre los límites y la de Codex sobre el informe semanal.
 
-Para usarlo con tu cuenta, cierra la conversación en las demás ventanas. Abre una terminal en **la carpeta de confianza donde iniciaste el chat** y ejecuta tu copia local.
+Para **reanudar un chat inactivo de Claude Code o Codex en la terminal**, cierra esa conversación en las demás ventanas. Abre otra terminal en **la carpeta de confianza donde iniciaste el chat** y ejecuta tu copia local.
 
 ```sh
 node /ruta/a/waitdeck/bin/waitdeck.js --allow-replies --resume-here
 ```
 
-La primera opción permite contestar a T3 Code. La segunda añade los chats compatibles de Claude Code y Codex de esa carpeta. Revisa el destino y confirma cada envío. Empieza un turno nuevo, que puede consumir cuota o tener coste. Claude se inicia sin herramientas y Codex con el entorno de ejecución en modo de solo lectura. Para pedir cambios en archivos, continúa en tu terminal.
+`--allow-replies` por sí solo permite contestar a T3 Code. Para **varios proyectos en una ventana**, ejecuta este comando desde cualquier carpeta. Sustituye la ruta por una carpeta de confianza. Incluye todos sus subproyectos. Puedes repetir `--resume-tree` para autorizar carpetas concretas.
 
-Mientras Claude Code o Codex responde, puedes seguir con la ronda o volver al tablero. Si recargas la pestaña, Waitdeck consulta el intento pendiente sin reenviar el texto. El límite por turno es de 30 minutos. Si se agota, comprueba el chat original.
+```sh
+node /ruta/a/waitdeck/bin/waitdeck.js --allow-replies --resume-tree "/ruta/a/proyectos" --interactive --port 0
+```
 
-Solo se ofrecen sesiones recientes de terminal con un turno terminado y un identificador verificable. Hace falta un ejecutable compatible en el PATH o en `~/.local/bin` (en Windows, un `.exe`). Waitdeck no puede detectar todas las ventanas abiertas de Codex. Si no se confirma la entrega, comprueba el chat original antes de pegar nada. Waitdeck bloquea otro envío al mismo turno, incluso si lo reinicias.
+- **Sí, empezar** inicia la tarea con un clic. Sustituye `--interactive` por `--start-on-yes` para activarlo. Revisa antes el proyecto y el mensaje completo. Waitdeck abre la conversación con un «Sí» y las herramientas habituales del agente. Si pide permisos, contesta en la terminal. Sal del chat para liberar la terminal.
+- Este botón aparece en preguntas únicas de sí o no, sin notas ni borradores pendientes. Si quieres poner condiciones, escríbelas primero. Con el teclado, la tecla **S** enfoca el botón y **Enter** lo activa.
+- **Enviar** inicia un turno con herramientas restringidas. Claude responde sin herramientas y Codex usa un entorno de solo lectura. Cualquier turno puede consumir cuota o tener coste.
+- **Copiar y abrir en terminal** abre el chat en la terminal donde arrancaste Waitdeck. Comprueba el proyecto y la conversación antes de pegar la respuesta dentro del chat. El cliente original gestiona sus herramientas y permisos. Sal del chat para liberar la terminal. Solo se puede abrir uno a la vez.
+- Omite ambos modos interactivos si solo quieres enviar respuestas. Si solo puedes copiar, revisa el aviso junto a la pregunta. Las carpetas autorizadas limitan dónde puedes responder. Los demás proyectos siguen visibles.
+
+Mientras Claude Code o Codex responde, puedes seguir con la ronda o volver al tablero. Recargar consulta el recibo del intento pendiente. **Pedir parada** solicita detener el cliente local sin ventana. El mensaje puede haber llegado y se conservan los cambios hechos. Si se agotan los 30 minutos o aparece **Comprobar envío**, mira el hilo original antes de copiar nada. En una terminal interactiva controla el cliente desde la propia terminal.
+
+Solo se ofrecen sesiones recientes de terminal con un turno terminado y un identificador verificable. Hace falta un ejecutable compatible en el PATH o en `~/.local/bin`. En Windows se admite un `.exe` y, para Claude instalado con npm, el paquete local reconocido junto a `claude.cmd`. Waitdeck abre su ejecutable o `cli.js` directamente. Reinicia Waitdeck después de actualizar el cliente. No se detectan todas las ventanas abiertas de Codex. Si la entrega queda en duda, el turno queda protegido frente a otro envío incluso después de reiniciar.
 
 Si Waitdeck no puede saber el estado de una sesión, pone «no se sabe». No adivina.
 
@@ -95,6 +121,8 @@ Las preguntas y la urgencia salen de reglas, no de un modelo. Por eso es gratis,
 ## Guía de decisión
 
 Pulsa **Sugerencia** junto al hilo del mapa, en una tarjeta abierta o durante la ronda. Comprueba los hechos y ajusta el alcance, la relación entre tareas y el riesgo. La guía explica su consejo, cuándo cambiaría y qué falta por saber. Si hay un permiso pendiente, resuélvelo en la aplicación original.
+
+En la ronda está debajo de la respuesta. Verás el mensaje original y el borrador a la vez. Abre **¿Delegar o seguir aquí?** para ver el reparto, la carga de trabajo y, cuando proceda, ejemplos de modelo y esfuerzo. Las tarifas públicas son orientativas. La latencia y la calidad requieren mediciones propias. En la demo, entra en **Mapa y práctica** para ensayar ocho decisiones ficticias.
 
 Puedes editar y copiar el borrador. Desde el mapa puedes abrir el hilo de T3 o copiar la orden de reanudación si está disponible. En la bandeja y en la ronda puedes pasar el texto a la respuesta para revisarlo. El envío sigue requiriendo la opción correspondiente y tu intervención.
 
