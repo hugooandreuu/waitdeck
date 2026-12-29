@@ -111,7 +111,12 @@ export function claimSending(env, session, looked, seen = {}) {
     seen.note = [mark, last, line].join("/");
     if (looked?.note !== seen.note || !recentCheck(env.now(), looked.at)) return null;
     if (state === "sending" && Number(at) + STALE_MS > looked.at) return null;
-  } else if (looked) return null;
+  } else if (looked) {
+    // Another server may have removed its claim after a definite failure.
+    // Its old in-flight observation cannot authorize a retry into the empty slot.
+    seen.note = mark + "/absent";
+    if (looked.note !== seen.note || !recentCheck(env.now(), looked.at)) return null;
+  }
   // The next name, not the old one over again: of two who saw the same note, one creates it and the other finds it there.
   const file = named(last + 1);
   const note = (state, flag = "w") => {

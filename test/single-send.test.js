@@ -248,6 +248,24 @@ test("a check made while another process was sending cannot cross its completion
   assert.equal(w.sent.length, 2);
 });
 
+test("after a definite failure elsewhere, only a new check of the empty slot can claim it, once", async t => {
+  const w = world(t), a = await round(t, w), b = await round(t, w), c = await round(t, w), slow = held(w);
+  const pending = a.send("in-flight");
+  await slow.started;
+  for (const other of [b, c]) assert.equal((await other.send("observed")).detail, DOUBT);
+  slow.release({ result: "failed", detail: "send_failed" });
+  assert.equal((await pending).detail, "send_failed");
+  w.outcome = async () => ({ result: "delivered" });
+  for (const other of [b, c]) assert.equal((await other.send("empty", { over: "observed" })).detail, DOUBT);
+  w.env.now = () => NOW + 300_000;
+  for (const other of [b, c]) assert.equal((await other.send("expired", { over: "empty" })).detail, DOUBT);
+  assert.equal(w.sent.length, 1);
+  const results = await Promise.all([b, c].map(other => other.send("retry", { over: "expired" })));
+  assert.equal(results.filter(x => x.result === "delivered").length, 1);
+  assert.equal(w.sent.length, 2);
+  assert.equal((await (await round(t, w)).state()).turnReceipt, "delivered");
+});
+
 test("a stale or clock-reversed absence check asks again, including when a fresh read stalled", async t => {
   for (const [age, lateRead] of [[300_000, false], [-1, false], [301_000, true]]) {
     const w = world(t), a = await round(t, w);
