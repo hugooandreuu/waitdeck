@@ -20,6 +20,13 @@ globalThis.WAITDECK_I18N["pt-BR"] = {
     stopLong: "A última mensagem passa de 20.000 caracteres, então não dá para responder daqui. Continue no Codex.",
     over: (n) => `Longo demais: ${n.toLocaleString("pt-BR")} caracteres. O limite aqui é 600. Nada é cortado: encurte para enviar.`,
   },
+  review: {
+    ask: "Pedir revisão…",
+    request: "Peça a outro assistente que compare o último resultado ao pedido inicial. Aponte os erros e onde foram vistos. Não altere nem publique nada. Avise se não puder delegar.",
+    draft: "É um rascunho. A conversa pode pedir a revisão a outro assistente, chamado subagente. Enviar pode consumir cota.",
+    custom: "Escrever minha resposta",
+    cost: "Enviado ao T3 Code. A resposta pode iniciar trabalho e consumir cota.",
+  },
   liveChat: {
     title: "Claude Code ao vivo",
     link: "Digite este comando na conversa do Claude Code que deseja conectar.",

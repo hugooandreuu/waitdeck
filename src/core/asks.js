@@ -26,7 +26,7 @@ const ECHO = /^(?:the answer is (?:up to you|(?:still )?(?:unclear|unknown|uncer
 const WH = /^¿?(?:(?:y|and|so|entonces|pero|but) )?(?:(?:a|de|en|con|para|por) )?(?:what|which|how|when|where|who|why|que|cual|cuales|como|cuando|donde|quien|cuanto|cuanta|cuantos|cuantas)\b/;
 const YESNO = new RegExp("^¿?(?:(?:y|and|so|entonces|pero|but|also) )?(?:" +
   "(?:do|does|did|is|are|was|were|have|has|can|could|will|would|should|shall|may|want|ok|okay|ready|happy)\\b|" +
-  "(?:(?:lo|la|los|las|le|te|me) )?(?:quieres|puedo|podemos|hago|pongo|subo|borro|abro|sigo|cambio|dejo|creo|anado|quito|mando|envio|publico|aplico|despliego|lanzo|preparo|escribo|activo|actualizo|arreglo|meto|paso|uso|pruebo|reviso|guardo|muevo|elimino|instalo|miro|continuo|seguimos|hacemos|parece|va|vale|viene|encaja|gustaria|interesa|ves|tienes|confirmas|necesitas)\\b)");
+  "(?:(?:lo|la|los|las|le|te|me) )?(?:quieres|puedo|podemos|hago|pongo|subo|borro|abro|sigo|cambio|dejo|creo|anado|incluyo|corrijo|quito|mando|envio|publico|aplico|despliego|lanzo|preparo|escribo|activo|actualizo|arreglo|meto|paso|uso|pruebo|reviso|guardo|muevo|elimino|instalo|miro|continuo|seguimos|hacemos|parece|va|vale|viene|encaja|gustaria|interesa|ves|tienes|confirmas|necesitas)\\b)");
 
 // "4 que decides tú" describes a list; it asks for nothing.
 const DESCRIBES = /\b(?:que decides tu|that you (?:decide|choose|pick))\b/g;

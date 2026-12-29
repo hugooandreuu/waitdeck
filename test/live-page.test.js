@@ -50,6 +50,21 @@ test("Codex live uses the chosen chat, its own setup, handoff and 600-unit limit
   assert.doesNotMatch(p.text(), /Claude/);
 });
 
+test("a live helper request can be declined or edited, never sent on creation", async () => {
+  const { page: p } = open([chat()], { confirm: () => false });
+  await settle();
+  p.wait(600);
+  assert.ok(p.press("reviewDraft"));
+  const text = p.find("[data-act=draft]").value;
+  assert.match(text, /helper/);
+  assert.ok(!p.act("liveAnswer"));
+  assert.ok(!p.act("reviewDraft"));
+  assert.equal(p.sent().length, 0);
+  p.submit("form.reply");
+  assert.equal(p.sent().length, 0);
+  assert.equal(p.find("[data-act=draft]").value, text);
+});
+
 test("a live chat takes one explicit click for Yes and never goes through terminal or resume", async () => {
   const { page: p, state } = open([chat()]);
   const { id, rev } = state.sessions[0];

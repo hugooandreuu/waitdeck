@@ -48,6 +48,113 @@ test("the round explains why a native project is copy-only instead of offering a
   }
 });
 
+// The inbox can send exactly what a single visible button says. The round stays editable.
+function quickPage(s = A(), more = {}, overrides = {}) {
+  const state = stateOf([s], { run: "inbox", ...more });
+  const page = openPage({ server: path => path === "api/state" ? { json: state } : { json: { result: "delivered" } }, ...overrides });
+  return { page, state };
+}
+test("T3 inbox shows the message and sends the chosen word once to the open parent", async () => {
+  for (const [v, text] of [["yes", "Sí"], ["no", "No"]]) {
+    const { page: p, state } = quickPage(make("alpha", "El taller es el viernes. ¿Incluyo la hora en el cartel?"));
+    await settle();
+    const { id, rev } = state.sessions[0];
+    assert.ok(!p.act("inboxAnswer"));
+    p.press("toggle", id);
+    assert.match(p.find(".asklist").textContent, /El taller es el viernes/);
+    assert.ok(p.act("inboxAnswer", v).textContent.includes(text));
+    p.press("inboxAnswer", v);
+    assert.equal(p.sent().length, 0, "a touch during a change of layout");
+    p.wait(600);
+    p.press("inboxAnswer", v);
+    p.press("inboxAnswer", v, 2);
+    await settle();
+    assert.equal(p.sent().length, 1);
+    assert.deepEqual({ ...p.sent()[0], attempt: "" }, { id, rev, run: "inbox", text, attempt: "" });
+    assert.ok(!p.act("inboxAnswer"));
+  }
+});
+test("T3 inbox keeps quick replies away from blocked, busy, subagent, multi-question, stale and read-only turns", async () => {
+  for (const flags of [{ closed: true }, { state: "working" }, { reply: "queued" }, { parentId: "t3:other" },
+    { state: "waiting_permission" }, { queued: true }, { pendingSteer: true }, { stopped: true }, { queueHeld: true },
+    { reply: "none" }, { lastText: "Should I deploy? Should I notify the team?" }, { lastText: "What do I put here?" }, { harness: "claude" },
+    { harness: "codex" }, { state: "unknown" }, { readOnly: true }]) {
+    const { page: p } = quickPage({ ...A(), ...flags }, { repliesEnabled: !flags.readOnly });
+    await settle();
+    p.press("toggle", "t3:alpha");
+    p.wait(600);
+    assert.ok(!p.act("inboxAnswer"), JSON.stringify(flags));
+    assert.equal(p.sent().length, 0);
+  }
+  const { page: p, state } = quickPage();
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  state.sessions = stateOf([make("alpha", "Should I delete all slides?")]).sessions;
+  await p.poll();
+  p.press("inboxAnswer", "yes");
+  assert.equal(p.sent().length, 0);
+  p.type(".reply textarea", "Don't lose me");
+  p.wait(600);
+  assert.ok(!p.act("inboxAnswer"));
+  assert.equal(p.find(".reply textarea").value, "Don't lose me");
+});
+test("the next question needs a fresh click and cannot reuse a doubtful delivery", async () => {
+  const { page: p, state } = quickPage();
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  assert.ok(p.press("inboxAnswer", "yes"));
+  await settle();
+  state.sessions = stateOf([make("alpha", "Should I change the date?")]).sessions;
+  await p.poll();
+  p.press("inboxAnswer", "yes");
+  assert.equal(p.sent().length, 1);
+  p.wait(600);
+  assert.ok(p.press("inboxAnswer", "no"));
+  await settle();
+  assert.deepEqual(p.sent().map(x => x.text), ["Yes", "No"]);
+  const saved = storage();
+  let count = 0;
+  const server = path => {
+    if (path === "api/state") return { json: state };
+    count++;
+    throw new Error("lost receipt");
+  };
+  for (const reload of [false, true]) {
+    const q = openPage({ server, session: saved });
+    await settle();
+    q.press("toggle", "t3:alpha");
+    q.wait(600);
+    if (!reload) q.press("inboxAnswer", "no");
+    await settle();
+    assert.ok(!q.act("inboxAnswer") && !q.act("reviewDraft"));
+  }
+  assert.equal(count, 1);
+});
+test("a review request stays an editable draft until confirmed in the same T3 thread", async () => {
+  const prompts = [];
+  const { page: p } = quickPage(A(), {}, { confirm: prompt => prompts.push(prompt) > 1 });
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  assert.ok(p.press("reviewDraft", "t3:alpha"));
+  assert.equal(p.sent().length, 0);
+  assert.ok(!p.act("inboxAnswer"));
+  const text = p.find(".reply textarea").value;
+  assert.match(text, /helper/);
+  assert.ok(!p.act("reviewDraft"));
+  p.type(".reply textarea", text + " Check the date.");
+  p.submit(".reply");
+  assert.equal(p.sent().length, 0);
+  p.submit(".reply");
+  await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].text, text + " Check the date.");
+  assert.equal(p.sent()[0].id, "t3:alpha");
+  assert.ok(prompts.every(x => /alpha/.test(x)));
+});
+
 test("one explicit Yes starts the selected chat without confirmation, copy or a normal send", async () => {
   const id = "claude:alpha", w = world({ ...A(), id, harness: "claude" });
   const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true, startOnYes: true };

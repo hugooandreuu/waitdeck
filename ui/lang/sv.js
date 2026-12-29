@@ -20,6 +20,13 @@ globalThis.WAITDECK_I18N.sv = {
     stopLong: "Senaste meddelandet är över 20 000 tecken, så det går inte att svara härifrån. Fortsätt i Codex.",
     over: (n) => `För långt: ${n.toLocaleString("sv-SE")} tecken. Gränsen här är 600. Inget klipps bort: korta för att skicka.`,
   },
+  review: {
+    ask: "Be om granskning…",
+    request: "Be en annan hjälpare jämföra det senaste resultatet med mitt ursprungliga uppdrag. Visa vad som skiljer och var det syns. Ändra eller publicera inget. Säg till om du inte kan delegera.",
+    draft: "Utkast. Chatten kan låta en annan hjälpare (underagent) granska arbetet. Ett svar kan förbruka kvot.",
+    custom: "Skriv eget svar",
+    cost: "Skickas till T3 Code. Svaret kan starta arbete och förbruka kvot.",
+  },
   liveChat: {
     title: "Claude Code live",
     link: "Skriv kommandot i den Claude Code-chatt du vill ansluta.",

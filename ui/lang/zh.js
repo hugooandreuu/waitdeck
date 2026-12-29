@@ -20,6 +20,13 @@ globalThis.WAITDECK_I18N.zh = {
     stopLong: "最后一条消息超过 20,000 个字符，无法从这里回复。请在 Codex 中继续。",
     over: (n) => `太长：${n.toLocaleString("zh-CN")} 个字符。此处上限为 600。不会截断任何内容，缩短后即可发送。`,
   },
+  review: {
+    ask: "请求复核…",
+    request: "请另一位助手对照我的原始要求检查最新结果，指出差异和依据。不要修改或发布任何内容。若无法委派，请告诉我。",
+    draft: "这是草稿。当前对话可以委托另一位助手（子代理）复核。发送可能消耗额度。",
+    custom: "自己撰写回复",
+    cost: "发送至 T3 Code。回复可能启动任务并消耗额度。",
+  },
   liveChat: {
     title: "Claude Code 实时对话",
     link: "在要连接的 Claude Code 对话中输入此命令。",

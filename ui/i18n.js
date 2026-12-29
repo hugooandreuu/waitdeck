@@ -23,6 +23,13 @@
       stopLong: "Its last message is over 20,000 characters, so it can’t be answered from here. Continue in Codex.",
       over: (n) => `Too long: ${n.toLocaleString("en-US")} characters. The limit here is 600. Nothing is cut: shorten it to send.`,
     },
+    review: {
+      ask: "Ask for a review…",
+      request: "Ask another helper to compare the latest result with my original request. Report any mismatch and point to the evidence. Don’t edit or publish anything. If you can’t delegate, tell me.",
+      draft: "Draft only. The chat can ask another helper (a subagent) to double-check the work. Sending can use quota.",
+      custom: "Write my own reply",
+      cost: "Send to T3 Code. A reply can start work and use quota.",
+    },
     liveChat: {
       title: "Claude Code live",
       link: "Type this command in the Claude Code chat you want to connect.",
@@ -514,6 +521,13 @@
       checkRelease: "Comprueba en Codex si sigue esperando.",
       stopLong: "Su último mensaje pasa de 20.000 caracteres y no se puede responder desde aquí. Sigue en Codex.",
       over: (n) => `Has escrito ${n.toLocaleString("es-ES")} caracteres. Acorta la respuesta a 600 para enviarla. El borrador sigue completo.`,
+    },
+    review: {
+      ask: "Pedir revisión…",
+      request: "Pide a otro ayudante que compare el último resultado con mi encargo inicial. Indica qué falla y dónde lo ha visto. Sin modificar ni publicar nada. Si no puedes delegar, dímelo.",
+      draft: "Es un borrador. El chat puede encargar la revisión a otro ayudante, llamado subagente. Enviarlo puede consumir cuota.",
+      custom: "Responder a mi manera",
+      cost: "Se enviará a T3 Code. Puede iniciar trabajo y consumir cuota.",
     },
     liveChat: {
       title: "Claude Code en directo",

@@ -25,6 +25,13 @@ globalThis.WAITDECK_I18N.pl = (() => {
     stopLong: "Ostatnia wiadomość ma ponad 20 000 znaków, więc stąd nie da się odpowiedzieć. Kontynuuj w Codex.",
     over: (n) => `Za długie: ${n.toLocaleString("pl-PL")} znaków. Tutaj limit to 600. Nic nie jest obcinane: skróć, aby wysłać.`,
   },
+  review: {
+    ask: "Poproś o sprawdzenie…",
+    request: "Poproś innego pomocnika o porównanie wyniku z moim pierwotnym zleceniem. Wskaż rozbieżności i dowody. Niczego nie zmieniaj ani nie publikuj. Jeśli nie możesz delegować, powiedz mi.",
+    draft: "Szkic. Czat może poprosić drugiego pomocnika (podagenta) o sprawdzenie. Wysłanie może zużyć limit.",
+    custom: "Napisz własną odpowiedź",
+    cost: "Wysyłasz do T3 Code. Odpowiedź może uruchomić pracę i zużyć limit.",
+  },
   liveChat: {
     title: "Claude Code na żywo",
     link: "Wpisz to polecenie na czacie Claude Code, który chcesz połączyć.",

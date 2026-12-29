@@ -20,6 +20,13 @@ globalThis.WAITDECK_I18N.de = {
     stopLong: "Die letzte Nachricht hat über 20.000 Zeichen; von hier aus kann nicht geantwortet werden. Machen Sie in Codex weiter.",
     over: (n) => `Zu lang: ${n.toLocaleString("de-DE")} Zeichen. Hier liegt die Grenze bei 600. Nichts wird abgeschnitten: zum Senden kürzen.`,
   },
+  review: {
+    ask: "Prüfung anfragen…",
+    request: "Bitte einen anderen Helfer, das letzte Ergebnis mit meinem ursprünglichen Auftrag zu vergleichen. Nenne Abweichungen und Belege. Nichts ändern oder veröffentlichen. Sag mir, falls du nicht delegieren kannst.",
+    draft: "Entwurf. Der Chat kann einen weiteren Helfer (Subagenten) um Prüfung bitten. Das Senden kann Kontingent verbrauchen.",
+    custom: "Eigene Antwort schreiben",
+    cost: "Geht an T3 Code. Die Antwort kann Arbeit starten und Kontingent verbrauchen.",
+  },
   liveChat: {
     title: "Claude Code live",
     link: "Gib diesen Befehl im gewünschten Claude Code-Chat ein.",
