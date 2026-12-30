@@ -239,3 +239,56 @@
   .map-heading .map-action { padding-inline: 12px; }
   .map-path, .map-overline, .map-notice { font-size: 13px; }
 }
+
+/* A short, separate review step before starting paid work. */
+.worker-buttons, .worker-actions, .worker-bar, .worker-hint, .map-caption:has(.worker-new) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px;
+}
+.worker-buttons, .worker-actions { justify-content:flex-end; }
+.worker-buttons { gap:4px 16px; }
+.worker-parent, .worker-back, .worker-open, .worker-hint button, .worker-actions button,
+.agent-worker button, .acts [data-act=workerFor] { min-height:44px; font-weight:550; }
+.worker-parent, .worker-back, .worker-actions button:not(.send) { color:var(--soft); }
+.worker-open, .worker-hint button, .agent-worker button, .acts [data-act=workerFor] { color:var(--you); }
+.worker-parent:hover, .worker-back:hover, .worker-open:hover, .worker-hint button:hover,
+.agent-worker button:hover, .worker-actions button:not(.send):hover { color:var(--ink); text-decoration:underline; text-underline-offset:4px; }
+.map-caption:has(.worker-new) { justify-content:space-between; margin-block-end:6px; }
+.map-branches .map-caption:has(.worker-new) h2 { padding:0; }
+.map-caption .worker-new { display:inline-flex; background:transparent; color:var(--you); gap:6px; padding:6px; }
+.map-caption .worker-new:hover { background:var(--strip); }
+.worker-pane { max-width:760px; margin:auto; overflow-wrap:anywhere; padding-block:14px; }
+.worker-bar { justify-content:space-between; color:var(--soft); border-bottom:1px solid var(--rule); }
+.worker-filter { width:100%; min-height:44px; margin-bottom:12px; padding:6px 12px; font-size:16px; background:var(--strip); border:1px solid var(--rule); border-radius:6px; }
+.worker-filter::placeholder { color:var(--soft); }
+.worker-pane h1 { margin:22px 0 16px; font-size:clamp(21px,3vw,26px); line-height:1.28; font-weight:620; letter-spacing:-.02em; }
+#workerTitle:focus { outline:none; }
+.worker-picker button { display:flex; width:100%; align-items:center; gap:12px; text-align:start; justify-content:space-between; padding:14px 12px; border-bottom:1px solid var(--rule); }
+.worker-picker button:hover { background:var(--strip); }
+.worker-picker button > span:last-child { color:var(--you); font-size:18px; }
+.worker-source { display:grid; gap:2px; min-width:0; }
+.worker-source strong { font-size:16px; font-weight:600; }
+.worker-source > span, .worker-hint p, .worker-about { color:var(--soft); }
+.worker-location { border-inline-start:2px solid var(--you); padding:4px 14px; margin-block-end:14px; }
+.worker-root, .worker-tag { display:block; margin-top:5px; color:var(--soft); }
+.worker-root code, .worker-tag { color:var(--ink); user-select:all; }
+.worker-roles { flex-wrap:wrap; gap:0 20px; margin:12px 0 16px; }
+.worker-task { display:grid; gap:8px; font-size:16px; font-weight:600; }
+.worker-task textarea, .worker-preview { width:100%; margin:0; padding:14px; border:1px solid #505158; border-radius:7px; background:var(--strip); color:var(--ink); font:400 16px/1.5 var(--text); }
+.worker-task textarea { resize:vertical; min-height:120px; }
+.worker-preview { margin-top:16px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.worker-hint { margin-top:8px; }
+.worker-hint p { flex:1 1 100%; }
+.worker-alert, .worker-risk { margin-top:14px; font-size:15px; color:var(--you); }
+.worker-risk code { color:var(--soft); user-select:all; }
+.worker-actions { margin-top:18px; padding-block:16px; border-top:1px solid var(--rule); }
+.worker-actions .send { text-align:center; max-width:100%; }
+.worker-pane button:disabled:not(.send) { opacity:.63; cursor:default; }
+@media (max-width:560px) {
+  .worker-pane { padding-block:4px; }
+  .worker-pane h1 { margin:14px 0; }
+  .worker-buttons { justify-content:flex-start; flex-wrap:wrap-reverse; }
+  .worker-roles { gap:0 14px; margin:8px 0 12px; }
+  .worker-actions { justify-content:space-between; margin-top:10px; padding-block:10px; gap:6px 12px; }
+  .worker-actions .send { flex:1 1 auto; }
+  .worker-task textarea { padding:10px; height:132px; }
+}

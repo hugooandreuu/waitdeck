@@ -86,6 +86,19 @@ If you use Claude or Codex inside T3, **choose T3**. Leave T3 Code open, select 
 
 The review button drafts a request to the main chat. Say what the helper should compare and what it should leave alone. Check the recipient and text before sending. Whether the chat can delegate depends on its tools. For a single detail, checking the original yourself is often enough. Resolve permission requests in the original app.
 
+### Launch a subagent from Waitdeck
+
+1. Keep T3 Code open. On Windows, open `Start-Waitdeck.cmd`, select **6** and type `OK`. You can also run `node bin/waitdeck.js --t3-only --allow-replies --allow-subagents --port 0` from the Waitdeck folder. Option 3 still enables replies only.
+2. Choose a project and folder on the **Map**, or open **Subagents → New subagent**. Choose a finished main thread. If it is missing, check your filters, model and pending requests. Waitdeck needs a known T3 profile and a local CLI.
+3. Write the task. You can add your last request or the visible result, edit the text and remove private information. For example, “Check the March prices in labels.csv at commit abc001. Tell me which item is missing. Do not edit files.”
+4. Choose **Review task**. Check the project, model and full text. **Launch in T3** starts work and may use quota. You have 90 seconds to confirm. You can edit or cancel before launch. To stop it afterwards, use T3.
+
+**Launch in T3** starts a separate thread with the main thread’s profile and model. T3 selects the project's default starting location and applies its permissions. Check the folder if you work on another branch. The thread receives the visible task and has no access to the parent conversation through Waitdeck. Waitdeck matches the ID, project and first instruction before linking the threads in **Subagents**. If you see “Start unconfirmed”, look up the `Waitdeck-…` reference in T3. Waitdeck allows one launch per main thread turn and keeps a local receipt across restarts.
+
+**Ask the main thread** opens an editable message asking that agent to delegate. Review and send it if you want a [native T3 subagent](https://t3.codes/docs/subagents). Only agents running inside T3 can call [`delegate_task`](https://t3.codes/docs/outside-agents). Check whether the agent actually delegated.
+
+To practice without sending a message, choose **1 → All threads → Subagents → New subagent**. The final button reads **Simulate launch**.
+
 ### Open Codex CLI chats · experimental
 
 1. Choose **5** and confirm with `OK` in the same profile as Codex CLI. Waitdeck creates a temporary `hooks.json` only if none exists. You can start Codex now. The inbox accepts nothing until you select a chat.
@@ -159,7 +172,7 @@ The local catalog starts empty. Import a newer v2 JSON file in the guide to see 
 
 In **tide-api → Database**, choose **View evidence → Criterion and leads** to write an acceptance criterion and propose a lead for each deliverable. Reloading clears this private plan. The map attributes actual edits using recorded turns.
 
-**Prepare review** opens an editable draft for copying. To use it with a helper in the same T3 or Codex thread, supply the exact change and keep the `WD1-` line intact. The report must start with that reference, a space and `OK` or `CHANGES`, then describe the check and its result on the next line (at least 8 characters). Waitdeck shows a reported result when it can match the turn and version. Independence remains unverified. For Claude Code, incomplete records or overlapping edits, you can draft a read-only consultation. Neither draft sends anything or starts an agent.
+**Prepare review** opens an editable draft that you can copy. With option 6, send the draft to **New subagent** for editing and confirmation. To use it with a helper in the same T3 or Codex thread, supply the exact change and keep the `WD1-` line intact. The report must start with that reference, a space and `OK` or `CHANGES`, then describe the check and its result on the next line (at least 8 characters). Waitdeck shows a reported result when it can match the turn and version. Independence remains unverified. For Claude Code, incomplete records or overlapping edits, you can draft a read-only consultation. Neither draft sends anything or starts an agent.
 
 ![The map: projects, groups and threads as a tree on black, each branch in the colour of its state](docs/map.png)
 

@@ -228,7 +228,7 @@
     for (const { name, value } of fresh.attributes) if (name !== "style" && old.getAttribute(name) !== value) old.setAttribute(name, value);
     if (old.style.cssText !== fresh.style.cssText) old.style.cssText = fresh.style.cssText;
     if (old.nodeName === "TEXTAREA") { // its text belongs to the person, but the reply of a round always shows exactly what would go out
-      if ((fresh.dataset.act === "final" || fresh.hasAttribute("readonly")) && old.value !== fresh._value) old.value = fresh._value;
+      if ((["final","workerText"].includes(fresh.dataset.act) || fresh.hasAttribute("readonly")) && old.value !== fresh._value) old.value = fresh._value;
       return;
     }
     if (fresh.dataset.k === "guide-slot" || fresh.dataset.k === "map-links") return; // children owned by the editor or connector layer
@@ -356,7 +356,9 @@
   const button = (act, props, ...kids) => h("button", { type: "button", "data-act": act, ...props }, ...kids);
   const toApp = (s, cls = "") => { const u = appUrl(s.openUrl); return u && h("a", { href: u, target: /^http/.test(u) ? "_blank" : null, rel: "noopener noreferrer", class: cls }, T.openIn(appName(s.harness))); };
 
-  const mode = () => !demoMode() && S.data?.repliesEnabled === false && h("span.mode", null, T.readOnly);
+  const mode = () => !demoMode() && (S.data?.subagentsEnabled
+    ? h("span.mode", {title:T.worker.risk}, T.worker.menu)
+    : S.data?.repliesEnabled === false && h("span.mode", null, T.readOnly));
   // Older exports can mix bare project labels with CLI directory hashes.
   // Their label-only filter remains local to this page and is never restored.
   const keyedProjects = () => S.map.scope || S.data.sessions.every(s => s?.nav?.key) ||
@@ -401,7 +403,8 @@
     const { run, repliesEnabled, terminalEnabled, startOnYes, firstSteps } = S.data;
     const instance = demo ? "preview" : (typeof run === "string" && /^[\w-]{12}$/.test(run) ? run : null);
     // Compare with the current server. None of these flags are assigned back to it.
-    return instance && instance + "." + [demoMode(), firstSteps, repliesEnabled, terminalEnabled, startOnYes].map(v => +!!v).join("");
+    return instance && instance + "." + [demoMode(), firstSteps, repliesEnabled, terminalEnabled, startOnYes].map(v => +!!v).join("") +
+      (S.data.subagentsEnabled ? "w" : "");
   }
   function saveLocation(value) {
     if (savedLocation === value) return;
@@ -746,8 +749,9 @@
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
     const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed" && !x.answered;
     const first = singleInbox(x);
-    const composer = h("footer", { k: "composer" }, leftover(s), requestReceipt(s), cardReply(x),
-      h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)));
+    const composer = h("footer", { k: "composer" }, leftover(s), requestReceipt(s), workerReceipt(s), cardReply(x),
+      h("div.acts", null, toApp(s), canLaunch(s) && button("workerFor",replyTarget(s),T.worker.new),
+        canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)));
     return h("div.detail", { k: "detail" }, h("div.inner", { class: first ? "reply-first" : "" }, asksOfCard(x),
       first && composer,
       h("aside", null,
@@ -1440,12 +1444,165 @@
   // Only an open parent, with a single unambiguous question and no other work
   // in progress. Never reuse a previous draft, attempt, or retry permission.
   const idleParent = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
-    s.harness === "t3" && !s.parentId && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
+    s.harness === "t3" && !s.parentId && !s.launch?.receipt && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
     !s.activeHelpers && !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
     !s.closed && !s.queued && s.reply === "now" && canReply(s);
   const canPrepare = s => idleParent(s) && !S.attempts[s.id] &&
     !S.absent.has(s.id) && !S.sending.has(s.id) && !S.drafts.get(s.id) && !handled(s) && !pendingWriting(S.said[s.id]);
   const inboxReady = s => canPrepare(s) && S.open.has(s.id);
+  // A launch draft is tab-local and volatile. Never turn a recovered reply,
+  // suggestion, search or navigation preference into permission to start work.
+  let worker = null;
+  const workerMode = () => !liveMode && !privateCopy && (demoMode() || (S.data?.subagentsEnabled && S.data.repliesEnabled));
+  const canLaunch = s => !!s && workerMode() && !S.problem && !S.round && !navigationPause &&
+    s.harness === "t3" && !s.parentId && !s.workerOf && !s.closed && s.state === "done" &&
+    !s.coach?.collisions.length && !s.coach?.input && !s.coach?.permission && !s.activeHelpers &&
+    !arr(s.children).some(c => !["done","error"].includes(c.state)) &&
+    (demoMode() || (!!s.launch?.key && !S.requests.has(s.id) && canPrepare(s)));
+  const workerProof = s => JSON.stringify([S.data.run,demoMode(),s.id,s.rev,s.nav,s.cwd,s.title,s.branch,
+    s.trace?.stamp,s.launch?.key,s.launch?.root,s.launch?.model,s.turns?.at(-1)?.asked,s.lastText]);
+  function originOf(s) {
+    return {id:s.id, rev:s.rev, proof:workerProof(s), path:WaitdeckExplorer.path(s), title:s.title,
+      branch:s.branch, root:s.launch?.root || s.cwd, model:s.launch?.model || s.model,
+      different:!!s.launch?.root && s.cwd!==s.launch.root, include:!!s.turns?.at(-1)?.asked, result:!!s.lastText};
+  }
+  function sameWorker(x) {
+    const s = sessionOf(x?.id);
+    return canLaunch(s) && x.proof === workerProof(s);
+  }
+  function workerReceipt(s, withTitle = false) {
+    const r = s.launch?.receipt;
+    if (r?.status !== "check") return null;
+    return h("div.agent-receipt.worker-alert",{k:"worker:"+s.id,role:"status"},
+      h("span",null,withTitle && button("mapOpen",{...replyTarget(s),class:"receipt-title"},s.title," →"),
+        T.worker.check," ",h("code",{dir:"ltr"},r.tag)));
+  }
+  function workerIssue(j) {
+    if (j.text.length > MAX_REPLY) return T.tooLong;
+    if (/\bdelegate_task\b/i.test(j.text)) return T.worker.noNative;
+    if (j.ref && WaitdeckCoach.reference(j.text)!==j.ref) return T.explorer.trace.paste;
+    if (j.base && j.text.trim()===j.base) return T.worker.needed;
+    return "";
+  }
+  function drawWorker() {
+    const j = worker, s = sessionOf(j.from?.id);
+    const receipt = s?.launch?.receipt;
+    const linked = !j.demo && j.result && receipt?.status === "linked" && receipt.tag === j.confirmation.tag &&
+      button("workerOpen",{"data-id":receipt.id,"data-v":s.id,"data-run":S.data.run,class:"worker-open"},T.explorer.open," →");
+    if (j.from && !j.result && !j.busy && !sameWorker(j.from)) j.stale = true;
+    return WaitdeckExplorer.workerPage({job:j,T,h,button,fold,canUse:sameWorker,linked,issue:workerIssue(j),valid:!j.confirmation ||
+      Date.now()-j.confirmation.at < 90_000,native:!j.demo && !!s && canPrepare(s)});
+  }
+  function showWorker(edit = false) {
+    render();
+    const el = document.getElementById(edit ? "workerText" : "workerTitle");
+    el?.focus({preventScroll:true});
+    scrollTo(0,0);
+  }
+  function newWorker(d,origin,text="",ref=null,base="") {
+    if (!workerMode() || S.problem || S.round || worker || navigationPause) return false;
+    let items = view().near.map(x=>x.s);
+    if (origin) {
+      if (!canLaunch(origin) || !items.some(s=>s.id===origin.id && s.rev===origin.rev)) return false;
+    } else if (S.layout === "map") {
+      if (!d.id || d.id!==S.map.project || (S.map.folder ?? "*")!==d.v) return false;
+      items = items.filter(s=>s.nav?.key===d.id && (d.v==="*" || s.nav.folderKey===d.v));
+    } else if (S.layout!=="agents") return false;
+    activeGuide?.close(false);
+    const options = origin ? [] : items.filter(canLaunch).map(originOf);
+    const names = new Map();
+    for (const x of options) {
+      const name = JSON.stringify([x.path,x.title,x.branch,x.model]);
+      const other = names.get(name);
+      if (other) other.ambiguous = x.ambiguous = true;
+      names.set(name,x);
+    }
+    worker = {demo:demoMode(),run:S.data.run,role:"custom",text,ref,base,options,
+      from:origin && originOf(origin)};
+    worker.nativeOnly = !!ref && worker.from?.different;
+    showWorker(!!origin);
+    return true;
+  }
+  function leaveWorker() {
+    if (!worker || worker.busy==="start") return;
+    const {from,result} = worker;
+    worker = null;
+    if (result) { exitMapCard(); S.layout="agents"; S.map.prepare=false; navigationDirty=true; }
+    render();
+    const source = from && [...root.querySelectorAll("[data-act=workerFor]")].find(el=>el.dataset.id===from.id);
+    (source ?? root.querySelector("[data-act=workerNew]") ?? root.querySelector(".map-nav [aria-pressed=true]"))?.focus();
+  }
+  async function workerPost(step,body) {
+    const r = await fetch("api/subagent/"+step,{method:"POST",
+      headers:{Authorization:"Bearer "+S.token,"Content-Type":"application/json"},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(step==="prepare" ? 35000 : 95000)});
+    if (step === "start" && r.status === 409) return {result:"stale"};
+    if (!r.ok) throw Error();
+    return r.json();
+  }
+  function goodTask(j) {
+    return j?.from && !j.busy && !j.stale && !j.result && sameWorker(j.from) && j.text.trim() && !workerIssue(j);
+  }
+  function includeContext(result) {
+    const j = worker, flag = result ? "withResult" : "included";
+    if (!j?.from || j.busy || j.confirmation || j[flag] || !sameWorker(j.from)) return;
+    const s = sessionOf(j.from.id), visible = result ? s.lastText : s.turns?.at(-1)?.asked;
+    if (!visible) return;
+    j.text = (j.text.trimEnd() ? j.text.trimEnd()+"\n\n" : "")+visible;
+    j[flag] = true;
+    showWorker(true);
+  }
+  async function prepareWorker() {
+    const j = worker;
+    if (!goodTask(j) || j.confirmation || j.nativeOnly) return;
+    const s = sessionOf(j.from.id), at = Date.now();
+    j.busy="prepare";
+    render();
+    try {
+      const prepared = j.demo ? {} : await workerPost("prepare",{run:j.run,id:s.id,rev:s.rev,key:s.launch.key,text:j.text});
+      if (worker!==j) return;
+      if (!sameWorker(j.from) || !j.demo && (prepared.run!==j.run || prepared.model!==j.from.model ||
+          prepared.root!==j.from.root || !prepared.ticket || !/^Waitdeck-[a-f0-9]{16}$/.test(prepared.tag))) throw Error();
+      j.confirmation={...prepared,at,shown:Date.now()};
+    } catch { j.stale=true; }
+    j.busy=null;
+    if (worker===j) showWorker();
+  }
+  async function launchWorker() {
+    const j = worker, c = j?.confirmation;
+    if (!c || !goodTask(j) || j.nativeOnly || Date.now()-c.shown < 400) return;
+    if (Date.now()-c.at >= 90_000) return render();
+    j.busy="start";
+    render();
+    if (j.demo) j.result="simulated";
+    else {
+      j.result="check";
+      try {
+        const res = await workerPost("start",{run:j.run,ticket:c.ticket});
+        if (res.result==="created" && res.tag===c.tag) j.result="done";
+        else if (res.result==="stale") j.result="stale";
+      } catch { /* No fallback, parent message or retry after uncertainty. */ }
+    }
+    j.busy=null;
+    showWorker();
+    if (!j.demo) await load();
+  }
+  function askParent() {
+    const j = worker;
+    if (!goodTask(j) || j.confirmation || j.demo) return;
+    const s = sessionOf(j.from.id), text = T.worker.lead+"\n\n"+j.text;
+    if (text.length>MAX_REPLY || !canPrepare(s)) return;
+    worker=null;
+    reveal(s.id);
+    prepareReview({id:s.id,rev:s.rev,run:j.run},text);
+  }
+  function openWorker(d) {
+    const s = sessionOf(d.id);
+    if (S.round || S.problem || !s?.workerOf || s.workerOf!==d.v || S.data.run!==d.run) return;
+    worker=null;
+    reveal(s.id);
+  }
+
   function pendingWriting(rec) {
     return rec && (rec.lost?.length || (rec.text && !DONE.has(rec.how)) ||
       arr(rec.asks).some(q => !usedUp(rec, q) && answerText(q, rec.a[q.id], rec.lang)));
@@ -1972,6 +2129,7 @@
     if (privateCopy && S.data) page.append(h("div.snapshot-bar", { k: "private" },
       h("span.mode", null, T.readOnly), h("p", null, T.snapshot.notice), languages(), button("forgetSnapshot", {}, T.snapshot.close)));
     if (!S.data) page.append(trouble() ?? (privateCopy ? snapshotForm() : message("loading", T.loading)));
+    else if (worker) page.append(...[trouble(),drawWorker()].filter(Boolean));
     else if (navigationPause) {
       page.append(...[trouble(), navigationNotice()].filter(Boolean));
       document.title = T.appTitle;
@@ -2004,6 +2162,7 @@
       const map = (v.all.length || S.map.focus || filtered()) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
         canTrace, traceGuide: activeGuide?.trace ? activeGuide.id : null,
+        workerMode:workerMode(), workerReceipt, canLaunch,
         attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
       });
       const parts = [demoBar, unsaved(), trouble(), map ? map.head : (v.all.length > 0 || filtered()) && header(v), adapterErrors(), missingDrafts(v)];
@@ -2403,7 +2562,7 @@
     if (!s?.coach || turnNotice(s) || S.problem || s.closed || S.sending.has(id) || doubtOf(id) || (R && (R.busy || e?.id !== id || changed(e)))) return null;
     if (trace && (R || S.map.trace !== id || !canTrace(s))) return null;
     const muted = s.coach.collisions.filter(isMuted);
-    const question = trace ? ["trace", S.data.run, s.trace.stamp, s.coach.writers, ...s.coach.collisions] : R ? ["round", ask?.id ?? null] : null;
+    const question = trace ? ["trace", S.data.run, s.trace.stamp, s.launch?.key, s.coach.writers, ...s.coach.collisions] : R ? ["round", ask?.id ?? null] : null;
     return { id, question, title: s.title, rev: s.rev, stateLabel: T.childState[s.state]?.(ago(s.since)),
       agents: arr(s.children).filter(c => c.state === "working").length, muted,
       peers: guideEditors(s), coach: s.coach };
@@ -2464,19 +2623,26 @@
     const questions = arr(sessionOf(id).asks);
     const kind = R ? ask?.kind ?? "review" : questions.length > 1 ? "multiple" : questions[0]?.kind;
     const transfer = !trace && (R || canReply(sessionOf(id))) ? use : null;
-    // This editor can only copy. Never seed a reply with the review request,
-    // the title, a file name or any other text from the conversation.
+    // A trace can only transfer the visible text into a separate draft.
+    // It has no launch or send capability of its own.
     const trail = trace && sessionOf(id).trace, review = trace && WaitdeckExplorer.reviewable(sessionOf(id));
+    const workerDraft = trace && canLaunch(sessionOf(id)) ? text => {
+      const current = guideSnapshot(id,true);
+      if (current?.rev!==initial.rev || JSON.stringify(current.question)!==JSON.stringify(initial.question)) return false;
+      return newWorker(null,sessionOf(id),text,review ? "WD1-"+trail.task+"."+trail.version : null,
+        suggestion(false).text.trim());
+    } : null;
     function suggestion(quiet) {
       if (!trace) return { quiet, adjust:T.replyHelp.adjust, text:kind ? T.replyHelp[kind] ?? T.replyHelp.open : null };
       const w = T.explorer.trace, end = WaitdeckGuide.words(S.lang).scope;
       const ref = review && "WD1-" + trail.task + "." + trail.version;
       const text = review ? [w.check, w.format, end, ref] : [w.consult, end];
-      return { quiet, trace, review, adjust:T.replyHelp.adjust, text:text.join("\n\n"), hint:review ? w.paste : w.verify,
+      return { quiet, trace, review, adjust:T.replyHelp.adjust, text:text.join("\n\n"),
+        hint:workerDraft ? (demoMode() ? T.firstTask.badge : T.worker.context) : review ? w.paste : w.verify,
         valid:value => value.trim() && (!ref || WaitdeckCoach.reference(value) === ref) };
     }
     const mount = (quiet) => WaitdeckGuide.mount(host, initial, {
-      lang: S.lang, close, use: transfer,
+      lang: S.lang, close, use: workerDraft || transfer, useLabel: workerDraft && T.worker.new,
       reply: suggestion(quiet),
       mute(ids, on) {
         for (const key of ids) { if (on) S.muted[key] = Date.now(); else delete S.muted[key]; }
@@ -2545,6 +2711,35 @@
       writeBox(d.id, o.text); render(); box(d.id)?.focus();
     },
     forgetSnapshot: () => { if (privateCopy) location.reload(); },
+    workerNew: d => newWorker(d),
+    workerFor: d => {
+      const s=sessionOf(d.id);
+      if (s && s.rev===d.rev && (S.data.run??"")===(d.run??"") && S.open.has(d.id)) newWorker(d,s);
+    },
+    workerPick: d => {
+      const j = worker, x = j?.options.find(x=>x.id===d.id);
+      if (!x || j.from || !sameWorker(x)) return;
+      j.from=x;
+      showWorker(true);
+    },
+    workerRole: d => {
+      const j = worker;
+      if (!j?.from || j.busy || j.ref || j.confirmation || !["review","compare","custom"].includes(d.v) || j.role===d.v) return;
+      if (j.text.trim() && j.text.trim()!==j.base && !globalThis.confirm(WaitdeckGuide.words(S.lang).replace)) return;
+      j.role=d.v; j.included=false; j.withResult=false;
+      j.base=d.v==="custom" ? "" : T.worker[d.v];
+      j.text=j.base ? j.base+"\n\n" : "";
+      showWorker(true);
+    },
+    workerInclude: () => includeContext(false),
+    workerResult: () => includeContext(true),
+    workerEdit: () => {
+      if (!worker?.confirmation || worker.busy || worker.result) return;
+      worker.confirmation=null;
+      showWorker(true);
+    },
+    workerClose: leaveWorker, workerOpen:openWorker, workerNative:askParent,
+    workerPrepare:prepareWorker, workerStart:launchWorker,
     guide: (d, ev) => openGuide(d.id, ev.target.closest("button")),
     toggle: (d, ev) => {
       const i = ev.target.closest(".bar")?.dataset.turn, s = i != null && arr(S.data.sessions).find((x) => x.id === d.id);
@@ -2753,13 +2948,20 @@
 
   document.addEventListener("click", (ev) => {
     const el = ev.target.closest("[data-act]");
-    if (!el || ev.target.closest("a") || /^(INPUT|SELECT|TEXTAREA|FORM)$/.test(el.nodeName) || (ev.detail > 1 && ONCE.has(el.dataset.act))) return;
+    if (!el || ev.target.closest("a") || /^(INPUT|SELECT|TEXTAREA|FORM)$/.test(el.nodeName) ||
+        (ev.detail > 1 && (ONCE.has(el.dataset.act) || el.dataset.act.startsWith("worker")))) return;
     if (!String(getSelection()).trim() || el.nodeName === "BUTTON") ACT[el.dataset.act]?.(el.dataset, ev);
   });
   document.addEventListener("submit", (ev) => { ev.preventDefault(); if (privateCopy) reviewSnapshot(); else send(ev.target.dataset.id); });
   document.addEventListener("input", (ev) => {
     const { act, id } = ev.target.dataset;
-    if (act === "lessonText" && inLesson()) { first.edit(ev.target.value); render(); }
+    if (act === "workerFilter" && worker && !worker.from) {
+      worker.query=ev.target.value; render();
+    }
+    else if (act === "workerText" && worker?.from && !worker.busy && !worker.confirmation) {
+      worker.text=ev.target.value; render();
+    }
+    else if (act === "lessonText" && inLesson()) { first.edit(ev.target.value); render(); }
     else if (act === "mapSample") { S.map.samples[ev.target.dataset.v] = ev.target.value; S.map.copied = null; render(); }
     else if (act === "traceCriterion") {
       const s = traceTarget(ev.target.dataset);
@@ -2798,6 +3000,14 @@
     else if (act === "lang") { store.set("lang", ev.target.value); speak(ev.target.value); }
   });
   document.addEventListener("keydown", (ev) => {
+    if (worker) {
+      if (!composing(ev) && ev.key==="Escape" && !ev.repeat) {
+        ev.preventDefault();
+        if (worker.confirmation && !worker.result) ACT.workerEdit(); else leaveWorker();
+      }
+      if (ev.key==="Enter" && ev.repeat && ev.target.nodeName==="BUTTON") ev.preventDefault();
+      return;
+    }
     if (navigationPause || inLesson()) return;
     if ((privateCopy && !S.data) || ev.target.nodeName === "SELECT") return;
     if (ev.target.closest?.(".guide")) return;

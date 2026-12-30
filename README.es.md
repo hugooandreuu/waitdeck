@@ -86,6 +86,19 @@ Si trabajas con Claude o Codex dentro de T3, **usa T3**. Deja abierto T3 Code, e
 
 **Pedir revisión…** prepara un borrador para el hilo principal. Edita qué debe contrastar el ayudante y qué debe dejar intacto. Antes de enviar, comprueba el texto y el destino. El chat decide si puede delegar. Para comprobar un solo dato suele bastar con leer el original. Si un ayudante necesita permiso, resuélvelo en su aplicación.
 
+### Lanzar un subagente desde Waitdeck
+
+1. Deja T3 Code abierto. En Windows abre `Start-Waitdeck.cmd`, elige **6** y escribe `OK`. También puedes ejecutar `node bin/waitdeck.js --t3-only --allow-replies --allow-subagents --port 0` desde la carpeta de Waitdeck. La opción 3 sigue siendo para responder.
+2. En **Mapa** elige el proyecto y la carpeta, o abre **Subagentes → Nuevo subagente**. Elige un hilo principal terminado. Si no aparece, revisa los filtros, el modelo y las peticiones pendientes. El hilo necesita un perfil de T3 conocido y la CLI local.
+3. Escribe el encargo. Puedes añadir tu última petición o el resultado visible, editarlos y quitar datos privados. Por ejemplo, «Comprueba los importes de marzo en etiquetas.csv del commit abc001. Dime qué referencia falta. No modifiques archivos».
+4. Pulsa **Revisar encargo**. Comprueba el proyecto, el modelo y todo el texto. **Lanzar en T3** inicia trabajo y puede gastar cuota. Hay 90 segundos para confirmar. Puedes editar o cancelar antes de lanzar. Para pararlo después, usa T3.
+
+**Lanzar en T3** inicia un hilo aparte con el perfil y el modelo del principal. T3 elige la ubicación inicial del proyecto y aplica sus permisos. Comprueba la carpeta si trabajas en otra rama. El hilo nuevo recibe el encargo visible y no hereda tu conversación. Waitdeck comprueba el identificador, el proyecto y la primera petición antes de vincular los hilos en **Subagentes**. Si aparece «Inicio sin confirmar», busca la referencia `Waitdeck-…` en T3. Waitdeck permite un lanzamiento por turno del principal y conserva el recibo al reiniciar.
+
+**Pedirlo al principal** abre un borrador para que el propio agente delegue dentro del hilo. Revisa y envía la petición si quieres usar un [subagente nativo de T3](https://t3.codes/docs/subagents). Solo los agentes dentro de T3 pueden llamar a [`delegate_task`](https://t3.codes/docs/outside-agents). Comprueba si el agente llegó a delegar.
+
+Para ensayar sin enviar nada, elige **1 → Todos los hilos → Subagentes → Nuevo subagente**. El último botón dice **Simular lanzamiento**.
+
 ### Codex en una terminal local · experimental
 
 1. En el menú elige **5** y confirma con `OK` en el mismo perfil que tu Codex. Waitdeck crea un `hooks.json` temporal solo si no existe. Puedes abrir Codex ahora. Hasta que elijas un chat, la bandeja no recibe preguntas.
@@ -159,7 +172,7 @@ El catálogo local empieza vacío. Importa un JSON v2 más reciente desde la gu�
 
 En **tide-api → Database**, abre **Ver evidencia → Criterio y responsables** para anotar cómo darás por buena la tarea y proponer un responsable por entrega. El plan se borra al recargar. Los autores que muestra el mapa proceden de los turnos registrados.
 
-**Preparar revisión** abre un borrador que puedes editar y copiar. Si decides usarlo con un subagente de ese hilo en T3 o Codex, incluye el cambio exacto y conserva la línea `WD1-`. El informe debe empezar con esa referencia, un espacio y `OK` o `CHANGES`, seguido de una segunda línea con la comprobación y el resultado (mínimo 8 caracteres). Waitdeck muestra el resultado declarado si puede vincular el turno y la versión. La independencia queda por verificar. Con Claude Code, datos incompletos o archivos en conflicto puedes preparar una consulta en lectura. Estos borradores no envían nada ni lanzan agentes.
+**Preparar revisión** abre un borrador editable. Con la opción 6 puedes pasarlo directamente a **Nuevo subagente** y revisarlo antes de lanzar. Si decides usarlo con un subagente de ese hilo en T3 o Codex, incluye el cambio exacto y conserva la línea `WD1-`. El informe debe empezar con esa referencia, un espacio y `OK` o `CHANGES`, seguido de una segunda línea con la comprobación y el resultado (mínimo 8 caracteres). Waitdeck muestra el resultado declarado si puede vincular el turno y la versión. La independencia queda por verificar. Con Claude Code, datos incompletos o archivos en conflicto puedes preparar una consulta en lectura. Estos borradores no envían nada ni lanzan agentes.
 
 ![El mapa: proyectos, grupos e hilos en un árbol sobre negro, con cada rama del color de su estado](docs/map.png)
 

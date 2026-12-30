@@ -79,7 +79,7 @@
     }), status);
     return box;
   }
-  function mount(host, initial, { lang, close, use, open, mute, reply, resize = () => {} }) {
+  function mount(host, initial, { lang, close, use, useLabel, open, mute, reply, resize = () => {} }) {
     const w = words(lang), section = element("section", "", "guide");
     const title = element("h2", reply ? w.draft : initial.title), top = element("div", "", "guide-top");
     title.tabIndex = -1;
@@ -140,7 +140,7 @@
       catch { editor.focus(); editor.select(); status.textContent = w.manual; }
     });
     const actions = element("div", "", "guide-actions");
-    const transfer = button(w.use, () => { if (!invalid && !transfer.disabled && editor.value.trim() && use(editor.value)) edits.delete(id); });
+    const transfer = button(useLabel || w.use, () => { if (!invalid && !transfer.disabled && editor.value.trim() && use(editor.value)) edits.delete(id); });
     if (use) actions.append(transfer);
     actions.append(copy);
     if (open) actions.append(button(initial.command ? w.command : w.open, () => { if (!invalid) open(); }));
