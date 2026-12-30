@@ -48,6 +48,12 @@ export function workerClaimed(env, s) {
   return !!dir && !!lstatSync(join(dir,slot(s)), {throwIfNoEntry:false});
 }
 
+export function hasWorkerHistory(env, s) {
+  if (!isRoot(s)) return false;
+  const dir = directory(env), prefix = owner(s) + ".";
+  return !!dir && readdirSync(dir).some(f => f.startsWith(prefix) && name.test(f));
+}
+
 export function workerLinks(env, sessions) {
   const links = {byParent:new Map(), byWorker:new Map(), receipts:new Map()};
   if (!sessions.some(isRoot)) return links;
@@ -99,7 +105,7 @@ function signature(s) {
 }
 
 function available(s, raw) {
-  return isRoot(raw) && raw.place.launchProfile && raw.place.lastRun && !s.workerOf && !s.closed &&
+  return isRoot(raw) && raw.place.launchProfile && raw.place.lastRun && !s.workerOf && !s.workerBusy && !s.closed &&
     s.state === "done" && s.reply === "now" && !s.stopped && !s.queued && !s.pendingSteer && !s.activeHelpers &&
     !s.coach?.collisions.length && !s.coach?.input && !s.coach?.permission &&
     !s.children.some(c => !["done","error"].includes(c.state));
@@ -131,7 +137,7 @@ export function launcher({env,adapter,run,alive,refresh}) {
     if (!shown?.launch?.key || shown.launch.key !== key || shown.rev !== rev) return;
     const raw = sessions.find(s => s.id === id);
     if (replyClaimed(env,raw)) return;
-    return {raw,shown,sessions};
+    return {raw,shown,sessions,linked:links.byParent.get(id)};
   }
   async function prepare(data) {
     const {id,rev,key,text} = data;
@@ -157,7 +163,7 @@ export function launcher({env,adapter,run,alive,refresh}) {
     const target = fresh() && await current(job);
     if (!target) return disabled;
     const {raw} = target, {tag,text} = job;
-    const last = await within(adapter.read(env,raw.nativeId,{requireIdle:true}),15_000);
+    const last = await within(adapter.read(env,raw.nativeId,{requireIdle:true,linked:target.linked}),15_000);
     if (!last?.place || last.reply !== "now" || signature(last) !== signature(raw) ||
         socket.destroyed || !alive() || !fresh()) return disabled;
     const path = join(directory(env,true),slot(raw));

@@ -35,11 +35,15 @@ test("launch from the real waitdeck command runs only the local T3 fixture, pres
     insert(P+"runs",ROOT,"run",1,"completed",at,at,"{}");
   } finally { db.close(); }
   const win = process.platform==="win32";
+  // A conflicting ambient profile must never choose the host for either command.
+  box.env.T3CODE_HOME = box.mkdir("Other T3");
   const record = join(bin,"seen.json");
   writeFileSync(join(bin,"record.cjs"), [
     'const {writeFileSync,readFileSync}=require("node:fs");',
-    'writeFileSync(require("node:path").join(__dirname,"seen.json"),JSON.stringify({input:readFileSync(0,"utf8"),args:process.argv.slice(2)}),{flag:"wx"});',
-    'console.log("'+CHILD+'");',
+    'const args=process.argv.slice(2),request=args[1]==="send",path=require("node:path");',
+    'if(path.resolve(args[3])!==path.dirname(__dirname))process.exit(2);',
+    'writeFileSync(path.join(__dirname,request?"native.json":"seen.json"),JSON.stringify({input:readFileSync(0,"utf8"),args}),{flag:"wx"});',
+    'console.log(request?"Sent.":"'+CHILD+'");',
   ].join("\n"));
   writeFileSync(join(bin,win?"t3.cmd":"t3"),win ?
     '@echo off\r\nnode "%~dp0record.cjs" %*\r\n' : '#!/bin/sh\nexec node "${0%/*}"/record.cjs "$@"\n', {mode:0o700});
@@ -55,4 +59,10 @@ test("launch from the real waitdeck command runs only the local T3 fixture, pres
   const next = await box.open(flags);
   assert.equal((await next.state()).sessions[0].launch.receipt.tag,p.tag);
   assert.equal((await next.post("subagent/start",{run:v.run,ticket:p.ticket})).status,409);
+  const later=await next.state();
+  // An ordinary reply is independent of the worker and uses the same profile.
+  const answer=await next.post("send",{id:s.id,rev:s.rev,text,attempt:crypto.randomUUID(),run:later.run});
+  assert.equal((await answer.json()).result,"delivered");
+  assert.deepEqual(JSON.parse(readFileSync(join(bin,"native.json"),"utf8")),
+    {input:text,args:["thread","send","--base-dir",seen.args[3],ROOT,"-"]});
 });

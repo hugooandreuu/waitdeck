@@ -91,6 +91,20 @@ function executable(env) {
     .map((directory) => join(directory, "t3")).find((file) => existsSync(file)) ?? null;
 }
 
+// Pin both ways of delegating to the profile we read. On Windows only the
+// validated thread/project IDs, generated title and fixed flags enter cmd.exe.
+// The base is relative to .t3/bin, so arbitrary home paths stay off the shell.
+function threadCommand(env, executable, verb, args, input) {
+  const win = env.platform === "win32", base = win ? ".." : join(env.home, ".t3");
+  const argv = ["thread", verb, "--base-dir", base, ...args, "-"];
+  const options = { input, timeoutMs:60_000, maxBytes:64*1024 };
+  const exec = env.run ?? run;
+  if (!win) return exec(executable, argv, options);
+  const cmd = process.platform === "win32" ? join(process.env.SystemRoot, "System32", "cmd.exe") : "cmd.exe";
+  return exec(cmd, ["/d","/s","/c",'"".\\t3.cmd" ' + argv.join(" ") + '"'],
+    {...options,cwd:binPath(env),windowsVerbatimArguments:true});
+}
+
 function releaseSnapshot(env) {
   const cached = snapshots.get(env);
   if (!cached) return;
@@ -355,7 +369,7 @@ function cardOf(cards, runs, q, tid) {
 // A child may have asked after the page last refreshed, without a change to
 // the parent turn. Read only lineage and status metadata in the same snapshot
 // as the final check. No child messages, titles or request contents.
-function helperWaiting(db, q, root, requireIdle) {
+function helperWaiting(db, q, root, requireIdle, linked) {
   const children = new Map();
   const links = db.prepare("SELECT thread_id, archived_at, " +
     "json_extract(payload_json, '$.lineage.parentThreadId') parent, json_extract(payload_json, '$.archivedAt') archivedAt, " +
@@ -365,6 +379,20 @@ function helperWaiting(db, q, root, requireIdle) {
   for (const row of links.iterate()) {
     if (!children.has(row.parent)) children.set(row.parent, []);
     children.get(row.parent).push(row);
+  }
+  // Only previously matched workers from local receipts may extend the
+  // roots. Recheck their own status and all native descendants in this read.
+  if (requireIdle && linked?.length) {
+    const direct = children.get(root) ?? [];
+    for (const worker of linked) {
+      const row = q.thread.get(worker.nativeId);
+      if (!row || row.project_id !== worker.place.projectId) return true;
+      const p = JSON.parse(row.payload_json);
+      if (p.lineage?.parentThreadId || isSide(p)) return true;
+      direct.push({thread_id:row.thread_id,archived_at:row.archived_at,archivedAt:p.archivedAt,
+        settledAt:p.settledAt,settledOverride:p.settledOverride});
+    }
+    children.set(root,direct);
   }
   const family = new Set([root]);
   for (const parent of family) for (const row of children.get(parent) ?? []) {
@@ -472,7 +500,7 @@ export default {
     }
   },
   /** One thread as it is on the disk now, with nothing remembered from before. null if it is not there. */
-  async read(env, nativeId, { requireIdle = false } = {}) {
+  async read(env, nativeId, { requireIdle = false, linked } = {}) {
     const file = dbPath(env);
     if (!existsSync(file)) return null;
     let db;
@@ -485,7 +513,7 @@ export default {
       if (isSide(p)) return null;
       const { project, name } = projectOf(row, p, new Map(q.projects.all().map((r) => [r.project_id, r])));
       const current = readThread(row, p, project, name, statusOf(row, q, env.now(), serverGone(file)), q, environmentId(file), Boolean(executable(env)));
-      if (current.reply !== "none" && helperWaiting(db, q, nativeId, requireIdle)) current.reply = "none";
+      if (current.reply !== "none" && helperWaiting(db, q, nativeId, requireIdle, linked)) current.reply = "none";
       return current;
     } catch (error) {
       throw asAdapterError(error);
@@ -497,37 +525,19 @@ export default {
   // Pin the same data directory the reader inspected, even with T3CODE_HOME set.
   async startWorker(env, parent, tag, text) {
     const project = parent.place?.projectId, { provider, model } = parent.place?.launchProfile ?? {};
-    let cmd = executable(env);
+    const cmd = executable(env);
     if (!cmd || !replyId(parent.nativeId) || !identifiers(project,provider,model) ||
         typeof tag !== "string" || !/^Waitdeck-[a-f0-9]{16}$/.test(tag) ||
         typeof text !== "string" || !text.trim() || text.length > 20000 || !text.isWellFormed() || text.includes("\0")) return null;
-    const win = env.platform === "win32", base = win ? ".." : join(env.home, ".t3");
-    let args = ["thread","start","--base-dir",base,"--title",tag,"--provider",provider,"--model",model,project,"-"];
-    const options = { input:text, timeoutMs:60_000, maxBytes:64*1024 };
-    if (win) {
-      cmd = process.platform === "win32" ? join(process.env.SystemRoot, "System32", "cmd.exe") : "cmd.exe";
-      args = ["/d","/s","/c",'"".\\t3.cmd" ' + args.join(" ") + '"'];
-      options.cwd = binPath(env);
-      options.windowsVerbatimArguments = true;
-    }
-    const result = await (env.run ?? run)(cmd, args, options);
+    const result = await threadCommand(env,cmd,"start",["--title",tag,"--provider",provider,"--model",model,project],text);
     const id = result.code === 0 && !result.timedOut && result.stdout?.trim();
     return replyId(id) && id !== parent.nativeId ? id : null;
   },
   async send(env, nativeId, text) {
     if (!replyId(nativeId) || typeof text !== "string" || !text.trim())
       return { result: "failed", detail: "invalid_reply" };
-    const options = { input: text, timeoutMs: 60_000 };
-    let cmd = executable(env) ?? "t3";
-    let args = ["thread", "send", nativeId, "-"];
-    if (env.platform === "win32") {
-      cmd = "cmd.exe";
-      args = ["/d", "/s", "/c", '"".\\t3.cmd" thread send ' + nativeId + ' -"'];
-      options.cwd = binPath(env);
-      options.windowsVerbatimArguments = true;
-    }
     try {
-      const result = await (env.run ?? run)(cmd, args, options);
+      const result = await threadCommand(env,executable(env) ?? "t3","send",[nativeId],text);
       // 127 is what T3 Code's own launcher answers when the app is not there: then nothing was started.
       if (result.code === 127) return { result: "failed", detail: "send_failed" };
       const word = result.code === 0 && !result.timedOut && /^\s*(Sent|Queued)\b/.exec(result.stdout ?? "")?.[1];

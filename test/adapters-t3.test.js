@@ -268,8 +268,8 @@ test("T3 send validates the UUID and uses stdin through a fixed Windows command"
   assert.equal((await t3.send(env, ROOT, "  ")).result, "failed");
   assert.equal(calls.length, 0);
   assert.deepEqual(await t3.send(env, ROOT, text), { result: "delivered", detail: null });
-  assert.deepEqual(calls, [["cmd.exe", ["/d", "/s", "/c", '"".\\t3.cmd" thread send ' + ROOT + ' -"'], {
-    input: text, timeoutMs: 60_000, cwd: join(env.home, ".t3", "bin"), windowsVerbatimArguments: true,
+  assert.deepEqual(calls, [[process.platform === "win32" ? join(process.env.SystemRoot, "System32", "cmd.exe") : "cmd.exe", ["/d", "/s", "/c", '"".\\t3.cmd" thread send --base-dir .. ' + ROOT + ' -"'], {
+    input: text, timeoutMs: 60_000, maxBytes: 64*1024, cwd: join(env.home, ".t3", "bin"), windowsVerbatimArguments: true,
   }]]);
   env.run = async () => ({ code: 0, timedOut: false, stdout: "Queued.\n" });
   assert.deepEqual(await t3.send(env, ROOT, text), { result: "queued", detail: null });
@@ -561,7 +561,7 @@ test("a T3 chat opened by MCP accepts one answer to the same visible turn, never
   const results = await Promise.all([reply(s.id, s.rev), reply(s.id, s.rev)]);
   assert.ok(results.some(r => r.result === "delivered"));
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][1].at(-1), '"".\\t3.cmd" thread send ' + id + ' -"');
+  assert.equal(calls[0][1].at(-1), '"".\\t3.cmd" thread send --base-dir .. ' + id + ' -"');
   assert.equal(calls[0][2].input, text);
   insert(P + "runs", id, "later", 2, "queued", END, null, '{"queueHeld":true}');
   assert.equal((await t3.read(env, id)).reply, "none");
@@ -582,7 +582,7 @@ test("only exact launch IDs or UUIDs can reach the T3 launcher, on either shell"
     assert.equal((await t3.send(env, id, "Yes")).result, "delivered");
     assert.equal(calls.length, 1);
     assert.equal(calls[0][2].input, "Yes");
-    if (platform !== "win32") assert.deepEqual(calls[0][1], ["thread", "send", id, "-"]);
+    if (platform !== "win32") assert.deepEqual(calls[0][1], ["thread", "send", "--base-dir", join(env.home, ".t3"), id, "-"]);
   }
 });
 

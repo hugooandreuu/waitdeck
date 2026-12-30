@@ -99,7 +99,13 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
       const all = linked.length ? [...native, ...linked] : native;
       // An editor on a linked worker's team disqualifies its lead as a
       // reviewer. Its own inbox remains the only place to act on those children.
-      const team = linked.length ? all.concat(linked.flatMap(w => helpers.get(w.id) ?? [])) : all;
+      const indirect = linked.flatMap(w => helpers.get(w.id) ?? []);
+      const busy = c => !c.closed && (c.queued || c.stopped || c.pendingSteer || c.place?.activeHelpers ||
+        !["done","error"].includes(c.state));
+      const workerBusy = linked.some(busy) || indirect.some(busy);
+      // Only a worker whose identity and checkout we matched can report
+      // on the source. Its own children still contribute edit evidence.
+      const team = indirect.length ? all.concat(indirect.map(c => ({...c,reports:[]}))) : all;
       const trail = trace(session, team);
       const mine = all.filter(c => !c.closed || c.state === "done" || c.state === "error");
       // The runtime counter has no join key. Report only activity the named
@@ -115,6 +121,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
       return {
         ...s,
         ...(links?.byWorker.has(s.id) && { workerOf:links.byWorker.get(s.id) }),
+        ...(workerBusy && { workerBusy:true }),
         ...(nav && { nav }),
         ...(activeHelpers > 0 && { activeHelpers }),
         coach: observed(session, advice, now, team),

@@ -10,7 +10,7 @@ import { processLock } from "./process-lock.js";
 import { session } from "./adapters/util.js";
 import { buildState, collect, revisionOf, within } from "./state.js";
 import { codexMaxReply, maxReply } from "./live/wire.js";
-import { describeWorkers, launcher, workerClaimed, workerLinks } from "./subagents.js";
+import { describeWorkers, hasWorkerHistory, launcher, workerClaimed, workerLinks } from "./subagents.js";
 
 const UI = new URL("../ui/", import.meta.url);
 const FILES = {
@@ -192,7 +192,17 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   async function look(session, requireIdle = false) {
     if (demo) return demo.sessions(env.now()).find((s) => s.id === session.id);
     const adapter = adapters.find((a) => a.id === session.harness);
-    if (adapter.read) return within(adapter.read(env, session.nativeId, { requireIdle }), LOOK_MS);
+    let linked;
+    if (requireIdle && hasWorkerHistory(env,session)) {
+      // The association lives outside T3. Resolve it even if the cached page
+      // predates the link. The adapter rechecks the entire family at dispatch.
+      const sessions = await within(adapter.listFresh(env), LOOK_MS);
+      const links = workerLinks(env,sessions);
+      const source = buildState({sessions,now:env.now(),links}).sessions.find(s => s.id === session.id);
+      if (links.failed || !source || source.workerBusy) return {...session,reply:"none"};
+      linked = links.byParent.get(session.id);
+    }
+    if (adapter.read) return within(adapter.read(env, session.nativeId, { requireIdle, linked }), LOOK_MS);
     return (await within(adapter.list(env), LOOK_MS)).find((s) => s.id === session.id);
   }
 

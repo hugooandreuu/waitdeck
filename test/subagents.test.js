@@ -334,3 +334,92 @@ test("replacing the initial user request in place invalidates a ticket even if t
   assert.equal((await d.launch(p)).code,409);
   assert.deepEqual(f.calls,[]);
 });
+
+test("a native descendant of a linked reviewer cannot report for the source checkout", async t => {
+  const f=fixture(t), d=await f.open();
+  f.insert(P+"turn_items",ROOT,"main","file_change",START,JSON.stringify({fileName:"card.js",diffStr:"@@ -1 +1 @@\n-a\n+b"}));
+  const root=async()=>{f.later();return (await d.state()).sessions.find(s=>s.id===ID);};
+  const {task,version}=(await root()).trace;
+  const marker="WD1-"+task+"."+version, text="Review card.js\n\n"+marker;
+  const p=await d.prepare(text);
+  assert.equal((await d.launch(p)).result,"created");
+  f.thread(WORK,{...profile,worktreePath:"C:\\Other"},"p",p.tag);
+  f.run(WORK,"task","completed",{...profile,userMessageId:"request"});
+  f.insert(P+"messages",WORK,"request","task","user",START,JSON.stringify({text,createdBy:"user"}));
+  f.thread("nested",{...profile,worktreePath:"C:\\Other",lineage:{relationshipToParent:"subagent",parentThreadId:WORK}});
+  f.run("nested","verify","completed",{...profile,userMessageId:"question"});
+  f.insert(P+"messages","nested","question","verify","user",START,JSON.stringify({text,createdBy:"user"}));
+  f.insert(P+"messages","nested","answer","verify","assistant",END,JSON.stringify({text:marker+" OK\nVerified all files."}));
+  const s=await root();
+  assert.equal(s.launch.receipt.status,"linked");
+  assert.equal(s.children.length,1);
+  assert.notEqual(s.trace.status,"ok");
+  assert.equal(s.trace.reviews.length,0);
+});
+
+test("a new turn on the source cannot launch again while a linked team has queued or active work",async t=>{
+  for (const kind of ["queue","child","counter","nested queue"]) {
+    const f=fixture(t), d=await f.open();
+    const p=await d.prepare();
+    assert.equal((await d.launch(p)).result,"created");
+    f.thread(WORK,profile,"p",p.tag);
+    f.run(WORK,"task","completed",{...profile,userMessageId:"request"});
+    f.insert(P+"messages",WORK,"request","task","user",START,JSON.stringify({text:TEXT,createdBy:"user"}));
+    f.insert(P+"runs",ROOT,"main2",2,"completed",START,END,JSON.stringify(profile));
+    const root=async()=>{f.later();return (await d.state()).sessions.find(s=>s.id===ID);};
+    const available=await root();
+    assert.ok(available.launch?.key,kind);
+    const prepared=await d.prepare("Second assignment.");
+    assert.equal(prepared.code,200);
+    if (kind==="queue") f.insert(P+"runs",WORK,"next",2,"queued",END,null,"{}");
+    else if(kind==="counter") f.insert(P+"subagents",WORK,"running",END);
+    else {
+      f.thread("nested",{...profile,lineage:{relationshipToParent:"subagent",parentThreadId:WORK}});
+      f.run("nested","work",kind==="child" ? "running" : "completed");
+      if(kind==="nested queue") f.insert(P+"runs","nested","next",2,"queued",END,null,"{}");
+    }
+    const request = () => d.post("send",{id:ID,rev:available.rev,run:p.run,attempt:crypto.randomUUID(),
+      requireIdle:true,text:"Use delegate_task to compare the drafts."});
+    assert.equal((await request()).code,409,"the native request also checks before a poll: "+kind);
+    const blocked=await root();
+    assert.equal(blocked.workerBusy,true,kind);
+    assert.ok(!blocked.launch?.key,kind);
+    assert.equal((await d.launch(prepared)).code,409,kind);
+    assert.equal(f.calls.length,1);
+  }
+});
+
+test("the last SQLite check catches a linked team waking up after eligibility on both paths",async t=>{
+  for (const native of [true,false]) {
+    const f=fixture(t);
+    let atDispatch;
+    const d=await f.open({adapters:[{...t3, read(...args) {
+      atDispatch?.();
+      return t3.read(...args);
+    }}]});
+    const p=await d.prepare();
+    assert.equal((await d.launch(p)).result,"created");
+    f.thread(WORK,profile,"p",p.tag);
+    f.run(WORK,"task","completed",{...profile,userMessageId:"request"});
+    f.insert(P+"messages",WORK,"request","task","user",START,JSON.stringify({text:TEXT,createdBy:"user"}));
+    f.insert(P+"runs",ROOT,"main2",2,"completed",START,END,JSON.stringify(profile));
+    f.later();
+    const available=(await d.state()).sessions.find(s=>s.id===ID);
+    assert.ok(available.launch?.key);
+    const prepared=await d.prepare("Second assignment.");
+    assert.equal(prepared.code,200);
+    atDispatch=()=>{
+      if (native) f.insert(P+"runtime_requests",WORK,"permission","pending",END);
+      else {
+        f.thread("nested",{...profile,lineage:{relationshipToParent:"subagent",parentThreadId:WORK}});
+        f.run("nested","last","running");
+      }
+      atDispatch=null;
+    };
+    const res=native ? await d.post("send",{id:ID,rev:available.rev,run:p.run,attempt:crypto.randomUUID(),
+      requireIdle:true,text:"Use delegate_task to compare the drafts."}) : await d.launch(prepared);
+    assert.equal(atDispatch,null);
+    assert.equal(res.code,409);
+    assert.equal(f.calls.length,1);
+  }
+});
