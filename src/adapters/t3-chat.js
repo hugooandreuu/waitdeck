@@ -1,6 +1,7 @@
 // Read the projection, never the provider's raw log. The inbox deliberately
 // groups short replies. A chat must preserve each visible message instead.
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { cut, iso, modelName, requestText } from "./util.js";
 
 const P = "orchestration_v2_projection_";
@@ -88,7 +89,19 @@ function visible(row, session, key) {
 
 const cursor = (key,row) => row.n + "." + digest(key, row.n, row.message_id, row.created_at);
 
-export function readChatPage(db, environment, chain, key, before) {
+// Only the latest visible message is live. Reconcile earlier edits on the
+// next inbox read. Null asks for a full page, undefined means no change.
+function changeAtEnd(page, message) {
+  const prior = page.messages.at(-1);
+  if (!prior || !isDeepStrictEqual({...message,text:prior.text},prior)) return null;
+  if (message.text === prior.text) return;
+  if (!prior.streaming || !message.text.startsWith(prior.text)) return null;
+  const messages = page.messages.with(-1,message);
+  if (messages.reduce((n,m)=>n+m.text.length,0) > MAX_PAGE) return null;
+  return {...page,messages};
+}
+
+export function readChatPage(db, environment, chain, key, before, previous) {
   const check = db.prepare("SELECT t.thread_id,t.project_id,t.created_at,t.payload_json,p.workspace_root FROM " +
     P + "threads t LEFT JOIN projection_projects p ON p.project_id=coalesce(t.project_id,json_extract(t.payload_json,'$.projectId')) " +
     "WHERE t.thread_id=? AND t.deleted_at IS NULL");
@@ -108,20 +121,27 @@ export function readChatPage(db, environment, chain, key, before) {
   const ids = db.prepare("SELECT rowid n, message_id, created_at FROM " + P +
     "messages WHERE thread_id=? AND role IN ('user','assistant') " +
     (before ? "AND (created_at,rowid)<(?,?) " : "") +
-    "ORDER BY created_at DESC,rowid DESC LIMIT 97").all(tid,...(before ? [boundary.created_at,boundary.n] : []));
+    "ORDER BY created_at DESC,rowid DESC LIMIT 97").iterate(tid,...(before ? [boundary.created_at,boundary.n] : []));
   const read = db.prepare("SELECT m.role, r.status, json_extract(r.payload_json,'$.modelSelection.model') model, " +
     "json_extract(m.payload_json,'$.streaming') streaming, " + chatFields + "FROM " + P + "messages m LEFT JOIN " + P +
     "runs r ON r.thread_id=m.thread_id AND r.run_id=m.run_id " +
     "WHERE m.thread_id=? AND m.rowid=? AND r.status IS NOT 'rolled_back'");
   const messages = [];
-  let size = 0, index = 0;
-  for (; index < Math.min(ids.length,96); index++) {
-    const row = ids[index], data = read.get(tid,row.n);
+  let size = 0, count = 0, last, more = false;
+  for (const row of ids) {
+    if (++count > 96) { more = true; break; }
+    const data = read.get(tid,row.n);
     const message = data && visible({...row,...data},session,key);
-    if (!message) continue;
-    if (messages.length === SIZE || size + message.text.length > MAX_PAGE) break;
-    messages.push(message);
-    size += message.text.length;
+    if (message) {
+      if (!messages.length && previous) {
+        const change = changeAtEnd(previous,message);
+        if (change !== null) return change;
+      }
+      if (messages.length === SIZE || size + message.text.length > MAX_PAGE) { more = true; break; }
+      messages.push(message);
+      size += message.text.length;
+    }
+    last = row;
   }
-  return { key, messages:messages.reverse(), before:index < ids.length ? cursor(key,ids[index-1]) : null };
+  return { key, messages:messages.reverse(), before:more ? cursor(key,last) : null };
 }

@@ -313,7 +313,9 @@ test("a foreground T3 reader follows commits, appends exact Unicode once and rec
   assert.equal(end.page.messages.at(-1).streaming,undefined);
   assert.equal(end.page.messages.at(-1).text,"El domingo a las 9.");
   assert.deepEqual(end.page,await (await chat(key)).json());
-  assert.equal(db.prepare("PRAGMA wal_checkpoint(PASSIVE)").get().busy,0);
+  const checkpoint=db.prepare("PRAGMA wal_checkpoint(PASSIVE)").get();
+  assert.equal(checkpoint.busy,0);
+  assert.equal(checkpoint.checkpointed,checkpoint.log);
 });
 
 test("a follow has the same authorization as a page and cannot carry old or hidden text across a change of destination",async t=>{
@@ -381,4 +383,33 @@ test("a T3 file at rest stays immutable and uses the ordinary history response",
   assert.match(res.headers.get("content-type"),/^application\/json/);
   await res.json();
   assert.deepEqual(readdirSync(folder),files);
+});
+
+test("an append that no longer fits the page retires the oldest row and hands it to the correct cursor",async t=>{
+  const {key,msg,chat,change}=await writing(t);
+  for (let i=0;i<4;i++) msg(main,"old"+i,i-4,"assistant","X".repeat(19_990)+i);
+  const next=await frames(t,await chat(key,null,follow));
+  const first=(await next()).page;
+  assert.equal(first.before,null);
+  assert.equal(first.messages.length,6);
+  change("El sábado "+"abre ".repeat(10));
+  const {page}=await next();
+  assert.deepEqual(page,await (await chat(key)).json());
+  assert.equal(page.messages.length,5);
+  assert.ok(page.before);
+  const prior=await (await chat(key,page.before)).json();
+  assert.deepEqual(prior.messages,[first.messages[0]]);
+  change("El sábado "+"abre ".repeat(10)+"a las 9");
+  assert.equal((await next()).add,"a las 9");
+});
+
+test("a full window of 96 hidden rows can still page back without skipping the first visible message",async t=>{
+  const {key,msg,chat}=await writing(t);
+  for (let i=0;i<96;i++) msg(main,"secret"+i,10+i,"assistant","hidden",{visibility:"hidden"});
+  const empty=await (await chat(key)).json();
+  assert.deepEqual(empty.messages,[]);
+  assert.ok(empty.before);
+  const visible=await (await chat(key, empty.before)).json();
+  assert.deepEqual(visible.messages.map(m=>m.text),["¿Qué hora pone?","El sábado"]);
+  assert.equal(visible.before,null);
 });

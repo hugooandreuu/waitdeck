@@ -459,14 +459,14 @@ export default {
     const { db } = source;
     const version = db.prepare("PRAGMA data_version");
     let last = version.get().data_version;
-    return () => {
+    return previous => {
       if (source !== snapshots.get(env)) return false; // a fresh inbox replaced our reader
-      if (source.identity !== identityOf(file,statSync(file),atRest(file))) return null;
       const n = version.get().data_version;
       if (n === last) return;
+      if (source.identity !== identityOf(file,statSync(file),atRest(file))) return null;
       last = n;
       db.exec("BEGIN");
-      try { return readChatPage(db,environmentId(file),chain,key); }
+      try { return readChatPage(db,environmentId(file),chain,key,undefined,previous); }
       finally { db.exec("ROLLBACK"); }
     };
   },
