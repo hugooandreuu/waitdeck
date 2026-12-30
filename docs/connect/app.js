@@ -147,16 +147,14 @@
     if (!chat?.live || offline || document.hidden) return stopStream();
     const last = chat.messages.at(-1);
     const id = JSON.stringify([selected,last.run,last.id,last.item]);
-    if (stream?.id === id) {
-      // The next HTTP snapshot is authoritative even if the socket stalled.
-      stream.text = last.text;
-      return;
-    }
+    if (stream?.id === id) return;
     stopStream();
-    const channel = stream = {id,controller:new AbortController(),text:last.text,at:0};
+    const channel = stream = {id,controller:new AbortController(),at:0};
     client.follow(chat,channel.controller.signal,value=>{
       if (stream !== channel || document.hidden) return;
-      channel.text = value;
+      // Keep the displayed text through a disconnect. Only a newer accepted
+      // snapshot can replace this in-progress, read-only message.
+      chat.messages.at(-1).text = value;
       channel.at = Date.now();
       const current = $("messages").lastElementChild;
       if (current?.classList.contains("typing")) {
@@ -334,7 +332,7 @@
       article.className = m.role + (m.partial ? " typing" : "");
       const name = m.role === "user" ? T.chat.you : m.role === "agent" ? T.agent : chat.row.model || T.agent;
       if (article.firstElementChild.textContent !== name) article.firstElementChild.textContent = name;
-      const content = (stream && m === chat.messages.at(-1) ? stream.text : m.text) || T.noText;
+      const content = m.text || T.noText;
       if (article.lastElementChild.textContent !== content) article.lastElementChild.textContent = content;
     }
     while (body.children.length > i) body.lastElementChild.remove();
@@ -438,7 +436,9 @@
       }
     } catch (e) {
       if (mine !== loading) return;
-      if (e.code === "behind" && chat?.live && stream?.at) return;
+      // One in-flight read can be behind even after the socket has closed.
+      // Keep the live snapshot and the normal polling interval in that case.
+      if (e.code === "behind" && chat?.live && stream) return;
       if (e.code === "access" || e.code === "closed") {
         const unknown = Array.from(receipts.values()).some(r=>r.code === "uncertain");
         return disconnect(unknown ? "lostAccess" : "access");

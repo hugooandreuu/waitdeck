@@ -128,7 +128,7 @@
   function visible(projection, runId) {
     if (!Array.isArray(projection.visibleTurnItems)) fail("format");
     const messages = [];
-    let bodies, latest, pending = false;
+    let bodies, latest, pending = false, position = -1, ordered = true;
     const thread = projection.thread.id;
     const blocks = item => item?.threadId === thread && (
       (["user_message","notification"].includes(item.type) && item.status === "pending") ||
@@ -138,6 +138,10 @@
       const item = row?.item;
       if (blocks(item)) pending = true;
       if (row?.visibility !== "local" || !["user_message","assistant_message"].includes(item?.type)) continue;
+      // The shell can omit the last message. Never treat array order as proof
+      // of the current turn when the positions disagree or are ambiguous.
+      if (!Number.isSafeInteger(row.position) || row.position <= position) ordered = false;
+      position = row.position;
       // Do not fall back to a previous question when a newer row is missing,
       // synthetic, or cannot be tied to the same conversation and run.
       latest = null;
@@ -158,7 +162,7 @@
           !item.delivery && (!item.phase || item.phase === "final_answer"), partial:!!item.streaming};
       messages.push(latest);
     }
-    return {messages, latest, pending:pending || !!projection.turnItems?.some(blocks)};
+    return {messages, latest:ordered ? latest : null, pending:pending || !!projection.turnItems?.some(blocks)};
   }
 
   // Resolve only the Exit of our one RPC. Before the write a timeout or
@@ -394,7 +398,10 @@
               if (change.kind === "text-delta") {
                 if (!(change.target === "message" && change.id === last.id) &&
                     !(change.target === "turn-item" && change.id === last.item)) continue;
-                if ((change.mirrorItemId !== undefined && change.mirrorItemId !== last.item) ||
+                if ((change.threadId !== undefined && change.threadId !== threadId) ||
+                    (change.runId !== undefined && change.runId !== last.run) ||
+                    (change.eventLogId !== undefined && change.eventLogId !== log) ||
+                    (change.mirrorItemId !== undefined && change.mirrorItemId !== last.item) ||
                     change.offset !== value.length || typeof change.chunk !== "string") return close();
                 next = value + change.chunk;
               } else if (change.kind === "event") {

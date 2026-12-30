@@ -32,6 +32,63 @@ test("the web app has a real, localized, read-only first screen and never reads 
   assert.doesNotMatch(index,/src="https?:|unsafe-inline|unsafe-eval/);
 });
 
+test("if the socket closes before a stale read returns, keep the last live words and poll normally", async () => {
+  // Run the page's actual click handlers and rendering, with controlled reads and no network.
+  function element(localName) {
+    const node = {
+      localName,children:[],value:"",textContent:"",
+      get firstElementChild() {return this.children[0];},
+      get lastElementChild() {return this.children.at(-1);},
+      replaceChildren(...items) {this.children=[]; this.append(...items);},
+      append(...items) {for(const item of items) this.children.push(...(item.localName==="fragment" ? item.children : [item]));},
+      classList:{contains:name=>node.className?.split(" ").includes(name),add(){},toggle(){}},
+      setAttribute(){},add(){},focus(){},dataset:{},
+    };
+    return node;
+  }
+  const els = Object.fromEntries([...index.matchAll(/\sid="([^"]+)"/g)].map(([,id])=>[id,element(id)]));
+  els.enter.append(element("span"));
+  const row = {project:"Shop",projectId:"p",id:"a",createdAt:"now",title:"Test",status:"busy"};
+  const view = text => ({row,live:true,messages:[{id:"msg",item:"item",run:"run",role:"assistant",partial:true,text}]});
+  const closed=Promise.withResolvers(), delayed=Promise.withResolvers(), reading=Promise.withResolvers();
+  let update, timer;
+  const client = {
+    list:async()=>({threads:[row]}), chat:async()=>view("Hi"), sameActive:()=>true,
+    follow(_view,_signal,onText) {update=onText;return closed.promise;},
+  };
+  const page = {
+    self:null,top:null,addEventListener(){},Option:class{},navigator:{language:"en"},
+    document:{getElementById:id=>els[id],createElement:element,createDocumentFragment:()=>element("fragment"),
+      querySelectorAll:()=>[],body:element("body"),documentElement:{},addEventListener(){}},
+    WaitdeckT3:{localOption:()=>null,destination:()=>"http://localhost:9000",connect:async()=>client},
+    isSecureContext:true,crypto,AbortController,AbortSignal,clearTimeout(){},
+    setTimeout(fn,delay) {timer={fn,delay};},
+  };
+  vm.runInNewContext(read("../preview/i18n.js"),page);
+  vm.runInNewContext(app,page);
+  els.link.value="test"; els.link.oninput();
+  await els.pair.onsubmit({preventDefault(){}});
+  els.threads.children.find(e=>e.className==="item").onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  const message=()=>els.messages.lastElementChild.lastElementChild.textContent;
+  assert.equal(message(),"Hi");
+  const normal=timer.delay;
+  client.chat=()=>{reading.resolve();return delayed.promise;};
+  const refresh=els.refresh.onclick();
+  await reading.promise;
+  update("Hi!");
+  assert.equal(message(),"Hi!");
+  closed.resolve();
+  await new Promise(resolve=>setImmediate(resolve));
+  delayed.reject(Object.assign(new Error("behind"),{code:"behind"}));
+  await refresh;
+  assert.equal(message(),"Hi!");
+  assert.equal(timer.delay,normal);
+  client.chat=async()=>view("Hi! New snapshot");
+  await timer.fn();
+  assert.equal(message(),"Hi! New snapshot");
+});
+
 test("a standalone file embeds the same UI and pins the exact inline script and style", () => {
   const html=buildWeb();
   assert.equal(html,buildWeb());

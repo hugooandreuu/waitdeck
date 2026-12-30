@@ -152,6 +152,31 @@ test("an intermediate, missing or hidden newer answer is never passed over to en
   }
 });
 
+test("the position of local messages must corroborate their order at review and again before dispatch", async () => {
+  for (const position of [5,4,undefined,-1,3.5,"3"]) {
+    const w=mock();
+    w.thread.latestVisibleMessage=null;
+    const {client,chat}=await w.open();
+    const draft=client.prepare(chat,"Comprobado");
+    const user={...w.row,position,sourceItemId:"earlier",item:{...w.item,id:"earlier",messageId:"mine",
+      type:"user_message",createdBy:"user",text:"Mi respuesta"}};
+    w.projection.visibleTurnItems.unshift(user);
+    w.detail.snapshotSequence++;
+    await assert.rejects(client.confirm(draft),{code:"changed"},String(position));
+    assert.equal(w.writes.length,0);
+    const uncertain=await client.chat((await client.list()).threads[0]);
+    assert.equal(uncertain.ready,false);
+    assert.throws(()=>client.prepare(uncertain,"No se puede confirmar"),{code:"changed"});
+  }
+  const w=mock();
+  w.thread.latestVisibleMessage=null;
+  w.projection.visibleTurnItems.unshift({...w.row,position:0,sourceItemId:"first",item:{
+    ...w.item,id:"first",messageId:"mine",type:"user_message",createdBy:"user",text:"Pregunta inicial"}});
+  const {client,chat}=await w.open();
+  assert.equal(await client.confirm(client.prepare(chat,"En el turno correcto")),"confirmed");
+  assert.equal(w.writes.length,1);
+});
+
 test("new work and changed permissions while the browser is waiting for storage cancel the send", async () => {
   for (const change of [
     w=>w.projection.runs.push({id:"next",threadId:id,status:"queued"}),
@@ -301,6 +326,19 @@ test("a delayed HTTP response cannot erase newer live text, and a delayed socket
   assert.deepEqual(updates,["Hi!"]);
   stop.abort();
   await running;
+});
+
+test("a live chunk with conflicting identifiers never reaches the displayed conversation",async()=>{
+  for(const field of ["threadId","runId","eventLogId"]){
+    const {w,stop,running,send,updates,delta}=await watching();
+    send({...delta,threadId:id,runId:"run",eventLogId:"events"});
+    assert.deepEqual(updates,["Hi!"]);
+    send({...delta,sequence:44,offset:3,chunk:" hidden",[field]:"different"});
+    assert.deepEqual(updates,["Hi!"],field);
+    assert.equal(w.socket.readyState,3);
+    stop.abort();
+    await running;
+  }
 });
 
 test("a mismatched mirror and hidden workflow, compaction or notification bodies never reach live text",async()=>{
