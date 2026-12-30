@@ -166,8 +166,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
   const lastText = overtaken ? "" : last?.text ?? "";
 
   const cwd = p.worktreePath || project?.workspace_root || null;
-  const closed = Boolean(row.archived_at || p.archivedAt || p.settledOverride === "settled" ||
-    (p.settledAt && p.settledOverride !== "active"));
+  const closed = isClosed(row.archived_at, p);
   if (gone) waiting = undefined; // nobody is there to take the answer
   const working = !silent && (ACTIVE.has(latest?.status) || activeSubs.n > 0);
   const queue = runs.filter((entry) => entry.status === "queued");
@@ -250,6 +249,8 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
 }
 
 const isSide = (p) => ["side_chat", "side"].includes(p.lineage?.relationshipToParent);
+const isClosed = (archived, p) => Boolean(archived || p.archivedAt || p.settledOverride === "settled" ||
+  (p.settledAt && p.settledOverride !== "active"));
 const projectOf = (row, p, projects) => {
   const project = projects.get(row.project_id ?? p.projectId);
   return { project, name: p.group?.name || project?.title || pathName(p.worktreePath || project?.workspace_root) || "No project" };
@@ -259,6 +260,33 @@ function cardOf(cards, runs, q, tid) {
   const card = cards.find((c) => c.type === "secret_request" ? runs.some((r) => r.run_id === c.run_id && ACTIVE.has(r.status))
     : !(iso(q.moved.get({ ":thread": tid }).at) > iso(c.created_at)));
   return card && { kind: "user_input", created_at: card.created_at };
+}
+
+// A child may have asked after the page last refreshed, without a change to
+// the parent turn. Read only lineage and status metadata in the same snapshot
+// as the final check. No child messages, titles or request contents.
+function helperWaiting(db, q, root) {
+  const children = new Map();
+  const links = db.prepare("SELECT thread_id, archived_at, " +
+    "json_extract(payload_json, '$.lineage.parentThreadId') parent, json_extract(payload_json, '$.archivedAt') archivedAt, " +
+    "json_extract(payload_json, '$.settledAt') settledAt, json_extract(payload_json, '$.settledOverride') settledOverride " +
+    "FROM " + P + "threads WHERE deleted_at IS NULL AND CASE WHEN json_valid(payload_json) " +
+    "THEN json_extract(payload_json, '$.lineage.relationshipToParent') END = 'subagent'");
+  for (const row of links.iterate()) {
+    if (!children.has(row.parent)) children.set(row.parent, []);
+    children.get(row.parent).push(row);
+  }
+  const family = new Set([root]);
+  for (const parent of family) for (const row of children.get(parent) ?? []) {
+    const id = row.thread_id;
+    if (family.has(id)) continue;
+    family.add(id);
+    if (isClosed(row.archived_at, row)) continue;
+    if (q.pending.get(id)) return true;
+    const cards = q.cards.all(id);
+    if (cards.length && cardOf(cards, q.runs.all(id), q, id)) return true;
+  }
+  return false;
 }
 const statusOf = (row, q, now, gone, runs = q.runs.all(row.thread_id)) => ({ runs,
   signals: q.signals.all(row.thread_id), waiting: q.pending.get(row.thread_id) ?? cardOf(q.cards.all(row.thread_id), runs, q, row.thread_id), activeSubs: q.activeSubs.get(row.thread_id), silent: gone || now - Date.parse(row.updated_at) > QUIET, gone });
@@ -357,7 +385,9 @@ export default {
       const p = JSON.parse(row.payload_json);
       if (isSide(p)) return null;
       const { project, name } = projectOf(row, p, new Map(q.projects.all().map((r) => [r.project_id, r])));
-      return readThread(row, p, project, name, statusOf(row, q, env.now(), serverGone(file)), q, environmentId(file), Boolean(executable(env)));
+      const current = readThread(row, p, project, name, statusOf(row, q, env.now(), serverGone(file)), q, environmentId(file), Boolean(executable(env)));
+      if (current.reply !== "none" && helperWaiting(db, q, nativeId)) current.reply = "none";
+      return current;
     } catch (error) {
       throw asAdapterError(error);
     } finally {

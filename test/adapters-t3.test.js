@@ -507,6 +507,56 @@ test("T3 Stop after the last read blocks the HTTP send and map resume until a fr
   assert.equal((await read()).reply, "now");
 });
 
+test("a helper that asks after the page refresh blocks even simultaneous submissions until resolved", async t => {
+  const {env, db, insert, run, thread, read, calls} = nightly(t);
+  run("parent", 1, "completed");
+  insert(P + "messages", ROOT, "q", "parent", "assistant", END, '{"text":"Should I add the time?"}');
+  const deck = createWaitdeck({env, adapters:[t3], allowReplies:true});
+  const {origin} = new URL(await deck.listen(0));
+  t.after(() => deck.server.close());
+  const headers = {origin, Authorization: "Bearer " + deck.token, "content-type":"application/json"};
+  const before = await (await fetch(origin + "/api/state", {headers})).json();
+  const s = before.sessions[0];
+  assert.equal(s.reply, "now");
+  const answer = () => fetch(origin + "/api/send", {method:"POST", headers,
+    body: JSON.stringify({id:s.id, rev:s.rev, run:before.run, text:"Yes", attempt:crypto.randomUUID()})});
+  const sub = parentThreadId => ({lineage:{relationshipToParent:"subagent",parentThreadId}});
+  thread(CHILD, sub(ROOT));
+  thread("nested", sub(CHILD));
+  insert(P+"runtime_requests", "nested", "approval", "pending", END);
+  const replies = await Promise.all([answer(), answer()]);
+  assert.equal(calls.length, 0, "a group of waiting requests cannot grant permission");
+  for (const res of replies) assert.notEqual((await res.json()).result, "delivered");
+  assert.equal((await read()).reply, "none");
+  db.exec("UPDATE " + P + "runtime_requests SET status='resolved'");
+  assert.equal((await read()).reply, "now");
+  await Promise.all([answer(), answer()]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2].input, "Yes");
+});
+
+test("only requests in the active helper tree count, including pending sign-in and secret cards", async t => {
+  const {db, insert, run, thread, read, calls} = nightly(t);
+  run("parent", 1, "completed");
+  const helper = {lineage:{relationshipToParent:"subagent", parentThreadId:ROOT}};
+  thread(CHILD, helper);
+  thread(SIDE, {lineage:{relationshipToParent:"side_chat",parentThreadId:ROOT}});
+  thread(CLOSED, {...helper, settledAt:END});
+  thread("unrelated");
+  for (const id of [SIDE, CLOSED, "unrelated"]) insert(P+"runtime_requests", id, "user_input", "pending", END);
+  assert.equal((await read()).reply, "now");
+  run("edit", 1, "running", {}, CHILD);
+  insert(P + "turn_items", CHILD, "edit", "secret_request", END, '{"status":"waiting"}');
+  assert.equal((await read()).reply, "none");
+  db.prepare("UPDATE " + P + "runs SET status='cancelled' WHERE thread_id=?").run(CHILD);
+  assert.equal((await read()).reply, "now");
+  insert(P + "turn_items", CHILD, "edit", "link_request", END, '{"status":"waiting"}');
+  assert.equal((await read()).reply, "none");
+  db.prepare("UPDATE " + P + "threads SET archived_at = ? WHERE thread_id = ?").run(END, CHILD);
+  assert.equal((await read()).reply, "now");
+  assert.deepEqual(calls, []);
+});
+
 test("T3 pending helper survives a cancelled run and finishes on its answer without leaking output", async t => {
   const { db, insert, run, state, thread, calls } = nightly(t);
   thread(CHILD, { lineage: { relationshipToParent: "subagent", parentThreadId: ROOT } });
