@@ -48,9 +48,10 @@ function visible(row, session, key) {
   if (role === "user") {
     if (row.author === "agent" && row.sender && session.parentId === "t3:" + row.sender) role = "task";
     else if (row.sender || (row.author && row.author !== "user")) return null;
+    if (/^\s*<scheduled-task\b/i.test(text)) return null;
     text = requestText(text);
     // Attached context is carried next to the prompt, not written by the person.
-    const extra = text.search(/(?:^|\n)\s*<(?:t3_context|environment_context|system-reminder)\b/i);
+    const extra = text.search(/(?:^|\n)[ \t]*(?:<(?:t3_context|environment_context|system-reminder|scheduled-task)\b|\[Attached (?:image|file) ".*" is saved at:)/i);
     if (extra >= 0) text = text.slice(0,extra).trimEnd();
     if (/^(?:Context handoff \(|\[T3 Code:|<scheduled-task\b|# AGENTS\.md instructions|\/compact(?:\s|$))/i.test(text)) return null;
   } else if (row.sender || (row.author && row.author !== "agent") || row.status === "queued") return null;

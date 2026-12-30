@@ -106,6 +106,9 @@ test("chat never renders internal, off-thread, rolled back or tool content", asy
   msg(main,"wrapped",8,"user","Enséñame el cartel\n\n<t3_context version=\"1\">\nhidden\n</t3_context>");
   msg(main,"invalid",8,"user","<environment_context>hidden");
   msg(main,"auto",9,"user","/compact");
+  msg(main,"scheduled",9,"user",'<scheduled-task name="hidden">ping</scheduled-task>');
+  msg(main,"wrap-2",9,"user","<t3_context>hidden</t3_context>\n\n<environment_context>hidden</environment_context>");
+  msg(main,"attach",9,"user",'[Attached image "hidden.png" is saved at: C:/hidden.png]');
   msg(main,"last",10,"assistant","Aquí tienes el texto.",{attachments:[{path:"hidden"}],reasoning:"hidden"});
   for(const type of ["reasoning","secret_request","file_change","command_execution","dynamic_tool"])
     insert(P+"turn_items",main,"r",type,at(9),JSON.stringify({status:"completed",text:"hidden",command:"hidden",diffStr:"hidden"}));
