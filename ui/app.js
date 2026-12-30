@@ -20,7 +20,7 @@
   function normalise(s) {
     return {
       ...s, id: String(s.id), title: str(s.title).trim() || str(s.turns?.[0]?.asked).slice(0, 80) || String(s.id),
-      project: str(s.project), lastText: str(s.lastText), turns: withKeys(arr(s.turns)), tasks: arr(s.tasks), children: arr(s.children),
+      project: str(s.nav ? s.nav.project : s.project), lastText: str(s.lastText), turns: withKeys(arr(s.turns)), tasks: arr(s.tasks), children: arr(s.children),
       asks: arr(s.asks).filter((a) => a && str(a.text)).map((a) => ({ ...a, options: arr(a.options) })),
       counts: { commands: 0, files: 0, searches: 0, subagents: 0, ...s.counts },
       urgency: { level: null, code: "unknown", due: null, quote: "", ...s.urgency },
@@ -74,7 +74,7 @@
   function matches(s, q, appName) {
     const words = fold(q).split(/\s+/).filter(Boolean);
     if (!words.length) return true;
-    const hay = fold([s.title, s.project, appName, s.model, s.branch, s.lastText, ...s.asks.map((q) => q.text), ...s.turns.map((t) => t.asked), ...s.children.map((c) => c.title)].filter(Boolean).join("\n"));
+    const hay = fold([s.title, s.project, s.nav?.folder, appName, s.model, s.branch, s.lastText, ...s.asks.map((q) => q.text), ...s.turns.map((t) => t.asked), ...s.children.flatMap((c) => [c.title, c.model])].filter(Boolean).join("\n"));
     return words.every((w) => hay.includes(w));
   }
 
@@ -231,7 +231,7 @@
       if ((fresh.dataset.act === "final" || fresh.hasAttribute("readonly")) && old.value !== fresh._value) old.value = fresh._value;
       return;
     }
-    if (fresh.dataset.k === "guide-slot") return; // the editor owns its children across refreshes
+    if (fresh.dataset.k === "guide-slot" || fresh.dataset.k === "map-links") return; // children owned by the editor or connector layer
     const keyed = new Map();
     for (const c of old.children) if (c.dataset.k) keyed.set(c.dataset.k, c);
     let at = old.firstChild;
@@ -269,7 +269,8 @@
     data: null, problem: null, readAt: 0, token: null,
     lang: LANGS.known(store.get("lang", null) ?? document.documentElement.dataset.lang ?? navigator.language) ?? "en", // chosen here, or the one of the person's tools, or the browser's
     filter: "all", project: "", agent: "", q: "",
-    layout: "list", folded: new Set(),
+    layout: null, folded: new Set(),
+    map: { focus: null, project: null, folder: null, scope: null, limit: 6, history: false, prepare: false, role: "review", briefs: 5 },
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
     clients: new Map(),
@@ -331,9 +332,12 @@
       const resume = b === "waiting" && !answered && !!pendingWriting(recordOf(s));
       return { s, r, b: answered ? "answered" : b, answered, resume };
     }).sort(byUrgency);
-    const near = all.filter(({ s }) => inScope(s));
+    const candidates = all.filter(({ s }) => inScope(s));
+    const groups = S.map.scope && WaitdeckExplorer.projects(all, candidates, T);
+    const selected = groups && WaitdeckExplorer.scope(groups, S.map);
+    const near = selected?.items ?? candidates;
     const shown = near.filter((x) => S.filter === "all" || x.b === S.filter || (S.filter === "done" && x.b === "closed") || S.kept.has(x.s.id));
-    return { all, near, shown };
+    return { all, near, shown, groups, label: selected?.label };
   }
 
   /* ---------- Pieces of the page ---------- */
@@ -360,8 +364,8 @@
         (projects.length > 1 || S.project) && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
         (agents.length > 1 || S.agent) && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
         languages()),
-      (S.q || S.agent || S.project) && h("div.scope", { k: "scope" },
-        h("span", { role: "status" }, [S.project, S.agent && appName(S.agent), str(S.q).trim(), T.destinations(v.near.length)].filter(Boolean).join(" · ")),
+      (S.q || S.agent || S.project || S.map.scope) && h("div.scope", { k: "scope" },
+        h("span", { role: "status" }, [v.label || S.project, S.agent && appName(S.agent), str(S.q).trim(), T.destinations(v.near.length)].filter(Boolean).join(" · ")),
         button("clear", null, T.clearFilters, " ×")));
   }
   const languages = () => h("select.lang", { "data-act": "lang", "aria-label": T.language, value: S.lang, k: "lang" }, Object.entries(LANGS.names).map(([l, name]) => h("option", { value: l, lang: l }, name)));
@@ -858,7 +862,7 @@
         Q.length ? invitation(v, Q, ahead) : [ahead?.kind !== "block" && priority(ahead), sign(v)], adviceBlock(notices)),
       h("div.board", { k: "board" },
         h("div.layouts", { role: "group", "aria-label": T.inbox.view },
-          layout("list", T.inbox.threads), layout("team", T.team), layout("activity", T.inbox.activity),
+          layout("map", T.explorer.map), layout("list", T.inbox.threads), layout("team", T.team), layout("activity", T.inbox.activity),
           notices.live.length > 0 && button("showAdvice", { class: "only-wide", "aria-controls": "adv" }, T.advice, " · ", notices.live.length),
           (notices.live.length || notices.muted.length) > 0 && button("notesOpen", { class: "only-narrow fold", "aria-controls": "adv", "aria-expanded": String(S.notesOpen) }, T.advice, " · ", notices.live.length)),
         h("main.deck", { k: "deck", class: timeline ? "activity" : team ? "threads team" : "threads", style: { "--grid": grid(span) } },
@@ -943,6 +947,10 @@
     };
     return roundOf(v.near, { first, skip }).map((x) => ({ ...x, s: { ...x.s, all: x.s.asks, asks: openAsks(x.s) } }));
   }
+  const inExplorer = () => WaitdeckExplorer.has(S.layout) && !liveMode && !privateCopy;
+  const uncertain = s => needsCheck(s) || (doubtOf(s.id) && !receiptOf(s));
+  const browseQueue = (v, first) => pending(v, first).filter(({s, r}) =>
+    !r.blocked && !turnNotice(s) && !s.closed && !s.parentId && !uncertain(s));
   const countAsks = (list) => list.reduce((n, x) => n + (x.s ?? x).asks.length, 0);
 
   // The language to answer in. A long answer reaches the page cut to its start, which may be all code: its questions were read whole.
@@ -1014,7 +1022,8 @@
     const v = view(), again = v.near.find((x) => x.s.id === first)?.s;
     // Answering again a turn that was copied in full is asked for by hand: everything in it opens once more.
     if (again && handled(again) === "copied") for (const a of Object.values(recordOf(again).a)) delete a.used;
-    const list = pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
+    const list = inExplorer() ? browseQueue(v, first) : pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
+    if (inExplorer() && first && list[0]?.s.id !== first) return;
     if (!list.length) return;
     for (const { s } of list) {
       const rec = recordOf(s);
@@ -1292,11 +1301,12 @@
   // The questions of a card, loose, with the way into the round from that session.
   // Only an open parent, with a single unambiguous question and no other work
   // in progress. Never reuse a previous draft, attempt, or retry permission.
-  const inboxReady = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
+  const canPrepare = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
     s.harness === "t3" && !s.parentId && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
     !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
-    !s.closed && !s.queued && s.reply === "now" && canReply(s) && S.open.has(s.id) && !S.attempts[s.id] &&
+    !s.closed && !s.queued && s.reply === "now" && canReply(s) && !S.attempts[s.id] &&
     !S.absent.has(s.id) && !S.sending.has(s.id) && !S.drafts.get(s.id) && !handled(s) && !pendingWriting(S.said[s.id]);
+  const inboxReady = s => canPrepare(s) && S.open.has(s.id);
   function pendingWriting(rec) {
     return rec && (rec.lost?.length || (rec.text && !DONE.has(rec.how)) ||
       arr(rec.asks).some(q => !usedUp(rec, q) && answerText(q, rec.a[q.id], rec.lang)));
@@ -1319,7 +1329,7 @@
     if (!reviewReady(s) || s.rev !== d.rev || S.data.run !== d.run || !box(s.id)) return;
     S.guided.add(s.id);
     S.review.add(s.id);
-    writeBox(s.id, T.review.request);
+    writeBox(s.id, d.v === "compare" ? T.explorer.compareRequest : T.review.request);
     render();
     box(s.id)?.focus();
   }
@@ -1835,9 +1845,15 @@
       const demoBar = demoMode() && h("p.demo", { k: "demo" }, T.demo,
         lessonAvailable() && button("lesson", { class: "lesson-start", "data-v": "start" }, T.firstTask.name),
         (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
-      const parts = [demoBar, unsaved(), trouble(), v.all.length > 0 && header(v), adapterErrors(), missingDrafts(v)];
+      if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.nav) ? "map" : "list";
+      const map = (v.all.length || S.map.focus) && inExplorer() && WaitdeckExplorer.draw(v, {
+        S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
+        attention, canPrepare, helperStatus, card: x => card(x, span), roundLabel, uncertain,
+      });
+      const parts = [demoBar, unsaved(), trouble(), map ? map.head : v.all.length > 0 && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;
-      if (!v.all.length) parts.push(empty());
+      if (map) parts.push(map.body);
+      else if (!v.all.length) parts.push(empty());
       else parts.push(board(v, span), bottom(v));
       page.append(...parts.filter(Boolean));
       document.title = W ? `(${W}) ${T.appTitle}` : T.appTitle;
@@ -1847,6 +1863,7 @@
     const a = document.activeElement, held = scrollY > 8 ? (a?.closest?.(".card") ?? [...root.querySelectorAll(".card")].find((c) => c.getBoundingClientRect().bottom > 60)) : null;
     const inSight = held && held.getBoundingClientRect().bottom > 0 && held.getBoundingClientRect().top < innerHeight ? held : null, top = inSight?.getBoundingClientRect().top;
     morph(root, page);
+    if (inExplorer()) WaitdeckExplorer.connect(root);
     // Buttons may move under a pointer when threads arrive, disappear or change.
     const layout = [...root.querySelectorAll(".card")].map(c => [c.dataset.id,
       c.querySelector("[data-act=inboxAnswer]")?.dataset.rev, c.className]);
@@ -1865,25 +1882,62 @@
 
   const glide = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
   const headOf = (id) => cardEl(id)?.querySelector("[data-card]");
+  function exitMapCard() {
+    const id = S.map.focus;
+    if (id) {
+      S.open.delete(id);
+      if (S.lastOpen === id) S.lastOpen = null;
+      S.map.focus = null;
+    }
+    return id;
+  }
+  function backToMap() {
+    const id = exitMapCard();
+    render();
+    const source = [...root.querySelectorAll("[data-act=mapOpen]")].find(el => el.dataset.id === id);
+    (source ?? root.querySelector(".map-nav [aria-pressed=true]"))?.focus();
+  }
+  function selectBranch(key, value) {
+    if (key === "project") S.map.folder = null;
+    Object.assign(S.map, { [key]: value, scope: key, history: false, limit: 6, briefs: 5 });
+    render();
+  }
+  function mapOpen(d, prepare) {
+    if (!inExplorer() || S.round || S.map.focus) return;
+    const x = view().near.find(x => x.s.id === d.id);
+    if (!x || x.s.rev !== d.rev || (S.data.run ?? "") !== (d.run ?? "")) return;
+    if (prepare && (S.layout !== "agents" || !S.map.prepare || S.map.role !== d.v || !canPrepare(x.s))) return;
+    reveal(d.id);
+    if (prepare) { S.map.prepare = false; prepareReview(d); }
+  }
   function toggle(id, on = !S.open.has(id)) {
+    if (!on && S.map.focus === id) return backToMap();
     if (on) { S.open.add(id); S.lastOpen = id; } else { S.open.delete(id); S.kept.delete(id); S.turns.delete(id); if (S.lastOpen === id) S.lastOpen = [...S.open].at(-1) ?? null; }
     render();
   }
   function reveal(id) {
     const v = view();
+    if (inExplorer()) S.map.focus = id;
+    if (!v.near.some(x => x.s.id === id)) S.map.scope = null;
     if (!v.shown.some((x) => x.s.id === id)) Object.assign(S, v.near.some((x) => x.s.id === id) ? { filter: "all" } : { filter: "all", project: "", agent: "", q: "" });
     S.folded.delete(sessionOf(id)?.project || "");
     toggle(id, true);
     headOf(id)?.focus({ preventScroll: true });
     cardEl(id)?.scrollIntoView({ block: "start", behavior: glide() });
   }
-  function setFilter(patch) { S.fullQueue = false; Object.assign(S, patch); S.folded.clear(); S.kept.clear(); render(); }
+  function setFilter(patch) {
+    exitMapCard();
+    if ("project" in patch) Object.assign(S.map, {scope: null, project: null, folder: null, history: false, limit: 6});
+    S.fullQueue = false; Object.assign(S, patch); S.folded.clear(); S.kept.clear(); render();
+  }
   function step(d) {
-    const B = [...root.querySelectorAll("[data-card]")], cur = document.activeElement?.closest?.(".card")?.querySelector("[data-card]"), i = B.indexOf(cur);
+    const map = inExplorer() && !S.map.focus;
+    const B = [...root.querySelectorAll(map ? ".map-thread" : "[data-card]")];
+    const i = B.indexOf(map ? document.activeElement : document.activeElement?.closest?.(".card")?.querySelector("[data-card]"));
     const b = B[i < 0 ? (d > 0 ? 0 : B.length - 1) : Math.max(0, Math.min(B.length - 1, i + d))];
     if (!b) return;
     b.focus({ preventScroll: true });
-    b.closest(".head").scrollIntoView({ block: "nearest", behavior: "instant" });
+    (map ? b : b.closest(".head")).scrollIntoView({ block: "nearest", behavior: "instant" });
   }
   // A try that may have arrived. "retry": asking the server again with the same number settles it. "check": only the person can, looking at the app.
   // A server that has started again does not remember the tries of the one before, so asking it settles nothing.
@@ -2312,7 +2366,24 @@
       target?.scrollIntoView({ block: "nearest", behavior: glide() });
     },
     barOpen: () => { S.barOpen = !S.barOpen; render(); },
-    layout: (d) => { S.layout = d.v; render(); },
+    layout: d => {
+      exitMapCard();
+      S.layout = d.v;
+      if (inExplorer()) S.filter = "all";
+      S.map.prepare = false;
+      render();
+      if (inExplorer()) root.querySelector(".map-nav [aria-pressed=true]")?.focus({preventScroll:true});
+    },
+    mapProject: d => selectBranch("project", d.v),
+    mapFolder: d => selectBranch("folder", d.v),
+    mapMore: () => { S.map.limit += 10; render(); },
+    mapFinished: () => { S.map.history = !S.map.history; render(); },
+    mapOpen: d => mapOpen(d, false),
+    mapBack: backToMap,
+    mapBrief: () => { S.map.briefs = 5; S.map.prepare = !S.map.prepare; render(); },
+    mapMoreBriefs: () => { S.map.briefs += 10; render(); },
+    mapRole: d => { S.map.role = d.v; render(); },
+    mapPrepare: d => mapOpen(d, true),
     teamConflict: inspectConflict,
     teamAsk: d => {
       const item = pending(view(), d.id)[0];
@@ -2434,6 +2505,7 @@
       rec.base = baseOf(e); rec.text = ev.target.value;
       R.hint = ""; keepSaid(); render();
     }
+    else if (act === "mapFolder" || act === "mapProject") ACT[act]({v: ev.target.value});
     else if (act === "project" || act === "agent") setFilter({ [act]: ev.target.value });
     else if (act === "lang") { store.set("lang", ev.target.value); speak(ev.target.value); }
   });
@@ -2459,7 +2531,7 @@
     }
     if (t.id === "q") {
       if (ev.key === "Escape") { ev.preventDefault(); if (S.q) setFilter({ q: "" }); else t.blur(); }
-      else if (ev.key === "Enter" || ev.key === "ArrowDown") { ev.preventDefault(); root.querySelector("[data-card]")?.focus(); }
+      else if (ev.key === "Enter" || ev.key === "ArrowDown") { ev.preventDefault(); (root.querySelector(".map-thread") ?? root.querySelector("[data-card]"))?.focus(); }
       return;
     }
     if (t.nodeName === "SELECT" || !S.data) return;
@@ -2469,6 +2541,7 @@
     else if (ev.key === "/") { S.filters = true; render(); const q = document.getElementById("q"); q?.focus(); q?.select(); }
     else if (!liveMode && ev.key === "a") startRound();
     else if (ev.key === "r" && id) { if (!S.open.has(id)) toggle(id, true); box(id)?.focus(); }
+    else if (ev.key === "Escape" && S.map.focus) backToMap();
     else if (ev.key === "Escape") { const x = id && S.open.has(id) ? id : S.lastOpen; if (!x || !S.open.has(x)) return; toggle(x, false); headOf(x)?.focus({ preventScroll: true }); headOf(x)?.scrollIntoView({ block: "nearest" }); }
     else return;
     ev.preventDefault();
@@ -2513,6 +2586,7 @@
   }
 
   if (!globalThis.WAITDECK_I18N[S.lang]) speak(S.lang);
+  addEventListener("resize", () => { if (inExplorer()) WaitdeckExplorer.connect(root); });
   addEventListener("storage", (ev) => { const to = ev.key === "waitdeck.lang" && LANGS.known(store.get("lang", null)); if (to) speak(to); }); // chosen in another tab, or in the page around the demo
   if (privateCopy) {
     takeToken();

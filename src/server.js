@@ -17,6 +17,8 @@ const FILES = {
   "/style.css": ["style.css", "text/css"],
   "/first.css": ["first.css", "text/css"],
   "/first.js": ["first.js", "text/javascript"],
+  "/explorer.css": ["explorer.css", "text/css"],
+  "/explorer.js": ["explorer.js", "text/javascript"],
   "/catalog.js": ["../src/core/catalog.js", "text/javascript"],
   "/coach.js": ["../src/core/coach.js", "text/javascript"],
   "/guide.js": ["guide.js", "text/javascript"],

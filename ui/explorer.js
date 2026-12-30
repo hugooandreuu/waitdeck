@@ -1,0 +1,251 @@
+// Read-only navigation over the same snapshots as the inbox. The map can open
+// a root or prepare an editable brief. It has no transport or storage of its own.
+globalThis.WaitdeckExplorer = (() => {
+  const layouts = new Set(["map", "questions", "agents"]);
+  const blocked = c => c.state === "waiting_permission" || c.state === "waiting_input";
+  const issue = c => blocked(c) || c.state === "error";
+  const rank = c => blocked(c) ? 0 : c.state === "error" ? 1 : c.state === "working" ? 2 : 3;
+  const order = (a, b) => rank(a) - rank(b);
+  const recent = x => Date.parse(x.r.since ?? x.s.since ?? x.s.lastActivityAt) || 0;
+  const newest = (a, b) => recent(b) - recent(a);
+  const numberOf = list => list.reduce((n, x) => n + x.s.asks.length, 0);
+  const path = (s, title = false) => [s.project, s.nav?.folder, title && s.title].filter(Boolean).join(" / ");
+  const statusCount = list => list.filter(x => x.b === "waiting").length;
+  const countKids = list => list.reduce((n, x) => n + x.s.children.length, 0);
+
+  // Group by identity, not display name. A CLI knows only a directory name;
+  // associate it with a named project only if there is exactly one match.
+  function projects(all, list, T) {
+    const names = new Map(), groups = new Map();
+    for (const {s} of all) if (s.nav?.key && s.project) {
+      if (!names.has(s.project)) names.set(s.project, new Set());
+      names.get(s.project).add(s.nav.key);
+    }
+    for (const x of list) {
+      const s = x.s, ids = names.get(s.project);
+      const key = s.nav?.key || (ids?.size === 1 ? ids.values().next().value : "local:" + s.project);
+      if (!groups.has(key)) groups.set(key, { key, name: s.project || T.noProject, items: [], folders: new Map() });
+      const project = groups.get(key), folder = s.nav?.folderKey || "";
+      if (!project.folders.has(folder)) project.folders.set(folder, { key: folder, name: s.nav?.folder || T.explorer.loose, items: [] });
+      project.folders.get(folder).items.push(x);
+      project.items.push(x);
+    }
+    for (const project of groups.values()) project.folders = sorted(project.folders);
+    return sorted(groups);
+  }
+
+  function sorted(groups) {
+    const list = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+    const seen = new Map();
+    for (const group of list) {
+      const n = (seen.get(group.name) ?? 0) + 1;
+      seen.set(group.name, n);
+      if (n > 1) group.name += " · " + n;
+    }
+    return list;
+  }
+
+  // A vanished folder means no matches, never a broader queue.
+  function scope(groups, M) {
+    const project = groups.find(g => g.key === M.project);
+    const folder = M.scope === "folder" && project?.folders.find(g => g.key === M.folder);
+    return {
+      label: [project?.name, folder?.name].filter(Boolean).join(" / "),
+      items: (M.scope === "folder" ? folder : project)?.items ?? [],
+    };
+  }
+
+  function draw(v, ctx) {
+    const {S, T, h, button, appName, mode, languages, pending, turnNotice, nextPrompt, reason, ago,
+      attention, canPrepare, helperStatus, card, roundLabel, uncertain} = ctx;
+    const L = T.explorer, M = S.map, list = v.near;
+    const questions = pending(v).sort(newest);
+    const current = questions[0], queue = new Map(questions.map(x => [x.s.id, x.s]));
+    const count = numberOf(questions), agents = countKids(list), priority = attention(v);
+    const target = s => ({ "data-id": s.id, "data-rev": s.rev, "data-run": S.data.run });
+    const arrow = () => h("span.map-arrow", { "aria-hidden": "true" }, "→");
+    const tab = (key, name, n) => button("layout", { k: key, "data-v": key, "aria-pressed": String(S.layout === key) },
+      name, n != null && h("span", null, n));
+
+    const head = h("header.top.map-top", { k: "map-top" },
+      h("h1", null, T.appTitle, " ", mode()),
+      h("nav.map-nav", { "aria-label": T.inbox.view },
+        tab("map", L.map), tab("questions", L.questions, count), tab("agents", L.agents, agents), tab("list", T.inbox.threads)),
+      h("div.map-tools", null,
+        h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search,
+          "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }), languages()),
+      (S.q || S.agent || S.project || M.scope) && h("div.scope", {k: "scope"},
+        h("span", {role:"status"}, [v.label || S.project, S.agent && appName(S.agent), T.destinations(list.length)].filter(Boolean).join(" · ")),
+        button("clear", null, T.clearFilters)));
+
+    function latest({s}) {
+      return button("mapOpen", {k: s.id, class: "map-latest", ...target(s)},
+        h("span.map-prompt", null, h("span.map-overline", null, h("b", null, L.latest), T.waitingSince(ago(s.since))),
+          h("strong", null, nextPrompt(s).prompt),
+          h("span.map-path", null, [path(s, true), appName(s.harness), s.model].filter(Boolean).join(" · "))),
+        h("span.map-cta", null, L.open, arrow()));
+    }
+
+    function notice() {
+      if (!priority) return null;
+      const {s, kind, label, peers} = priority;
+      const worker = kind === "block" && s.children.find(c => blocked(c) && c.id === s.urgency.childId)
+        || (kind === "block" && s.children.find(blocked));
+      return button("priority", { k: "priority:" + s.id, class: "map-notice", ...target(s), "data-v": kind },
+        h("b", null, label), h("span", null, [path(s, true), worker?.title, ...(peers ?? [])].filter(Boolean).join(" · ")), arrow());
+    }
+
+    function row({s, r, b, answered}, { full = false, brief = false } = {}) {
+      const q = queue.get(s.id), n = q?.asks.length, item = full && q && nextPrompt(q).prompt;
+      const word = answered ? T.round.how[answered] : turnNotice(s) || (r.blocked ? reason(r, s) :
+        b === "working" ? T.working : b === "waiting" ? (n ? T.round.asks(n) : reason(r, s)) :
+        b === "unknown" ? T.unknown : b === "closed" ? T.closedTitle : T.finished);
+      const meta = [full && path(s, !!item), appName(s.harness), s.model, s.children.length > 0 && T.subagents(s.children.length),
+        S.drafts.get(s.id)?.trim() && T.draft].filter(Boolean);
+      return button(brief ? "mapPrepare" : "mapOpen", { k: s.id, class: "map-thread", ...target(s), "data-state": b,
+        "data-v": brief ? M.role : null },
+        h("span.map-title", null, h("b", null, item || s.title), h("span", null, meta.join(" · "))),
+        h("span.map-state", null, h("b", null, word), ago(s.since || s.lastActivityAt)), arrow());
+    }
+
+    function branch(groups, selected, title, action) {
+      return h("section.map-branch", {k: action, "aria-label": title}, h("h2", null, title, h("span", null, groups.length)),
+        h("div.map-tree", null, groups.map(g => {
+          const n = statusCount(g.items);
+          return button(action, {k: g.key || "loose", "data-v": g.key, "aria-pressed": String(g === selected)},
+            h("span", null, g.name), h("span.map-total", {class: n ? "pending" : "",
+              "aria-label": n ? T.projectCount(n, 0) : T.destinations(g.items.length)}, n || g.items.length));
+        })),
+        h("select", {k: "pick", "data-act": action, "aria-label": title, value: selected.key},
+          groups.map(g => h("option", {value: g.key}, g.name + " (" + g.items.length + ")"))));
+    }
+
+    function tree() {
+      const groups = v.groups || projects(v.all, list, T);
+      // First visit follows the latest question. Polling should never jerk a
+      // person back to another folder while they are reading this one.
+      const pick = (groups, key) => groups.find(g => g.key === key)
+        ?? groups.find(g => g.items.some(x => x.s.id === current?.s.id))
+        ?? groups.find(g => g.items.includes(list[0])) ?? groups[0];
+      const project = pick(groups, M.project);
+      const folder = pick(project.folders, M.project === project.key ? M.folder : null);
+      M.project = project.key; M.folder = folder.key;
+      const nested = project.folders.length > 1 || !!folder.key;
+      const history = [], active = [];
+      for (const x of folder.items) {
+        const past = ["done", "answered", "closed"].includes(x.b) && !uncertain(x.s) && !S.drafts.get(x.s.id)?.trim();
+        (past ? history : active).push(x);
+      }
+      active.sort((a, b) => Number(!!b.r.blocked) - Number(!!a.r.blocked) || newest(a, b));
+      history.sort(newest);
+      const expanded = M.history || !active.length;
+      const shown = !active.length && !M.history ? history.slice(0, M.limit) : history;
+      return h("div.map-branches", {class: nested ? "nested" : "", k: "tree"},
+        h("div.map-links", {k: "map-links", "aria-hidden": "true"}),
+        branch(groups, project, L.projects, "mapProject"),
+        nested && branch(project.folders, folder, L.folders, "mapFolder"),
+        h("section.map-leaves", {k: "leaves"},
+          h("h2", null, T.inbox.threads, h("span", null, folder.items.length)),
+          h("div.map-tree", null, active.slice(0, M.limit).map(x => row(x)),
+            active.length > M.limit && button("mapMore", { class: "map-more" }, L.more, " · ", active.length - M.limit)),
+          history.length > 0 && active.length > 0 && button("mapFinished", {class:"map-more", "aria-expanded":String(expanded)},
+            expanded ? "− " : "+ ", T.finishedTitle, " · ", history.length),
+          expanded && h("div.map-tree", {k: "past"}, shown.map(x => row(x)),
+            shown.length < history.length && button("mapMore", { class: "map-more" }, L.more, " · ", history.length - shown.length))));
+    }
+
+    function family({s}) {
+      const children = new Map(), ids = new Set(s.children.map(c => c.id));
+      for (const c of [...s.children].sort(order)) {
+        const parent = ids.has(c.parentId) ? c.parentId : s.id;
+        if (!children.has(parent)) children.set(parent, []);
+        children.get(parent).push(c);
+      }
+      // Never use a child's ID as a reply destination.
+      const kids = (id, depth = 1) => children.has(id) && h("ul.agent-kids", { class: depth > 3 ? "deep" : "" },
+        children.get(id).map(c => h("li", { k: c.id },
+          h("div.agent-worker", {class: issue(c) ? "blocked" : c.state === "working" ? "busy" : ""},
+            h("b", null, c.title || T.unknown),
+            h("span", null, helperStatus(c), c.progress && " · " + T.steps(c.progress.done, c.progress.total))),
+          kids(c.id, depth + 1))));
+      return h("section.agent-family", { k: s.id },
+        button("mapOpen", { ...target(s), class: "agent-parent" },
+          h("span", null, h("span.map-path", null, [L.main, path(s)].filter(Boolean).join(" · ")), h("b", null, s.title)),
+          h("span", null, L.open, " ", arrow())),
+        kids(s.id));
+    }
+
+    function workers() {
+      const families = list.filter(x => x.s.children.length);
+      const first = [], busy = [], past = [];
+      for (const x of families) {
+        const kids = x.s.children;
+        if (kids.some(issue) || kids.some(c => c.state === "unknown")) first.push(x);
+        else if (kids.some(c => c.state === "working")) busy.push(x);
+        else past.push(x);
+      }
+      const available = M.prepare && list.filter(x => canPrepare(x.s)).sort(newest);
+      return h("div.agents", { k: "agents" },
+        h("div.map-heading", null, h("h2", null, L.agents, h("span", null, agents)),
+          button("mapBrief", {class:"map-action", "aria-expanded":String(M.prepare)}, M.prepare ? L.back : L.prepare)),
+        h("p.map-guide", null, L.about),
+        M.prepare && h("section.agent-picker", {k: "brief"}, available.length ? [
+          h("div.map-options", {role:"group", "aria-label": L.prepare}, ["review","compare"].map(role =>
+            button("mapRole", {k: role, "data-v": role, "aria-pressed":String(M.role === role)}, L[role]))),
+          h("p.map-guide", null, L.choose), available.slice(0, M.briefs).map(x => row(x, {full:true, brief:true})),
+          available.length > M.briefs && button("mapMoreBriefs", {class:"map-more"}, L.more, " · ", available.length - M.briefs),
+        ] : h("p", null, L.noneReady)),
+        !agents && h("p.map-empty", null, L.empty),
+        [[first, L.pause], [busy, T.working], [past, T.finishedTitle]].map(([group, label]) => group.length ?
+          h("section.agent-group", {k:label}, h("h3", null, label), group.map(family)) : null));
+    }
+
+    function page() {
+      if (M.focus) {
+        const x = list.find(x => x.s.id === M.focus && S.open.has(M.focus));
+        return h("main.map-focus", {k: "focus:" + M.focus},
+          h("div.map-return", null, button("mapBack", null, "← ", L.back), x && path(x.s)),
+          x ? h("div.deck.threads", null, card(x)) : h("p.map-empty", {role:"status"}, T.noMatch));
+      }
+      if (!list.length) return h("p.map-empty", {role: "status"}, T.noMatch);
+      if (S.layout === "agents") return workers();
+      if (S.layout === "questions") return h("main.map-inbox", { k: "qs" },
+        h("div.map-heading", null, h("h2", null, L.questions, h("span", null, count)),
+          count > 0 && button("round", {class:"map-action"}, roundLabel(count))),
+        notice(), !count && h("p.map-empty", null, T.calm), questions.map(x => row(x, {full:true})));
+      if (S.q.trim()) return h("main.map-inbox", {k:"results"},
+        h("h2", null, L.results, h("span", null, list.length)), list.map(x => row(x, {full:true})));
+      return h("main", {k: "branch"}, current && latest(current), notice(), tree());
+    }
+    return { head, body: h("div.board.explorer", { k: "map" }, page()) };
+  }
+
+  // Match the standalone map's curved links, but only draw the visible path.
+  // All controls and relationships are still usable without SVG.
+  function connect(root) {
+    const host = root.querySelector(".map-links");
+    if (!host || !document.createElementNS) return;
+    const bounds = host.getBoundingClientRect();
+    if (!bounds.width) { host.replaceChildren(); return; }
+    const sections = [...root.querySelectorAll(".map-branches > section")];
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    const center = r => (r.top + r.bottom) / 2 - bounds.top;
+    for (let i = 1; i < sections.length; i++) {
+      const source = sections[i - 1].querySelector('[aria-pressed="true"]');
+      if (!source) continue;
+      const a = source.getBoundingClientRect(), left = a.right - bounds.left, y = center(a);
+      for (const node of sections[i].querySelectorAll(".map-tree > button:not(.map-more)")) {
+        const b = node.getBoundingClientRect(), right = b.left - bounds.left, end = center(b);
+        const x = (left + right) / 2;
+        const path = document.createElementNS(ns, "path");
+        path.setAttribute("class", node.getAttribute("aria-pressed") === "true" ? "selected" : node.dataset.state ?? "");
+        path.setAttribute("d", "M" + left + " " + y + " C" + x + " " + y + " " + x + " " + end + " " + right + " " + end);
+        svg.append(path);
+      }
+    }
+    host.replaceChildren(svg);
+  }
+
+  return { draw, scope, projects, connect, has: layout => layouts.has(layout) };
+})();

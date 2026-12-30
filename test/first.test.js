@@ -63,6 +63,8 @@ test("a first task works in each client, opens a helper thread and lets the pers
     assert.ok(!p.act("lesson", "fix"));
     press(p, "all");
     assert.ok(!p.find(".lesson"));
+    assert.ok(p.find(".map-latest"));
+    assert.ok(p.press("layout", "questions"));
     assert.ok(p.act("round"));
     press(p, "start");
     assert.match(p.find(".proof").textContent, /Sala 2/);

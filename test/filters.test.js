@@ -108,6 +108,7 @@ test("project filter scopes invitation, besides list, round queue, roundEnd, bot
     make("b-work", { harness: "claude", project: "beta", title: "Beta Work", state: "working", since: iso(2), lastText: "" }),
   ];
   const p = await world(sessions).open();
+  assert.ok(p.press("layout", "list"));
   p.type("[data-act=project]", "alpha");
 
   const sign = p.find(".sign");

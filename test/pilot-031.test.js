@@ -9,6 +9,7 @@ test("five filtered rounds visit exactly twenty invented threads without any net
   assert.ok(demo.demo && !demo.repliesEnabled);
   const p = openPage({ demo, clipboard: async text => copies.push(text) });
   await settle();
+  assert.ok(p.press("layout", "list"));
   for (let day = 1; day <= 5; day++) {
     p.type("[data-act=project]", "D" + day);
     assert.ok(p.press("round"));
