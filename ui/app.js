@@ -1442,7 +1442,7 @@
   // Only an open parent, with a single unambiguous question and no other work
   // in progress. Never reuse a previous draft, attempt, or retry permission.
   const idleParent = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
-    s.harness === "t3" && !s.parentId && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
+    s.harness === "t3" && !s.parentId && !s.launch?.receipt && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
     !s.activeHelpers && !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
     !s.closed && !s.queued && s.reply === "now" && canReply(s);
   const canPrepare = s => idleParent(s) && !S.attempts[s.id] &&
@@ -1458,11 +1458,11 @@
     !arr(s.children).some(c => !["done","error"].includes(c.state)) &&
     (demoMode() || (!!s.launch?.key && !S.requests.has(s.id) && canPrepare(s)));
   const workerProof = s => JSON.stringify([S.data.run,demoMode(),s.id,s.rev,s.nav,s.cwd,s.title,s.branch,
-    s.trace?.stamp,s.launch?.key,s.launch?.root,s.launch?.model]);
+    s.trace?.stamp,s.launch?.key,s.launch?.root,s.launch?.model,s.turns?.at(-1)?.asked,s.lastText]);
   function originOf(s) {
     return {id:s.id, rev:s.rev, proof:workerProof(s), path:WaitdeckExplorer.path(s), title:s.title,
-      short:s.id.slice(-8), branch:s.branch, root:s.launch?.root || s.cwd, model:s.launch?.model || s.model,
-      different:!!s.launch?.root && s.cwd!==s.launch.root, include:!!s.turns?.at(-1)?.asked};
+      branch:s.branch, root:s.launch?.root || s.cwd, model:s.launch?.model || s.model,
+      different:!!s.launch?.root && s.cwd!==s.launch.root, include:!!s.turns?.at(-1)?.asked, result:!!s.lastText};
   }
   function sameWorker(x) {
     const s = sessionOf(x?.id);
@@ -1479,6 +1479,7 @@
     if (j.text.length > MAX_REPLY) return T.tooLong;
     if (/\bdelegate_task\b/i.test(j.text)) return T.worker.noNative;
     if (j.ref && WaitdeckCoach.reference(j.text)!==j.ref) return T.explorer.trace.paste;
+    if (j.base && j.text.trim()===j.base) return T.worker.needed;
     return "";
   }
   function drawWorker() {
@@ -1496,7 +1497,7 @@
     el?.focus({preventScroll:true});
     scrollTo(0,0);
   }
-  function newWorker(d,origin,text="",ref=null) {
+  function newWorker(d,origin,text="",ref=null,base="") {
     if (!workerMode() || S.problem || S.round || worker || navigationPause) return false;
     let items = view().near.map(x=>x.s);
     if (origin) {
@@ -1506,7 +1507,15 @@
       items = items.filter(s=>s.nav?.key===d.id && (d.v==="*" || s.nav.folderKey===d.v));
     } else if (S.layout!=="agents") return false;
     activeGuide?.close(false);
-    worker = {demo:demoMode(),run:S.data.run,role:"custom",text,ref,options:origin ? [] : items.filter(canLaunch).map(originOf),
+    const options = origin ? [] : items.filter(canLaunch).map(originOf);
+    const names = new Map();
+    for (const x of options) {
+      const name = JSON.stringify([x.path,x.title,x.branch,x.model]);
+      const other = names.get(name);
+      if (other) other.ambiguous = x.ambiguous = true;
+      names.set(name,x);
+    }
+    worker = {demo:demoMode(),run:S.data.run,role:"custom",text,ref,base,options,
       from:origin && originOf(origin)};
     worker.nativeOnly = !!ref && worker.from?.different;
     showWorker(!!origin);
@@ -1529,8 +1538,16 @@
     return r.json();
   }
   function goodTask(j) {
-    return j?.from && !j.busy && !j.stale && !j.result && sameWorker(j.from) && j.text.trim() &&
-      !workerIssue(j) && (j.role==="custom" || j.text.trim()!==j.base);
+    return j?.from && !j.busy && !j.stale && !j.result && sameWorker(j.from) && j.text.trim() && !workerIssue(j);
+  }
+  function includeContext(result) {
+    const j = worker, flag = result ? "withResult" : "included";
+    if (!j?.from || j.busy || j.confirmation || j[flag] || !sameWorker(j.from)) return;
+    const s = sessionOf(j.from.id), visible = result ? s.lastText : s.turns?.at(-1)?.asked;
+    if (!visible) return;
+    j.text = (j.text.trimEnd() ? j.text.trimEnd()+"\n\n" : "")+visible;
+    j[flag] = true;
+    showWorker(true);
   }
   async function prepareWorker() {
     const j = worker;
@@ -2608,7 +2625,8 @@
     const workerDraft = trace && canLaunch(sessionOf(id)) ? text => {
       const current = guideSnapshot(id,true);
       if (current?.rev!==initial.rev || JSON.stringify(current.question)!==JSON.stringify(initial.question)) return false;
-      return newWorker(null,sessionOf(id),text,review ? "WD1-"+trail.task+"."+trail.version : null);
+      return newWorker(null,sessionOf(id),text,review ? "WD1-"+trail.task+"."+trail.version : null,
+        suggestion(false).text.trim());
     } : null;
     function suggestion(quiet) {
       if (!trace) return { quiet, adjust:T.replyHelp.adjust, text:kind ? T.replyHelp[kind] ?? T.replyHelp.open : null };
@@ -2704,20 +2722,13 @@
       const j = worker;
       if (!j?.from || j.busy || j.ref || j.confirmation || !["review","compare","custom"].includes(d.v) || j.role===d.v) return;
       if (j.text.trim() && j.text.trim()!==j.base && !globalThis.confirm(WaitdeckGuide.words(S.lang).replace)) return;
-      j.role=d.v; j.included=false;
+      j.role=d.v; j.included=false; j.withResult=false;
       j.base=d.v==="custom" ? "" : T.worker[d.v];
       j.text=j.base ? j.base+"\n\n" : "";
       showWorker(true);
     },
-    workerInclude: () => {
-      const j = worker;
-      if (!j?.from || j.busy || j.confirmation || j.included || !sameWorker(j.from)) return;
-      const request=sessionOf(j.from.id).turns.at(-1)?.asked;
-      if (!request) return;
-      j.text=(j.text.trimEnd() ? j.text.trimEnd()+"\n\n" : "")+request;
-      j.included=true;
-      showWorker(true);
-    },
+    workerInclude: () => includeContext(false),
+    workerResult: () => includeContext(true),
     workerEdit: () => {
       if (!worker?.confirmation || worker.busy || worker.result) return;
       worker.confirmation=null;

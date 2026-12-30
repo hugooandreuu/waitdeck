@@ -267,14 +267,15 @@
 .worker-source strong { font-size:16px; font-weight:600; }
 .worker-source > span, .worker-hint p, .worker-about { color:var(--soft); }
 .worker-location { border-inline-start:2px solid var(--you); padding:4px 14px; margin-block-end:14px; }
-.worker-location code, .worker-tag { display:block; margin-top:5px; user-select:all; }
+.worker-root, .worker-tag { display:block; margin-top:5px; color:var(--soft); }
+.worker-root code, .worker-tag { color:var(--ink); user-select:all; }
 .worker-roles { flex-wrap:wrap; gap:0 20px; margin:12px 0 16px; }
 .worker-task { display:grid; gap:8px; font-size:16px; font-weight:600; }
 .worker-task textarea, .worker-preview { width:100%; margin:0; padding:14px; border:1px solid #505158; border-radius:7px; background:var(--strip); color:var(--ink); font:400 16px/1.5 var(--text); }
 .worker-task textarea { resize:vertical; min-height:120px; }
 .worker-preview { margin-top:16px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .worker-hint { margin-top:8px; }
-.worker-hint p { flex:1 1 36ch; }
+.worker-hint p { flex:1 1 100%; }
 .worker-alert, .worker-risk { margin-top:14px; font-size:15px; color:var(--you); }
 .worker-risk code { color:var(--soft); user-select:all; }
 .worker-actions { margin-top:18px; padding-block:16px; border-top:1px solid var(--rule); }

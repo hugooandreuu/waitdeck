@@ -83,14 +83,14 @@ globalThis.WaitdeckExplorer = (() => {
       "← ", result || !s ? T.explorer.back : w.cancel);
     const heading = label => h("h1",{id:"workerTitle",tabindex:"-1",k:"heading"},label);
     const name = x => h("div.worker-source",null,h("strong",{dir:"auto"},x.title),
-      h("span",{dir:"auto"},[x.path,x.branch,x.model,x.short].filter(Boolean).join(" · ")));
+      h("span",{dir:"auto"},[x.path,x.branch,x.model,x.ambiguous && x.id].filter(Boolean).join(" · ")));
     const pane = (...parts) => h("main.worker-pane",{k:"worker", "aria-labelledby":"workerTitle"},
       h("div.worker-bar",null,close,h("span",null,job.demo ? T.firstTask.badge : "T3 Code")), parts);
     if (!s) return pane(heading(w.pick),
       !job.options.length ? h("p", {role:"status"},w.empty) : h("div.worker-picker",null,
         job.options.map(x => button("workerPick",{k:x.id,"data-id":x.id,disabled:!canUse(x)},name(x),
           h("span",{"aria-hidden":"true"},"→")))));
-    const scope = h("div.worker-location",null,name(s),s.root && h("code",{dir:"ltr"},s.root));
+    const scope = h("div.worker-location",null,name(s),s.root && h("div.worker-root",null,w.root," · ",h("code",{dir:"ltr"},s.root)));
     if (result) return pane(heading(linked ? w.linked : w[result]),scope,
       job.confirmation.tag && h("code.worker-tag",null,job.confirmation.tag),linked,
       h("div.worker-actions",null,button("workerClose",{class:"send"},T.explorer.agents)));
@@ -98,7 +98,7 @@ globalThis.WaitdeckExplorer = (() => {
     const warning = stale ? w.stale : issue;
     return pane(heading(confirming ? w.next : w.new),scope,
       !job.demo && s.different && h("p.worker-alert",null,w.different),
-      !job.demo && h("p.worker-about",null,w.about),
+      !job.demo && !job.nativeOnly && h("p.worker-about",null,w.about),
       confirming ? [
         h("pre.worker-preview", {dir:"auto"},job.text),
         !job.demo && h("p.worker-risk",null,w.risk," ",h("code",{dir:"ltr"},job.confirmation.tag))
@@ -109,7 +109,8 @@ globalThis.WaitdeckExplorer = (() => {
         h("label.worker-task",null,w.task,h("textarea",{"data-act":"workerText",id:"workerText",rows:"6",dir:"auto",
           k:"worker-area",readonly:busy,value:job.text,autocomplete:"off",spellcheck:"false","aria-describedby":"workerHint"})),
         h("div.worker-hint",null,h("p",{id:"workerHint"},w.context),
-          s.include && !job.included && button("workerInclude",{disabled:busy || stale},w.include))
+          s.include && !job.included && button("workerInclude",{disabled:busy || stale},w.include),
+          s.result && !job.withResult && button("workerResult",{disabled:busy || stale},w.result))
       ],
       warning && h("p.worker-alert",{role:"status"},warning),
       h("div.worker-actions",null,
@@ -117,7 +118,7 @@ globalThis.WaitdeckExplorer = (() => {
         !confirming && native && button("workerNative",{disabled:busy || stale || !job.text.trim() || !!issue ||
           w.lead.length+2+job.text.length > 20000},w.native),
         !job.nativeOnly && button(confirming ? "workerStart" : "workerPrepare",{class:"send",k:confirming?"start":"prepare",
-          disabled:busy || stale || !!issue || !job.text.trim() || !job.ref && job.role!=="custom" && job.text.trim()===job.base},
+          disabled:busy || stale || !!issue || !job.text.trim()},
           busy ? T.sending : !confirming ? w.next : job.demo ? w.try : w.start)));
   }
 
@@ -400,7 +401,7 @@ globalThis.WaitdeckExplorer = (() => {
             available.length > M.briefs && button("mapMoreBriefs", {class:"map-more"}, L.more, " · ", available.length - M.briefs),
           ]),
         receipts.map(({s}) => requestReceipt(s, true)),
-        !receipts.length && !agents && !signals.length && h("p.map-empty", null, L.empty),
+        !receipts.length && !uncertainStarts.length && !agents && !signals.length && h("p.map-empty", null, L.empty),
         [[first, L.pause], [busy, T.working], [past, T.finishedTitle]].map(([group, label]) => group.length ?
           h("section.agent-group", {k:label}, h("h3", null, label), group.map(family)) : null),
         signals.length > 0 && h("section.agent-activity", {k:"signals"},

@@ -169,3 +169,33 @@ test("reply-only mode has no direct launch, and demo mode simulates locally with
   assert.match(p.text(),/Simulación terminada/);
   assert.deepEqual(calls,[]);
 });
+
+test("two same-name choices with matching suffixes stay distinct; a visible launch receipt retires the native request too",async()=>{
+  const {p,view,s}=await open();
+  const clone=structuredClone(s);
+  clone.id="t3:copy-"+parent.slice(3);
+  view.sessions.push(clone);
+  await p.poll();
+  p.press("layout","agents");p.press("workerNew");
+  assert.notEqual(p.act("workerPick",s.id).textContent,p.act("workerPick",clone.id).textContent);
+  p.press("workerClose");
+  s.launch={receipt:{status:"check",tag}};
+  await p.poll();
+  assert.ok(p.text().includes(tag));
+  p.press("mapOpen",parent);
+  assert.ok(!p.act("workerFor",parent));
+  assert.ok(!p.act("reviewDraft",parent));
+  assert.ok(p.find("[data-act=draft]"),"ordinary replies remain separate");
+});
+
+test("context stays private by default and the user can add the visible result without copying",async()=>{
+  const {p,s,copies,calls}=await open();
+  choose(p);
+  assert.equal(p.find(editor).value,"");
+  p.type(editor,task);
+  assert.ok(p.press("workerResult"));
+  assert.equal(p.find(editor).value,task+"\n\n"+s.lastText);
+  assert.ok(!p.press("workerResult"));
+  assert.deepEqual(copies,[]);
+  assert.deepEqual(calls,[]);
+});
