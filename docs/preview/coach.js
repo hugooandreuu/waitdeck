@@ -65,5 +65,11 @@
     if (!keys.size) return [];
     return threads.filter(t => t.id !== thread.id && (t.coach?.collisions ?? t.overlaps)?.some(k => keys.has(k))).slice(0, 3).map(t => t.title);
   }
-  globalThis.WaitdeckCoach = { assess, draft, sources, plan, checked, peers, reviewId };
+  // Only an unambiguous reference on a line of its own can link a report.
+  function reference(text) {
+    if (typeof text !== "string" || text.length > 20000) return null;
+    const refs = text.match(/WD1-[\w-]{20}\.[\w-]{20}/g);
+    return refs?.length === 1 && /^WD1-[\w-]{20}\.[\w-]{20}$/m.test(text) ? refs[0] : null;
+  }
+  globalThis.WaitdeckCoach = { assess, draft, sources, plan, checked, peers, reviewId, reference };
 })();

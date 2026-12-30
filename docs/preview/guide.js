@@ -8,6 +8,7 @@
   // Page memory only. Never carry an edit into another question or a new revision.
   const edits = new Map();
   const words = lang => globalThis.WaitdeckGuideWords[lang] ?? globalThis.WaitdeckGuideWords.en;
+  const traceLabel = (lang, status) => words(lang).trace[["unknown","pending","previous","ok","changes","mixed"].indexOf(status)] ?? words(lang).trace[0];
   function element(tag, text, cls) {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
@@ -115,6 +116,7 @@
     editor.rows = reply ? 3 : 7;
     editor.maxLength = 20000;
     editor.setAttribute("aria-label", w.draft);
+    const incomplete = () => reply?.valid && !reply.valid(editor.value);
     status.setAttribute("role", "status");
     const reset = button(w.reset, () => {
       if (!globalThis.confirm(w.replace)) return;
@@ -126,14 +128,14 @@
       dirty = true;
       edits.set(id, { text: editor.value, settings, mode: previous, context: context(current.coach) });
       if (!invalid) {
-        copy.disabled = transfer.disabled = false;
+        copy.disabled = transfer.disabled = !!incomplete();
         changed.textContent = "";
       }
       reset.hidden = false;
       status.textContent = "";
     });
     const copy = button(w.copy, async () => {
-      if (invalid || copy.disabled) return;
+      if (invalid || copy.disabled || incomplete()) return;
       try { await navigator.clipboard.writeText(editor.value); status.textContent = w.copied; }
       catch { editor.focus(); editor.select(); status.textContent = w.manual; }
     });
@@ -169,7 +171,8 @@
     section.addEventListener("click", event => event.stopPropagation());
     host.replaceChildren(section);
     function refresh() {
-      const f = current.coach, mode = assess(f, settings);
+      const f = current.coach, mode = reply?.review && !f.collisions.length && !f.blocked && !f.input && !f.permission
+        ? "review" : assess(f, settings);
       const [name, reason, step, exception] = w[mode];
       if (!refs.children.length || mode !== previous) showSources(mode);
       facts.textContent = [w.seen, ({ t3: "T3 Code", claude: "Claude Code", codex: "Codex" })[f.harness], f.modelId, f.effort, current.stateLabel, current.age,
@@ -194,12 +197,12 @@
       if (mode === "contract") result.append(element("p", w.alternative, "guide-step"));
       const model = profile(f, mode, w);
       if (model) result.append(model);
-      const help = reply?.text && mode === "clarify" && !wait;
-      note.textContent = wait || (help ? "" : name);
+      const help = reply?.text && (reply.trace || mode === "clarify") && !wait;
+      note.textContent = wait || (help ? reply.hint ?? "" : name);
       if (!dirty) editor.value = wait ? "" : help ? reply.text : draft(mode, w);
       // The writing survives a new conflict. It must be edited or rebuilt before reuse, even after reopening.
       const edit = dirty && edits.get(id), outdated = dirty && edit.context !== context(f);
-      copy.disabled = transfer.disabled = !!wait || outdated;
+      copy.disabled = transfer.disabled = !!wait || outdated || !!incomplete();
       label.hidden = editor.hidden = copy.hidden = transfer.hidden = !!wait;
       changed.textContent = dirty && (outdated || edit.mode !== mode) ? w.edited : "";
       reset.hidden = !dirty;
@@ -228,5 +231,5 @@
     if (!reply && (section.getBoundingClientRect().top > 120 || section.getBoundingClientRect().top < 0)) section.scrollIntoView({ block: "start" });
     return { update, get stale() { return invalid; } };
   }
-  globalThis.WaitdeckGuide = { mount, words, profile };
+  globalThis.WaitdeckGuide = { mount, words, profile, traceLabel };
 })();

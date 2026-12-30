@@ -155,6 +155,12 @@ El catálogo local empieza vacío. Importa un JSON v2 más reciente desde la gu�
 
 ## El mapa
 
+**¿Qué falta por revisar?** Abre `docs/preview/index.html` sin conexión o inicia la demo. Elige **Todos los hilos → Mapa → orchard-shop → Payments → Ver evidencia**. Verás que el revisor pidió cambios y que el hilo principal volvió a editar después. **Revisión anterior** conserva ese resultado. La versión se calcula con las ediciones visibles en el historial reciente (hasta 12 turnos por hilo). No incluye cambios locales que el agente no registró.
+
+En **tide-api → Database**, abre **Ver evidencia → Criterio y responsables** para anotar cómo darás por buena la tarea y proponer un responsable por entrega. El plan se borra al recargar. Los autores que muestra el mapa proceden de los turnos registrados.
+
+**Preparar revisión** abre un borrador que puedes editar y copiar. Si decides usarlo con un subagente de ese hilo en T3 o Codex, incluye el cambio exacto y conserva la línea `WD1-`. El informe debe empezar con esa referencia, un espacio y `OK` o `CHANGES`, seguido de una segunda línea con la comprobación y el resultado (mínimo 8 caracteres). Waitdeck muestra el resultado declarado si puede vincular el turno y la versión. La independencia queda por verificar. Con Claude Code, datos incompletos o archivos en conflicto puedes preparar una consulta en lectura. Estos borradores no envían nada ni lanzan agentes.
+
 ![El mapa: proyectos, grupos e hilos en un árbol sobre negro, con cada rama del color de su estado](docs/map.png)
 
 La bandeja de T3 incluye el mapa por proyectos. Si quieres el árbol completo en su propia ventana, el mapa clásico muestra tus hilos abiertos por proyecto y grupo, con una línea sobre cómo terminó cada uno. Cada rama lleva el color de su estado, naranja si espera tu permiso, melocotón si te pregunta, azul si trabaja, verde si ha terminado y no lo has visto, rojo si se quedó a medias. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.

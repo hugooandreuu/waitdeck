@@ -155,6 +155,12 @@ The local catalog starts empty. Import a newer v2 JSON file in the guide to see 
 
 ## The map
 
+**What still needs review?** Open `docs/preview/index.html` offline or start the demo. Choose **All threads → Map → orchard-shop → Payments → View evidence**. The reviewer asked for changes and the main thread edited the file again. **Earlier review** keeps the original result visible. The version covers edits recorded in the visible history (up to 12 turns per thread). Local changes outside those records are invisible to Waitdeck.
+
+In **tide-api → Database**, choose **View evidence → Criterion and leads** to write an acceptance criterion and propose a lead for each deliverable. Reloading clears this private plan. The map attributes actual edits using recorded turns.
+
+**Prepare review** opens an editable draft for copying. To use it with a helper in the same T3 or Codex thread, supply the exact change and keep the `WD1-` line intact. The report must start with that reference, a space and `OK` or `CHANGES`, then describe the check and its result on the next line (at least 8 characters). Waitdeck shows a reported result when it can match the turn and version. Independence remains unverified. For Claude Code, incomplete records or overlapping edits, you can draft a read-only consultation. Neither draft sends anything or starts an agent.
+
 ![The map: projects, groups and threads as a tree on black, each branch in the colour of its state](docs/map.png)
 
 The T3 inbox includes a project map. For a full tree in a separate window, the classic map shows your open threads by project and group, with one line about how each one ended. Each branch has the colour of its state, orange if it needs your permission, peach if it asks you, blue if it is working, green if it finished and you have not seen it, red if it was cut off. It updates by itself, with no agent running and no model reading anything.

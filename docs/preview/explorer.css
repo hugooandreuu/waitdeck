@@ -67,6 +67,53 @@
 .map-node-head .chevron { display:inline-block; margin-right: 9px; width: 7px; height: 7px; border:solid currentColor; border-width: 1.5px 1.5px 0 0; transform:rotate(45deg); }
 .map-node-head button[aria-expanded=true] .chevron { transform: translateY(-2px) rotate(135deg); }
 .agent-picker .map-thread:disabled { opacity: .63; cursor: default; }
+.map-node, .agent-family { container: task / inline-size; }
+.map-node-head:has(+ .trace-summary) { border-radius: 6px 6px 0 0; }
+.trace-summary, .trace-summary-text, .trace-link, .trace-turn { display: flex; align-items: center; gap: 8px; }
+.trace-summary { width: 100%; min-height: 44px; padding: 6px 14px; justify-content: space-between; font-size: 13.5px; text-align: start; color: var(--soft); }
+.map-node > .trace-summary { border: 1px solid var(--rule); border-top: 0; border-radius: 0 0 6px 6px; }
+.trace-summary-text { min-width: 0; }
+.trace-summary-text > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.trace-summary b { color: var(--ink); font-weight: 500; flex-shrink: 0; max-width: 100%; }
+.trace-link { color: var(--you); white-space: nowrap; }
+.trace-link i { width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.trace-summary[aria-expanded=true] i { transform: translateY(2px) rotate(225deg); }
+.trace-summary:hover, .trace-summary[aria-expanded=true] { background: #232327; }
+.trace-detail { padding: 16px 14px 10px; font-size: 14px; line-height: 1.45; }
+.trace-detail dl { margin: 0; }
+.trace-step { display: grid; grid-template-columns: minmax(0, 110px) minmax(0, 1fr); gap: 4px 12px; position: relative; padding: 0 0 15px 20px; }
+.trace-step:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: 10px; bottom: -10px; border-left: 1px solid var(--line); }
+.trace-step::before { content: ""; position: absolute; left: 1px; top: 7px; width: 7px; height: 7px; background: var(--soft); border-radius: 50%; z-index: 1; }
+.trace-step:last-child::before { background: var(--you); }
+.trace-step dt { color: var(--soft); font-weight: 500; }
+.trace-step dd { margin: 0; min-width: 0; }
+.trace-turn { justify-content: space-between; flex-wrap: wrap; row-gap: 2px; margin-bottom: 4px; }
+.trace-detail p, .trace-hold, .trace-version, .trace-turn small { color: var(--soft); font-size: 13px; }
+.trace-detail p { margin: 7px 0 0; }
+.trace-result + .trace-result { margin-top: 8px; }
+.trace-detail code { padding: 1px 5px; background: #25262b; color: var(--ink); border-radius: 4px; font: 13px ui-monospace, Consolas, monospace; }
+.trace-plan-toggle { min-height: 44px; color: var(--you); }
+.trace-plan label { display: grid; grid-template-columns: minmax(0,1fr) minmax(0, 46%); align-items: center; gap: 6px; margin: 10px 0; }
+.trace-plan .trace-criterion { grid-template-columns: minmax(0,1fr); }
+.trace-criterion textarea { min-width: 0; width: 100%; min-height: 60px; padding: 8px; border: 1px solid var(--line); background: var(--strip); border-radius: 5px; font-size: 16px; }
+.trace-note span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.trace-plan select { min-width: 0; width: 100%; height: 44px; padding: 0 6px; font-size: 14px; border: 1px solid var(--line); background: var(--strip); border-radius: 5px; }
+#app .trace-detail .guide-trigger { color: var(--you); border: 1px solid var(--line); margin: 0; }
+#app .trace-detail .guide-trigger:disabled { display: none; }
+.trace-action .guide { width: 100%; max-width: none; padding: 12px; margin: 10px 0 0; border-radius: 6px; }
+.trace-action .guide-top h2 { font-size: 17px; }
+#app .trace-action textarea { font-size: 16px; height: 10em; }
+@container task (max-width: 540px) {
+  .trace-summary { flex-wrap: wrap; gap: 3px 12px; padding: 8px 10px; }
+  .trace-summary-text { flex-wrap: wrap; row-gap: 2px; }
+  .trace-link { white-space: normal; }
+  .trace-detail { padding-inline: 8px; }
+  .trace-step, .trace-plan label { grid-template-columns: minmax(0,1fr); }
+  .trace-step dt { font-weight: 650; color: var(--ink); }
+  .trace-plan select { font-size: 16px; }
+  .trace-action .guide { padding: 8px; }
+}
+
 .map-node > .agent-kids { margin-top: 6px; }
 .map-node .agent-worker { display: grid; gap: 3px; }
 .map-node .agent-worker span { text-align: start; }
