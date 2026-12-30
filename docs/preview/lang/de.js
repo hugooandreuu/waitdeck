@@ -10,6 +10,7 @@ globalThis.WAITDECK_I18N.de = {
     newer: "Nächste Nachrichten",
     latest: "Zur neuesten Nachricht",
     fresh: "Neue Nachrichten",
+    repeated: "Dieser Entwurf entspricht deiner letzten Nachricht. Prüfe den Chat, bevor du ihn erneut sendest.",
     past: "Du liest frühere Nachrichten.",
     cut: "Öffne T3, um den Rest der Nachricht zu lesen.",
     loading: "Nachrichten werden geladen…",

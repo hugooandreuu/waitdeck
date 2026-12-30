@@ -279,19 +279,57 @@
     absent: new Map(), // session -> the try that the person says did not arrive
     guided: new Set(), review: new Set(), requests: new Map(),
     draftRevs: {}, // the moment of the session each draft was started on
+    draftScopes: new Map(), recoveredDrafts: new Map(),
     round: null, said: temp.read("round"), // the round in progress, and what has been answered in it
     filters: false, queueOpen: false, fullQueue: false, notesOpen: false, barOpen: false,
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
   };
   // Kept together: a draft without its moment would pass for one written to whatever the session says now.
-  for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text || (d?.guided && d.review && d.text === "")) {
+  for (const [id, d] of Object.entries(temp.read("drafts"))) {
+    if (Array.isArray(d?.recovered)) S.recoveredDrafts.set(id,d.recovered.filter(text => typeof text === "string"));
+    if (!d?.text && !(d?.guided && d.review && d.text === "")) continue;
     S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev;
+    if (d.scope) S.draftScopes.set(id,d.scope);
     if (d.guided) S.guided.add(id);
     if (d.guided && d.review) S.review.add(id);
   }
-  const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, {
-    text, rev: S.draftRevs[id], guided: S.guided.has(id) || undefined, review: S.review.has(id) || undefined,
-  }])));
+  const draftScope = s => s?.chatScope ?? s?.chatKey;
+  function keepDrafts() {
+    const ids = new Set([...S.drafts.keys(), ...S.recoveredDrafts.keys()]);
+    return temp.keep("drafts", Object.fromEntries([...ids].map(id => [id, {
+      text: S.drafts.get(id), rev: S.draftRevs[id], guided: S.guided.has(id) || undefined,
+      review: S.review.has(id) || undefined, scope:S.draftScopes.get(id), recovered:S.recoveredDrafts.get(id),
+    }])));
+  }
+  // An ID can be reused under a different project. Never put the old draft
+  // in the new editor. Its owner can still recover the writing by hand.
+  function separateDrafts(data) {
+    let changed = false, roundChanged = false;
+    const recover = (id, text) => {
+      if (text) S.recoveredDrafts.set(id,[...new Set([...(S.recoveredDrafts.get(id) ?? []),text])]);
+    };
+    for (const s of data.sessions) {
+      const id = s.id, scope = draftScope(s), rec = S.said[id];
+      if (rec && rec.scope !== scope && !S.round?.busy) {
+        for (const {a} of unsentAnswers(rec,true)) recover(id,a);
+        delete S.said[id];
+        roundChanged = true;
+      }
+      if (!S.drafts.has(id) || S.draftScopes.get(id) === scope) continue;
+      recover(id,S.drafts.get(id));
+      S.drafts.delete(id); S.draftScopes.delete(id);
+      delete S.draftRevs[id]; S.guided.delete(id); S.review.delete(id);
+      changed = true;
+    }
+    if (S.round && !S.round.busy && S.round.queue.some(e => {
+      const s = sessionOf(e.id);
+      return s && e.scope !== draftScope(s);
+    })) {
+      activeGuide?.close(false);
+      S.round = null;
+    }
+    if ((changed || roundChanged) && keepDrafts() && roundChanged) keepSaid();
+  }
   let T = globalThis.WAITDECK_I18N[S.lang] ?? globalThis.WAITDECK_I18N.en;
   const use = LANGS.latest(), speak = (lang) => use(lang, (l) => {
     const changed = S.lang !== l;
@@ -755,7 +793,7 @@
     const {s, r, b} = x;
     const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed" && !x.answered;
     return h("footer", { k: "composer", class: chatView && "chat-compose" }, leftover(s), requestReceipt(s), workerReceipt(s),
-      chatView && chat.canAct() && asksOfCard(x,true), cardReply(x),
+      chatView && chat.matchesLast() && asksOfCard(x,true), cardReply(x),
       h("div.acts", null,
         !chatView && !liveMode && !privateCopy && button("chatOpen", replyTarget(s), T.chat.open),
         !chatView && toApp(s), (!chatView || chat.canAct()) && canLaunch(s) && button("workerFor",replyTarget(s),T.worker.new),
@@ -886,10 +924,12 @@
       h("p", null, doubt ? unknown(s) : s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app)),
       text && h("textarea", { readonly: true, "aria-label": T.draft, value: text }));
     const ask = asksForHelper(s, text), unavailable = !doubt && ask && !idleParent(s);
-    const hint = note ? note.text : unavailable ? T.explorer.noneReady : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
+    const older = !doubt && own && S.draftRevs[s.id] !== sigOf(s);
+    const repeat = older && S.map.focus === s.id && chat.repeats(s.id,own);
+    const hint = note ? (repeat && note.text === T.sendChanged ? "" : note.text) : unavailable ? T.explorer.noneReady : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
-      !doubt && own && S.draftRevs[s.id] !== sigOf(s) && h("p.review-note", { k: "older", role: "status" }, T.round.older),
-      h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
+      older && h("p.review-note", { k: "older", role: "status" }, repeat ? T.chat.repeated : T.round.older),
+      h("textarea", { k: text === own ? "own:" + (draftScope(s) || "") : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
       h("div.reply-tools", null, reviewButton(s), trigger, h("p", { role: "status", class: note?.bad ? "bad" : "" }, hint,
         !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), needsCheck(s) ? heldCopy(s) : button("cardAbsent", { "data-id": s.id }, T.round.absent)],
@@ -923,6 +963,10 @@
     const present = new Set(v.all.map(x => x.s.id)), enabled = new Set(arr(S.data.adapters).map(a => a.id));
     const ids = new Set([...S.drafts.keys(), ...Object.keys(S.said), ...Object.keys(S.attempts)]);
     const rows = [];
+    for (const [id, texts] of S.recoveredDrafts) {
+      const harness = id.split(":")[0];
+      if (enabled.has(harness) && texts.length) rows.push({id,harness,texts});
+    }
     for (const id of ids) {
       const harness = id.split(":")[0];
       if (present.has(id) || !enabled.has(harness) || S.sending.has(id)) continue;
@@ -1107,7 +1151,7 @@
   // The language to answer in. A long answer reaches the page cut to its start, which may be all code: its questions were read whole.
   const spokenIn = (s) => langOf(s.lastText) ?? langOf(arr(s.asks).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]).join("\n"));
   function strip({ s, r }) {
-    return { id: s.id, sig: sigOf(s), asks: openAsks(s), all: s.all ?? s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: WaitdeckExplorer.path(s), branch: s.branch, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
+    return { id: s.id, scope: draftScope(s), sig: sigOf(s), asks: openAsks(s), all: s.all ?? s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: WaitdeckExplorer.path(s), branch: s.branch, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
   }
   const liveOf = (e) => view().near.find((x) => x.s.id === e.id);
   // null | "gone" | "working" | "new" | "moved"
@@ -1123,7 +1167,7 @@
   const usedUp = (rec, q) => { const a = rec.a[q.id]; return !!a?.used || (DONE.has(rec.how) && (!a || (a.ok && !a.skip))); };
   // If the agent has written again, the same question may mean something else now: what was written is kept, but it has to be confirmed again.
   function record(e) {
-    const old = S.said[e.id], rec = { sig: e.sig, a: {}, asks: e.all ?? e.asks, lang: e.lang };
+    const old = S.said[e.id], rec = { scope:e.scope, sig: e.sig, a: {}, asks: e.all ?? e.asks, lang: e.lang };
     if (old?.sig === e.sig) return old;
     const lost = [...arr(old?.lost)];
     if (old) {
@@ -1172,7 +1216,7 @@
   const roundQueue = (v, first) => inExplorer() ? browseQueue(v, first).filter(x => !S.map.focus || x.s.id === S.map.focus)
     : pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
   function startRound(first) {
-    if (inExplorer() && S.map.focus && !chat.canAct()) return;
+    if (inExplorer() && S.map.focus && !chat.canAnswer()) return;
     if (inExplorer() && S.map.focus) first = S.map.focus;
     const v = view(), again = v.near.find((x) => x.s.id === first)?.s;
     // Answering again a turn that was copied in full is asked for by hand: everything in it opens once more.
@@ -1628,6 +1672,7 @@
   let quickLayout = "", quickShown = 0;
   function answerFromCard(d) {
     const s = sessionOf(d.id);
+    if (inExplorer() && S.map.focus && (d.id !== S.map.focus || !chat.canAnswer())) return;
     if (!inboxQuick(s) || d.rev !== s.rev || d.run !== S.data.run || Date.now() - quickShown < 400 ||
       !["yes", "no"].includes(d.v) || !view().shown.some(x => x.s.id === d.id && x.s.rev === d.rev && x.b === "waiting" && !x.r.blocked)) return;
     // Keep a quick answer out of the editor and draft storage. post() is responsible
@@ -1649,7 +1694,10 @@
   function prepareReview(d, text) {
     const s = sessionOf(d.id);
     text ??= s?.harness === "t3" ? T.explorer.reviewRequest : T.review.request;
-    if (!reviewReady(s) || s.rev !== d.rev || S.data.run !== d.run || !box(s.id) || !text.trim() || text.length > MAX_REPLY) return;
+    if (!reviewReady(s) || s.rev !== d.rev || S.data.run !== d.run || !text.trim() || text.length > MAX_REPLY) return;
+    // The destination is fixed before the asynchronous reader can fail or
+    // switch threads. Save the editable brief in its own draft slot now.
+    if (!box(s.id) && !(s.chatKey && s.id === S.map.focus && !chat.child)) return;
     S.guided.add(s.id);
     S.review.add(s.id);
     S.draftRevs[s.id] = sigOf(s);
@@ -1664,18 +1712,19 @@
   function asksOfCard({ s, b, r }, compact = false) {
     if (b !== "waiting" || !s.asks.length || (inExplorer() && (r.blocked || uncertain(s) || turnNotice(s) || s.parentId))) return null;
     const how = handled(s), gone = how === "sent" || how === "queued";
+    const ready = !compact || chat.canAnswer();
     if (singleInbox({ s, b, r }) && (inboxQuick(s) || S.drafts.get(s.id))) {
       return h("section.asklist.direct-ask", { k: "direct:" + s.rev },
         !compact && h("h4", null, T.round.showWhole),
         !compact && h("p", { dir: "auto" }, s.lastText),
-        inboxQuick(s) && h("div.link-picks", null, directPicks("inboxAnswer", s, true),
+        inboxQuick(s) && h("div.link-picks", null, directPicks("inboxAnswer", s, ready),
           button("customReply", { "data-id": s.id }, T.review.custom)),
         canReply(s) && !asksForHelper(s, S.drafts.get(s.id)) && h("small", null, T.review.cost));
     }
     return h("section.asklist", { k: "asks" }, !compact && h("h4", null, T.round.itAsks(s.asks.length)),
       !compact && h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
         ask.options.length > 0 && h("ul", null, ask.options.map((o) => h("li", null, o.text, o.recommended && h("em", null, ` ${T.round.recommended}`))))))),
-      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, needsCheck(s) ? T.stopClient.check : how ? T.round.again : roundLabel(openAsks(s).length)));
+      S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send", disabled: !ready }, needsCheck(s) ? T.stopClient.check : how ? T.round.again : roundLabel(openAsks(s).length)));
   }
 
   function roundTop() {
@@ -1904,7 +1953,7 @@
     appName, reason, helperStatus, target: s => replyTarget(s), toApp, details, compose: x => controls(x,true),
     activity: ({s,r,b}) => b === "working" ? turnNotice(s) || T.activity[s.activity?.code]?.(s.activity?.detail) || T.working :
       (r.blocked || b === "unknown" || s.state === "error") && reason(r,s),
-    ready: ({d,text}) => prepareReview(d,text)});
+  });
   let priorLayout = null;
   const cardEl = (id) => [...root.querySelectorAll(".card")].find((c) => c.dataset.id === id);
   let said = "";
@@ -2252,7 +2301,7 @@
     if (prepare && (S.layout !== "agents" || !S.map.prepare || S.map.role !== d.v || !canPrepare(x.s) ||
       !briefText().trim() || briefText().length > MAX_REPLY)) return;
     reveal(d.id);
-    if (prepare) { S.map.prepare = false; chat.prepare({d,text:briefText()}); }
+    if (prepare) { S.map.prepare = false; prepareReview(d,briefText()); }
   }
   function toggle(id, on = !S.open.has(id)) {
     if (!on && S.map.focus === id) return backToMap();
@@ -2264,9 +2313,11 @@
     const list = view().near, s = list.find(x => x.s.id === d.id)?.s;
     if (!s || d.rev !== s.rev || (S.data.run ?? "") !== (d.run ?? "")) return;
     if (kind === "child" && !s.children.some(c => c.id === d.v && !c.linked && (c.chatKey || c.turns))) return;
+    if (kind === "child" && S.map.focus === s.id && chat.child === d.v) return chat.toggle("");
     if (kind === "peer") {
       const current = list.find(x => x.s.id === S.map.focus);
       if (!current || !chat.peers(current.s,list).some(x => x.s === s)) return;
+      if (current.s.id === s.id && !chat.child) return chat.toggle("");
     }
     if (!inExplorer()) { priorLayout = S.layout; S.layout = "map"; }
     reveal(s.id,kind === "child" ? d.v : null);
@@ -2345,10 +2396,12 @@
       // Cutting before pasting is still editing the same review. Clearing
       // the box after delivery, on the other hand, ends that review.
       if (!editing || !S.review.has(id)) {
-        delete S.draftRevs[id]; S.guided.delete(id); S.review.delete(id);
+        delete S.draftRevs[id]; S.draftScopes.delete(id); S.guided.delete(id); S.review.delete(id);
       }
     } else if (!S.drafts.get(id)) {
       S.draftRevs[id] ??= sigOf(sessionOf(id) ?? {});
+      const scope = draftScope(sessionOf(id));
+      if (scope) S.draftScopes.set(id,scope);
     }
     // Keep only an empty marker (never the cut text) through a tab reload.
     if (text || (editing && S.review.has(id))) S.drafts.set(id, text);
@@ -2986,7 +3039,7 @@
     dropLost: (d) => {
       if (!d.id) { delete record(here().e).lost; keepSaid(); render(); return focusRound(); }
       const rec = S.said[d.id], s = sessionOf(d.id);
-      if (s && recordOf(s)?.cardHow) S.said[d.id] = { sig: rec.sig, asks: rec.asks, lang: rec.lang, a: {}, cardHow: rec.cardHow };
+      if (s && recordOf(s)?.cardHow) S.said[d.id] = { scope:rec.scope, sig: rec.sig, asks: rec.asks, lang: rec.lang, a: {}, cardHow: rec.cardHow };
       else if (receiptOf(s)) delete S.said[d.id];
       else if (arr(s?.asks).length) delete rec.lost;
       else delete S.said[d.id];
@@ -3156,6 +3209,7 @@
     const first = !S.data;
     S.data = data; S.readAt = Date.now();
     if (liveMode) return syncLive(first);
+    if (!memoryOnly && !demoMode()) separateDrafts(data);
     if (S.map.leads.size || S.map.criteria.size) WaitdeckExplorer.prunePlan(S.map, data);
     if (!memoryOnly && !(first && data.demo && fromSampleMap())) checkNavigation(first);
     // Restore only the notice. The server still owns the receipt and no

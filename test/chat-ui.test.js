@@ -15,7 +15,7 @@ async function setup({demo=false, readOnly=false, source}={}) {
   rows.push({...rows[0],id:other,nativeId:"gallery-keys",title:"Gallery",lastText:"Can I use the gallery?",since:at});
   const w = { reads:[],run:"session",rows,write:!readOnly };
   w.state = () => {
-    const s = buildState({sessions:w.rows,adapters:[],now:time,repliesEnabled:w.write && !demo,demo,run:w.run});
+    const s = buildState({sessions:w.rows,adapters:[{id:"t3",name:"T3 Code",found:true}],now:time,repliesEnabled:w.write && !demo,demo,run:w.run});
     if (!demo) for (const x of s.sessions.filter(x=>x.harness==="t3")) {
       x.chatKey=id(x.nativeId+(w.suffix ?? ""));
       for (const c of x.children) c.chatKey=id(c.id.slice(3));
@@ -35,6 +35,7 @@ async function setup({demo=false, readOnly=false, source}={}) {
     if (path === "api/send") return {json:{result:"delivered"}};
     throw Error("Unexpected request");
   };
+  w.server=server;
   w.p=openPage(demo?{demo:w.state()}:{server});
   await settle();
   return w;
@@ -230,4 +231,140 @@ test("when a new message arrives away from the bottom the notice survives refres
   assert.equal(el.scrollTop,1400);
   assert.ok(p.act("chatJump").hasAttribute("hidden"));
   assert.equal(p.find(".reply textarea").value,"Next draft");
+});
+
+test("a previous project's draft is recovery-only on a reused ID, including reload",async ()=>{
+  for(const reload of [false,true]) {
+    const w=await setup();
+    let p=w.p;
+    p.press("mapOpen",main);await settle();
+    p.type(".reply textarea","Private to the previous folder");
+    w.suffix="moved";
+    if(reload) p=openPage({session:p.session,server:w.server});
+    else {await p.poll();p.press("mapBack")}
+    await settle();
+    assert.ok(p.press("mapOpen",main));await settle();
+    assert.equal(p.find(".reply textarea").value,"");
+    p.type(".reply textarea","");
+    p.key("Enter");
+    assert.equal(p.sent().length,0);
+    assert.ok(p.press("recovery"));
+    assert.equal(p.find(".recovery textarea").value,"Private to the previous folder");
+    assert.ok(p.find(".recovery textarea").hasAttribute("readonly"));
+  }
+});
+
+test("quick replies require an exact last question, including through the round shortcut",async ()=>{
+  const question="Should I send the preview today?";
+  const w=await setup(), {p}=w;
+  w.rows=w.rows.map(s=>s.id===main?{...s,lastText:question,asks:[]}:s);
+  await p.poll();
+  for(const last of [message("x","Should I print?"),{...message("x",question),cut:true},message("u",question,"user"),message("x",question)]) {
+    w.feed=key=>thread(key,[message("a",question),last]);
+    p.press("mapOpen",main); await settle();
+    if(last.role==="assistant" && !last.cut && last.text===question) assert.ok(p.act("inboxAnswer","yes"));
+    else {
+      assert.ok(!p.act("inboxAnswer")&&!p.act("round"));
+      p.key("a");
+      assert.ok(!p.find(".q"));
+    }
+    p.press("mapBack");
+  }
+  assert.equal(p.sent().length,0);
+});
+
+test("selecting the current thread twice leaves the scroll observer attached",async ()=>{
+  const w=await setup(), {p}=w;
+  p.press("mapOpen",main);await settle();
+  p.press("chatSwitch",main);await settle();
+  const el=p.find(".chat-scroll");
+  Object.assign(el,{scrollHeight:1400,clientHeight:250,scrollTop:137});
+  el.listeners.scroll();
+  w.feed=key=>thread(key,[message("new","Still here")]);
+  await p.poll();
+  assert.equal(el.scrollTop,137);
+  assert.ok(!p.act("chatJump").hasAttribute("hidden"));
+});
+
+test("a round note cannot follow an identical question into a different project",async()=>{
+  for (const inRound of [false,true]) {
+    const question="Should I send the preview today?";
+    const w=await setup({source:key=>thread(key,[message("last",question)])}),{p}=w;
+    w.rows=w.rows.map(s=>s.id===main?{...s,lastText:question}:s);
+    await p.poll();
+    p.press("mapOpen",main);await settle();
+    p.key("a");
+    assert.ok(p.find("#ra"));
+    p.type("#ra","Note for my previous project");
+    if (!inRound) p.press("leave");
+    w.suffix="new";
+    await p.poll(); await settle();
+    if (p.find("#ra")) p.press("leave");
+    p.press("mapBack");
+    p.press("mapOpen",main);await settle();
+    p.key("a");
+    assert.equal(p.find("#ra").value,"");
+    p.press("leave"); p.press("mapBack");
+    assert.ok(p.press("recovery"));
+    assert.equal(p.find(".recovery textarea").value,"Note for my previous project");
+    assert.equal(p.sent().length,0);
+  }
+});
+
+test("restarting the reader on the same thread keeps my draft but no transient reader key",async()=>{
+  const w=await setup(), orig=w.state;
+  w.state=()=>{
+    const s=orig();
+    s.sessions.find(t=>t.id===main).chatScope="stable-opaque-address";
+    return s;
+  };
+  await w.p.poll();
+  w.p.press("mapOpen",main);await settle();
+  w.p.type(".reply textarea","Only this project");
+  w.suffix="new";w.run="restart";
+  const p=openPage({session:w.p.session,server:w.server});
+  await settle();
+  p.press("mapOpen",main);await settle();
+  assert.equal(p.find(".reply textarea").value,"Only this project");
+  assert.doesNotMatch(p.session.getItem("waitdeck.drafts"),/checkout____/);
+  assert.equal(p.sent().length,0);
+});
+
+test("scrolling back disables the latest quick reply until I return to its question",async()=>{
+  const question="Should I send the preview today?";
+  const w=await setup({source:key=>thread(key,[message("old","Should I delete all the photos?"),message("x",question)])});
+  const {p}=w;
+  w.rows=w.rows.map(s=>s.id===main?{...s,lastText:question}:s);
+  await p.poll();
+  p.press("mapOpen",main);await settle();
+  const el=p.find(".chat-scroll");
+  Object.assign(el,{scrollHeight:1400,clientHeight:250,scrollTop:137});
+  el.listeners.scroll();
+  assert.ok(p.act("inboxAnswer","yes").hasAttribute("disabled"));
+  assert.ok(!p.act("chatJump").hasAttribute("hidden"));
+  p.key("a");
+  assert.ok(!p.find("#ra"));
+  p.wait(600);
+  p.press("inboxAnswer","yes");await settle();
+  assert.equal(p.sent().length,0);
+  p.press("chatJump");
+  assert.ok(!p.act("inboxAnswer","yes").hasAttribute("disabled"));
+  assert.equal(el.scrollTop,1400);
+});
+
+test("a stale draft matching my latest message warns about a possible duplicate without dropping text",async()=>{
+  const w=await setup(), {p}=w;
+  p.press("mapOpen",main);await settle();
+  const text="Please print A4.";
+  p.type(".reply textarea",text);
+  w.rows=w.rows.map(s=>s.id===main?{...s,lastText:"Printed."}:s);
+  w.feed=key=>thread(key,[message("mine",text,"user"),message("done","Printed.")]);
+  await p.poll();await settle();
+  assert.match(p.find(".reply").textContent,/matches your last message/i);
+  assert.equal(p.find(".reply textarea").value,text);
+  p.key("Enter");
+  await settle();
+  assert.equal(p.sent().length,0);
+  p.type(".reply textarea","A3 instead.");
+  assert.doesNotMatch(p.find(".reply").textContent,/matches your last message/i);
 });

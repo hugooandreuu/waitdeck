@@ -9,15 +9,17 @@ const now = Date.parse("2026-12-30T12:00:00Z"), parent="t3:checkout", other="t3:
 const task = "Inspect the shipping note and list discrepancies.";
 const tag = "Waitdeck-09af09af09af09af";
 const editor = "[data-act=workerText]";
-async function open({enabled=true,demo=false,answer,options={}}={}) {
+async function open({enabled=true,demo=false,answer,options={},chat}={}) {
   const view = buildState({now,sessions:demoWorkspace(now).filter(s=>[parent,other].includes(s.id)||s.parentId===parent),
     adapters:[],run:"sessionABCDE",demo,repliesEnabled:!demo});
   view.subagentsEnabled=enabled&&!demo;
+  if(chat) view.sessions.find(s=>s.id===parent).chatKey="example-chat";
   if (view.subagentsEnabled) for (const s of view.sessions) s.launch = {key:"fingerprint"+s.id,root:s.cwd,model:s.model};
   const calls = [], copies=[], local=storage(), session=storage();
   local.setItem("waitdeck.lang",JSON.stringify("es"));
   const page = openPage({local,session,confirm:()=>true,clipboard:text=>copies.push(text),server:async (path,body)=>{
     if (path==="api/state") return {json:view};
+    if (path==="api/chat" && chat) return chat();
     calls.push({path,body});
     if (path==="api/subagent/prepare") {
       const s = view.sessions.find(s=>s.id===body.id);
@@ -304,5 +306,21 @@ test("reload can show a native request receipt but never a launch or a resend",a
       assert.ok(!reloaded.find(".agent-receipt"));
     }
     assert.deepEqual(calls,[]);
+  }
+});
+
+test("native delegation retains the editable brief through a slow or failed first chat read",async()=>{
+  for (const fail of [false,true]) {
+    let count=0, finish;
+    const valid={json:{key:"example-chat",messages:[{role:"assistant",id:"m",text:"Hola"}]}};
+    const {p,calls}=await open({chat:()=>count++ ? valid : new Promise(r=>finish=r)});
+    choose(p);
+    p.type(editor,task);p.press("workerNative");
+    assert.ok(!p.find(".reply .send"));
+    finish(fail?{status:503}:valid);await settle();
+    if(fail){assert.ok(p.press("chatRetry"));await settle()}
+    assert.ok(p.find("[data-act=draft]").value.endsWith(task));
+    assert.deepEqual(calls,[]);
+    assert.deepEqual(p.sent(),[]);
   }
 });

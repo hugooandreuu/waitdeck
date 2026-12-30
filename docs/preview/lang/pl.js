@@ -15,6 +15,7 @@ globalThis.WAITDECK_I18N.pl = (() => {
     newer: "Następne wiadomości",
     latest: "Przejdź do najnowszej",
     fresh: "Nowe wiadomości",
+    repeated: "Ta wersja robocza jest taka sama jak Twoja ostatnia wiadomość. Sprawdź czat przed ponownym wysłaniem.",
     past: "Czytasz starsze wiadomości.",
     cut: "Otwórz T3, aby przeczytać resztę tej wiadomości.",
     loading: "Wczytywanie wiadomości…",

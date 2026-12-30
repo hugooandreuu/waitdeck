@@ -10,6 +10,7 @@ globalThis.WAITDECK_I18N.zh = {
     newer: "后续消息",
     latest: "跳到最新消息",
     fresh: "新消息",
+    repeated: "此草稿与你上一条消息相同。再次发送前请先查看对话。",
     past: "你正在查看较早的消息。",
     cut: "请打开 T3 查看此消息的剩余内容。",
     loading: "正在读取消息…",

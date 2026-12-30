@@ -10,6 +10,7 @@ globalThis.WAITDECK_I18N.sv = {
     newer: "Nästa meddelanden",
     latest: "Till senaste meddelandet",
     fresh: "Nya meddelanden",
+    repeated: "Utkastet är likadant som ditt senaste meddelande. Kontrollera chatten innan du skickar det igen.",
     past: "Du läser äldre meddelanden.",
     cut: "Öppna T3 för att läsa resten av meddelandet.",
     loading: "Läser meddelanden…",

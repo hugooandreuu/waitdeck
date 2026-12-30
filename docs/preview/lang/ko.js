@@ -10,6 +10,7 @@ globalThis.WAITDECK_I18N.ko = {
     newer: "다음 메시지",
     latest: "최신 메시지로",
     fresh: "새 메시지",
+    repeated: "이 초안은 내가 마지막으로 보낸 메시지와 같습니다. 다시 보내기 전에 대화를 확인하세요.",
     past: "이전 메시지를 보고 있습니다.",
     cut: "나머지 내용은 T3에서 확인하세요.",
     loading: "메시지 읽는 중…",

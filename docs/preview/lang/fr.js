@@ -10,6 +10,7 @@ globalThis.WAITDECK_I18N.fr = {
     newer: "Messages suivants",
     latest: "Aller au dernier message",
     fresh: "Nouveaux messages",
+    repeated: "Ce brouillon correspond à votre dernier message. Vérifiez la discussion avant de le renvoyer.",
     past: "Vous consultez des messages plus anciens.",
     cut: "Ouvrez T3 pour lire la suite du message.",
     loading: "Lecture des messages…",

@@ -1,14 +1,13 @@
 // The inbox owns destinations, drafts, receipts and sends. This reader owns
 // one visible page, in memory. It never uses a title as a conversation ID.
 globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, format, appName, reason,
-  helperStatus, target, toApp, details, compose, activity, ready}) {
-  let child = null, panel = "", current = null, pending = null, showing = false, selected = null;
+  helperStatus, target, toApp, details, compose, activity}) {
+  let child = null, panel = "", current = null, showing = false, selected = null;
 
   function forget() {
     current?.controller?.abort();
     current?.observer?.disconnect();
     current = null;
-    pending = null;
   }
 
   function choose(id = null) {
@@ -85,21 +84,34 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
       if (current !== p || controller !== p.controller) return;
       p.failed = true;
       p.data = null;
-      pending = null;
     }
     p.controller = null;
     if (!p.failed && p.rev !== rev) p.seen = null;
     render();
-    if (p === current && pending && canAct()) {
-      const d = pending;
-      pending = null;
-      ready(d);
-    }
   }
 
   function canAct() {
     return !child && !!current && !current.history.length && !!current.data && !current.failed && !current.unread &&
       (!current.key || current.loaded === current.rev);
+  }
+
+  // A poll of the summary and a read of the history are distinct snapshots.
+  // Never attach a yes/no or the round to a different or incomplete turn.
+  function matchesLast() {
+    if (!canAct()) return false;
+    const {key,subject,data} = current;
+    if (!key) return true;
+    const last = data.messages.at(-1);
+    return last?.role === "assistant" && !last.cut && !last.queued && last.text === subject.lastText &&
+      (!subject.chatLast || subject.chatLast === last.id);
+  }
+
+  // Only warn about the last visible message from this user. Matching text
+  // in another tab is not a receipt and must never discard someone's draft.
+  function repeats(id,text) {
+    if (!current?.key || child || !current.data || current.subject.id !== id || current.history.length) return false;
+    const mine = current.data.messages.findLast(m => m.role === "user");
+    return mine && !mine.cut && mine.text.trim() === text.trim();
   }
 
   function move(direction) {
@@ -115,7 +127,6 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
     p.unread = false;
     p.failed = false;
     p.controller = p.etag = p.data = p.seen = null;
-    pending = null;
     render();
     root.querySelector(".chat-scroll")?.focus({preventScroll:true});
   }
@@ -153,13 +164,19 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
   }
 
   function watchScroll(p, el) {
-    if (el._tracking) return;
-    el._tracking = true;
-    el.addEventListener("scroll", () => {
+    if (el._tracking?.page === p) return;
+    if (el._tracking) el.removeEventListener?.("scroll",el._tracking.listen);
+    p.observer?.disconnect();
+    const listen = () => {
       if (p !== current || !el.clientHeight || p.history.length) return;
-      p.follow = nearEnd(el);
-      if (p.follow && p.unread) { p.unread = false; render(); }
-    }, {passive:true});
+      const follow = nearEnd(el);
+      if (follow === p.follow) return;
+      p.follow = follow;
+      if (follow) p.unread = false;
+      render();
+    };
+    el._tracking = {page:p, listen};
+    el.addEventListener("scroll", listen, {passive:true});
     // The soft keyboard, a taller composer and rotating a phone all change
     // the available height independently of the polling clock.
     if (typeof ResizeObserver === "function") {
@@ -254,15 +271,15 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
               p.data ? h("div.chat-body",{k:"chat-body"}) :
                 h("p.chat-info",{role:"status"},p.failed ? L.lost : L.loading,
                   p.failed && p.key && button("chatRetry",null,L.retry))),
-            !past && h("div.chat-jump-slot",{"aria-live":"polite"},button("chatJump",{k:"jump",class:"chat-jump",hidden:!p.unread},"↓ ", L.fresh)),
+            !past && h("div.chat-jump-slot",{"aria-live":"polite"},button("chatJump",{k:"jump",class:"chat-jump",hidden:p.follow || !p.data},"↓ ",p.unread ? L.fresh : L.latest)),
             !past && note && h("div.chat-state",{role:"status",class:subject?.state==="working" ? "busy" : ""},note),
             past ? h("footer.chat-past",null,L.past,button("chatLatest",null,L.latest," ↓")) :
               child ? h("footer.chat-past",null,L.child,button("chatParent",null,"← ",L.parent)) :
               p.data && compose(x)))));
   }
 
-  return {choose, canAct, view, sync, move, jump, peers, begin(){showing = false;},
+  return {choose, canAct, matchesLast, repeats, canAnswer: () => matchesLast() && current.follow,
+    view, sync, move, jump, peers, begin(){showing = false;},
     get child(){return child;}, get panel(){return panel;},
-    toggle(name) {panel = panel === name ? "" : name; render();},
-    prepare(d) {if (canAct()) ready(d); else if (current && !child) pending = d;}};
+    toggle(name) {panel = panel === name ? "" : name; render();}};
 };

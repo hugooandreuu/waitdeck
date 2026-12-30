@@ -10,6 +10,7 @@ globalThis.WAITDECK_I18N["pt-BR"] = {
     newer: "Próximas mensagens",
     latest: "Ir para a última mensagem",
     fresh: "Novas mensagens",
+    repeated: "Este rascunho é igual à sua última mensagem. Confira a conversa antes de enviar de novo.",
     past: "Você está lendo mensagens anteriores.",
     cut: "Abra o T3 para ler o restante da mensagem.",
     loading: "Lendo mensagens…",
