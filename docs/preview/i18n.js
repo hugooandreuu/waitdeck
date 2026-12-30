@@ -37,6 +37,7 @@
       compare: "Compare two ways to solve the task below. Recommend one and explain its cost, risk and test. Do not change anything or launch more agents.",
       noNative: "Remove delegate_task from the task. Asking the main thread adds it for you.",
       badRef: "The review reference does not match this change. Remove it or open a new review from the map.",
+      routes: "New subagent opens a separate T3 thread linked here. Ask the main thread lets the original agent delegate in T3.",
     },
     explorer: {
       trace: {
@@ -698,6 +699,7 @@
       compare: "Compara dos formas de resolver la tarea que indico a continuación. Recomienda una y explica su coste, riesgo y prueba. No hagas cambios ni lances más agentes.",
       noNative: "Quita la instrucción delegate_task. Se añade al pedírselo al principal.",
       badRef: "La referencia de revisión no coincide con este cambio. Quítala o prepara otra revisión desde el mapa.",
+      routes: "«Nuevo subagente» abre un hilo aparte y lo vincula aquí. «Pedirlo al principal» deja que el agente original delegue dentro de T3.",
     },
     explorer: {
       trace: {

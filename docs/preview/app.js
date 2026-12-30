@@ -675,7 +675,8 @@
     return h("p.steps", null, h("span.boxes", { "aria-hidden": "true" }, s.tasks.map((t) => h("i", { class: t.status }))), h("span", null, T.steps(done, s.tasks.length)), cur.length > 0 && h("span.cur", null, T.stepNow(cur.join(", "))));
   }
 
-  const helperStatus = c => [c.model, (T.childState[c.state] ?? T.childState.unknown)(ago(c.since))].filter(Boolean).join(", ");
+  const helperStatus = c => [c.model, c.linkedPending ? T.reason.pendingSteer :
+    (T.childState[c.state] ?? T.childState.unknown)(ago(c.since))].filter(Boolean).join(", ");
   const unnamedHelpers = s => h("p.agent-unnamed", null, T.subagents(s.activeHelpers), " · ", T.explorer.unnamed);
   const sharedFile = s => s.coach?.collisions?.some(key => !isMuted(key));
   // The team view uses only the inbox snapshot. A helper has no independent reply target.

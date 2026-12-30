@@ -34,6 +34,7 @@ globalThis.WAITDECK_I18N["pt-BR"] = {
     compare: "Compare duas formas de resolver a tarefa abaixo. Recomende uma e explique custo, risco e teste. Não altere nada nem inicie outros agentes.",
     noNative: "Retire delegate_task da tarefa. O comando é incluído ao pedir à conversa principal.",
     badRef: "A referência da revisão não corresponde à alteração. Remova a referência ou prepare outra revisão no mapa.",
+    routes: "Um novo subagente abre uma conversa separada e a vincula aqui. Você também pode pedir ao agente da conversa principal que delegue pelo T3.",
   },
   explorer: {
     trace: {

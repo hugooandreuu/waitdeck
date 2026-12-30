@@ -34,6 +34,7 @@ globalThis.WAITDECK_I18N.de = {
     compare: "Vergleiche zwei Wege für die folgende Aufgabe. Empfiehl einen und erkläre Kosten, Risiko und Test. Ändere nichts und starte keine weiteren Agenten.",
     noNative: "Entferne delegate_task aus dem Auftrag. Bei einer Anfrage an den Hauptthread wird es automatisch ergänzt.",
     badRef: "Die Prüfkennung passt nicht zur Änderung. Entferne sie oder starte eine neue Prüfung über die Karte.",
+    routes: "„Neuer Subagent“ öffnet einen eigenen T3-Thread und verknüpft ihn hier. Im Hauptthread kann der ursprüngliche Agent den Auftrag selbst delegieren.",
   },
   explorer: {
     trace: {

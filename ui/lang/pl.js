@@ -39,6 +39,7 @@ globalThis.WAITDECK_I18N.pl = (() => {
       compare: "Porównaj dwa rozwiązania poniższego zadania. Zaproponuj jedno, opisz koszt, ryzyko i test. Nie wprowadzaj zmian ani nie uruchamiaj kolejnych agentów.",
       noNative: "Usuń delegate_task z treści. Polecenie zostanie dodane przy wysyłaniu prośby do głównego wątku.",
       badRef: "Identyfikator przeglądu nie pasuje do tej zmiany. Usuń go lub przygotuj nowy przegląd na mapie.",
+      routes: "Nowy podagent otwiera osobny wątek i łączy go tutaj. Możesz też poprosić agenta z głównego wątku o delegowanie zadania w T3.",
     },
     explorer: {
       trace: {

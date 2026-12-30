@@ -34,6 +34,7 @@ globalThis.WAITDECK_I18N.fr = {
     compare: "Compare deux approches pour la tâche ci-dessous. Recommande-en une et explique le coût, le risque et le test. Ne modifie rien et ne lance pas d’autres agents.",
     noNative: "Retirez delegate_task de la tâche. La demande au fil principal l’ajoute automatiquement.",
     badRef: "La référence de vérification ne correspond pas à cette modification. Retirez-la ou préparez une autre vérification depuis la carte.",
+    routes: "« Nouveau sous-agent » ouvre un fil distinct lié ici. Vous pouvez aussi demander à l’agent du fil principal de déléguer dans T3.",
   },
   explorer: {
     trace: {

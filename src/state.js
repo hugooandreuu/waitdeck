@@ -102,7 +102,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
       const indirect = linked.flatMap(w => helpers.get(w.id) ?? []);
       const busy = c => !c.closed && (c.queued || c.stopped || c.pendingSteer || c.place?.activeHelpers ||
         !["done","error"].includes(c.state));
-      const workerBusy = linked.some(busy) || indirect.some(busy);
+      const activeLinks = new Set(linked.filter(w => busy(w) || helpers.get(w.id)?.some(busy)).map(w => w.id));
       // Only a worker whose identity and checkout we matched can report
       // on the source. Its own children still contribute edit evidence.
       const team = indirect.length ? all.concat(indirect.map(c => ({...c,reports:[]}))) : all;
@@ -121,7 +121,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
       return {
         ...s,
         ...(links?.byWorker.has(s.id) && { workerOf:links.byWorker.get(s.id) }),
-        ...(workerBusy && { workerBusy:true }),
+        ...(activeLinks.size && { workerBusy:true }),
         ...(nav && { nav }),
         ...(activeHelpers > 0 && { activeHelpers }),
         coach: observed(session, advice, now, team),
@@ -133,6 +133,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
         children: mine.map(({ id, title, state, model, since, parentId, tasks }) => ({
           id, title, state, model, since,
           ...(links?.byWorker.has(id) && { linked:true }),
+          ...(state === "done" && activeLinks.has(id) && { linkedPending:true }),
           ...(family.has(parentId) && { parentId }),
           ...(parentId !== s.id && !family.has(parentId) && { indirect: true }),
           ...(tasks?.length && { progress: { done: tasks.filter(t => t.status === "completed").length, total: tasks.length } }),

@@ -34,6 +34,7 @@ globalThis.WAITDECK_I18N.sv = {
     compare: "Jämför två sätt att lösa uppgiften nedan. Rekommendera ett och beskriv kostnad, risk och test. Ändra inget och starta inga fler agenter.",
     noNative: "Ta bort delegate_task ur uppdraget. Det läggs till när du ber huvudtråden om hjälp.",
     badRef: "Granskningsreferensen matchar inte ändringen. Ta bort den eller förbered en ny granskning från kartan.",
+    routes: "En ny underagent öppnar en separat tråd som länkas hit. Du kan också be agenten i huvudtråden att delegera i T3.",
   },
   explorer: {
     trace: {

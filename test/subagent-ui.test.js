@@ -264,3 +264,20 @@ test("a trace review needs context before launching and can get it from the visi
   assert.ok(p.press("workerPrepare")); await settle();
   assert.equal(calls[0].body.text,p.find(".worker-preview").textContent);
 });
+
+test("a linked thread with outstanding work stays visible as pending and cannot start another delegation",async()=>{
+  const {p,view,s,calls}=await open();
+  s.children=[{id:"t3:worker",title:"Audit poster",linked:true,linkedPending:true,state:"done",since:s.since}];
+  s.workerBusy=true;
+  view.sessions=[s];
+  await p.poll();
+  p.press("layout","agents");
+  assert.match(p.text(),/Necesitan atención/);
+  assert.match(p.text(),/Pendiente en T3 Code/);
+  assert.doesNotMatch(p.text(),/Terminadas/);
+  assert.match(p.find(".map-guide").textContent,/hilo aparte/);
+  assert.match(p.find(".map-guide").textContent,/principal/);
+  p.press("workerNew");
+  assert.ok(!p.act("workerPick",parent));
+  assert.deepEqual(calls,[]);
+});

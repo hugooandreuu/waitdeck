@@ -3,7 +3,7 @@
 globalThis.WaitdeckExplorer = (() => {
   const layouts = new Set(["map", "questions", "agents"]);
   const blocked = c => c.state === "waiting_permission" || c.state === "waiting_input";
-  const issue = c => blocked(c) || c.state === "error";
+  const issue = c => blocked(c) || c.linkedPending || c.state === "error";
   const rank = c => blocked(c) ? 0 : c.state === "error" ? 1 : c.state === "working" ? 2 : 3;
   const order = (a, b) => rank(a) - rank(b);
   const recent = x => Date.parse(x.r.since ?? x.s.since ?? x.s.lastActivityAt) || 0;
@@ -394,7 +394,7 @@ globalThis.WaitdeckExplorer = (() => {
         h("div.map-heading", null, h("h2", null, L.agents, h("span", null, agents)),
           h("div.worker-buttons",null,button("mapBrief", {class:ctx.workerMode ? "worker-parent" : "map-action",
             "aria-expanded":String(M.prepare)}, M.prepare ? L.back : ctx.workerMode && !S.data.demo ? T.worker.native : L.prepare),newWorker())),
-        h("p.map-guide", null, L.about),
+        h("p.map-guide", null, ctx.workerMode && !S.data.demo ? T.worker.routes : L.about),
         !ctx.workerMode && list.some(x=>x.s.harness==="t3") && h("p.map-guide",null,T.worker.enable),
         uncertainStarts.map(({s})=>ctx.workerReceipt(s,true)),
         M.prepare && h("section.agent-picker", {k: "brief"},

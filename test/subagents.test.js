@@ -383,6 +383,9 @@ test("a new turn on the source cannot launch again while a linked team has queue
     assert.equal((await request()).code,409,"the native request also checks before a poll: "+kind);
     const blocked=await root();
     assert.equal(blocked.workerBusy,true,kind);
+    const child=blocked.children.find(x=>x.id==="t3:"+WORK);
+    if (kind==="counter") assert.equal(child.state,"working");
+    else assert.equal(child.linkedPending,true,kind);
     assert.ok(!blocked.launch?.key,kind);
     assert.equal((await d.launch(prepared)).code,409,kind);
     assert.equal(f.calls.length,1);
