@@ -428,3 +428,25 @@ test("an older message becoming private in the same commit as an append never su
   assert.deepEqual(frame.page,await (await chat(key)).json());
   assert.deepEqual(frame.page.messages.map(m=>m.text),["El sábado a las 9"]);
 });
+
+test("an unanswered turn and a queued prompt each bind the inbox to the visible tail, including an empty chat",async t=>{
+  const {root,chat,msg,insert,db,env}=await fixture(t);
+  db.exec("PRAGMA journal_mode=WAL");
+  let now=env.now();
+  env.now=()=>now;
+  const empty=await root();
+  assert.equal(empty.chatTail,null);
+  msg(main,"visible",1,"user","Prueba");
+  msg(main,"private",2,"assistant","Nota",{visibility:"hidden"});
+  now+=3000;
+  const s=await root();
+  const a=await (await chat(s.chatKey)).json();
+  assert.equal(a.messages.at(-1).role,"user");
+  assert.equal(s.chatTail,a.messages.at(-1).id);
+  insert(P+"runs",main,"r2",2,"queued",at(9),null,plain("later"));
+  msg(main,"later",10,"user","Nueva petición",{},"r2");
+  now+=3000;
+  const q=await root(), b=await (await chat(q.chatKey)).json();
+  assert.equal(q.chatTail,b.messages.at(-1).id);
+  assert.notEqual(q.chatTail,s.chatTail);
+});

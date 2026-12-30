@@ -201,10 +201,12 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
   const undone = new Set(runs.filter((entry) => entry.status === "rolled_back").map((entry) => entry.run_id));
   const queuedRuns = new Set(runs.filter(entry => entry.status === "queued").map(entry => entry.run_id));
   const said = [];
-  let lastMessageAt = null;
+  let lastMessageAt = null, tail = null;
   for (const message of queries.messages.iterate(tid)) {
     if (undone.has(message.run_id)) continue;
     if (message.role === "user") {
+      message.prompt = chatMessage(message,tid,parentId)?.text;
+      if (message.prompt) tail = message;
       messages.set(message.message_id, message);
       if (message.run_id) requestsByRun.set(message.run_id, requestsByRun.has(message.run_id) ? null : message.message_id);
     }
@@ -214,7 +216,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
         // would put a quick reply under a different question.
         message.text = "";
         message.hidden = true;
-      }
+      } else tail = message;
       said.push(message);
       lastMessageAt = iso(message.created_at);
       answers.set(message.run_id, message);
@@ -229,7 +231,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     if (entry.status === "queued" || undone.has(entry.run_id) || handedOver(entry, i, runs)) continue;
     latest = entry;
     const message = messages.get(entry.message_id);
-    const asked = message ? clean(chatMessage(message,tid,parentId)?.text ?? "") : "";
+    const asked = clean(message?.prompt ?? "");
     if (!turns.length || (message?.author === "user" && separateTurn(asked))) {
       turns.push({ asked: cut(asked || row.title, 1500), startedAt: iso(entry.requested_at) ?? createdAt, answer: "" });
     }
@@ -352,6 +354,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     // The inbox derives navigation and an active count, never the whole place.
     place: {
       chatStamp: stamp, chatProject: row.project_id ?? p.projectId ?? null,
+      chatTail: tail ? {message_id:tail.message_id,n:tail.n} : null,
       chatLast: last && !overtaken && !last.hidden ? {message_id:last.message_id,n:last.n} : null,
       activeHelpers: !silent && !closed ? activeSubs.n : 0,
       environmentId: environment || null, projectId: row.project_id ?? null, projectName: project?.title ?? null,

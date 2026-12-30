@@ -103,11 +103,12 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
     // The first complete frame may already belong to a newer turn than
     // the inbox. Even an identical question can have a different message ID.
     const last = p.data.messages.at(-1), s = p.subject;
-    const aligned = !s.chatLast || s.state === "working" || (last?.role === "assistant" &&
+    const sameTail = s.chatTail === undefined || s.chatTail === (last?.id ?? null);
+    const sameAnswer = !s.chatLast || (s.queued && last?.queued) || (last?.role === "assistant" &&
       s.chatLast === last.id && !last.queued && (last.cut
         ? s.lastText?.length === 20_000 && s.lastText.startsWith(last.text.slice(0,-1))
         : last.text === s.lastText));
-    p.loaded = aligned ? rev : null;
+    p.loaded = s.state === "working" || (sameTail && sameAnswer) ? rev : null;
   }
 
   // Never run the whole inbox, editor, and older Markdown through the renderer

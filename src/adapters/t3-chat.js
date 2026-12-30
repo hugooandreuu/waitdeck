@@ -40,6 +40,10 @@ export function registerChats(state, sessions) {
           entry.chatScope = digest("draft",scope);
           const last = owner.place.chatLast;
           if (last) entry.chatLast = digest(entry.chatKey,last.message_id,last.n);
+          // A turn may have no answer yet. It still has a visible end, even
+          // if that end is a queued prompt or the conversation is empty.
+          const tail = owner.place.chatTail;
+          entry.chatTail = tail ? digest(entry.chatKey,tail.message_id,tail.n) : null;
         }
         sources.set(entry.chatKey,chain);
         break;

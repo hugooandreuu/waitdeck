@@ -715,3 +715,22 @@ test("a complete first frame for a different answer cannot enable sending or del
     assert.deepEqual(p.sent(),[]);
   }
 });
+
+test("a first answer or another user's message cannot use an unanswered inbox turn",async()=>{
+  for (const [tail,role] of [[null,"assistant"],["q1","assistant"],["q1","user"]]) {
+    const w=await setup({source:key=>thread(key,[message("next","Otro mensaje",role)])}),{p}=w;
+    const state=w.state;
+    w.state=()=>{
+      const next=state(), s=next.sessions.find(s=>s.id===main);
+      s.lastText="";
+      s.chatTail=tail;
+      return next;
+    };
+    await p.poll();
+    p.press("mapOpen",main);await settle();
+    p.type(".reply textarea","My draft");
+    p.key("Enter");await settle();
+    assert.equal(p.sent().length,0);
+    assert.ok(p.find(".reply .send").hasAttribute("disabled"));
+  }
+});
