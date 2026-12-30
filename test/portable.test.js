@@ -19,9 +19,10 @@ function installation(t) {
 }
 
 const chat = ["src/adapters/t3-chat.js", "ui/chat.js", "ui/chat.css"];
-for (const missing of [[], ["src/subagents.js"], ["src/subagents.js", "src/core/trace.js"],
+const past = [[], ["src/subagents.js"], ["src/subagents.js", "src/core/trace.js"],
   ["src/subagents.js", "src/core/trace.js", "ui/explorer.css", "ui/explorer.js"],
-  ["src/subagents.js", "src/core/trace.js", "ui/explorer.css", "ui/explorer.js", "src/start.js", "ui/first.css", "ui/first.js"]].map(items => [...chat, ...items])) {
+  ["src/subagents.js", "src/core/trace.js", "ui/explorer.css", "ui/explorer.js", "src/start.js", "ui/first.css", "ui/first.js"]];
+for (const missing of [[], ...past.map(items => [...chat, ...items])].map(items => ["src/chat-stream.js", ...items])) {
 test(`rollback recognises a previous inventory without ${missing.length} files and refuses foreign files`, t => {
   const { target, run } = installation(t);
   const marker = join(target, ".waitdeck-portable"), old = JSON.parse(readFileSync(marker, "utf8"));

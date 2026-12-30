@@ -106,6 +106,8 @@ function threadCommand(env, executable, verb, args, input) {
     {...options,cwd:binPath(env),windowsVerbatimArguments:true});
 }
 
+const identityOf = (file, {ino,dev,birthtimeMs}, resting) => [file,ino,dev,birthtimeMs,resting].join(":");
+
 function releaseSnapshot(env) {
   const cached = snapshots.get(env);
   if (!cached) return;
@@ -448,6 +450,26 @@ export default {
       return readChatPage(db, environmentId(file), chain, key, before);
     } finally { db.close(); }
   },
+  close: releaseSnapshot,
+  // Share the inbox's read-only WAL connection. No new file watcher, client or
+  // open transaction between ticks. An idle database stays immutable.
+  followChat(env, chain, key) {
+    const file = dbPath(env), source = snapshots.get(env);
+    if (!source?.db || !existsSync(file+"-wal")) return;
+    const { db } = source;
+    const version = db.prepare("PRAGMA data_version");
+    let last = version.get().data_version;
+    return () => {
+      if (source !== snapshots.get(env)) return false; // a fresh inbox replaced our reader
+      if (source.identity !== identityOf(file,statSync(file),atRest(file))) return null;
+      const n = version.get().data_version;
+      if (n === last) return;
+      last = n;
+      db.exec("BEGIN");
+      try { return readChatPage(db,environmentId(file),chain,key); }
+      finally { db.exec("ROLLBACK"); }
+    };
+  },
   async listFresh(env) {
     releaseSnapshot(env);
     return this.list(env);
@@ -456,8 +478,8 @@ export default {
     const file = dbPath(env);
     if (!existsSync(file)) { releaseSnapshot(env); return []; }
     try {
-      const { ino, dev, birthtimeMs, mtimeMs, size } = statSync(file), resting = atRest(file);
-      const identity = [file, ino, dev, birthtimeMs, resting].join(":");
+      const stat = statSync(file), { mtimeMs, size } = stat, resting = atRest(file);
+      const identity = identityOf(file,stat,resting);
       let cached = snapshots.get(env);
       if (cached?.identity !== identity) {
         releaseSnapshot(env);

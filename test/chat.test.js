@@ -43,7 +43,10 @@ async function fixture(t, options = {}) {
   const app = createWaitdeck({adapters:[t3],env,...options});
   const url = await app.listen(0);
   t.after(async () => {
-    app.server.close();
+    await new Promise(resolve => {
+      app.server.close(resolve);
+      app.server.closeAllConnections();
+    });
     db.close();
     await rm(box.home, { recursive:true, force:true, maxRetries:3 });
   });
@@ -248,4 +251,134 @@ test("contradictory project identifiers never enable a new chat or quick reply",
   assert.equal((await get()).sessions.find(x=>x.id==="t3:"+other).reply,"now");
   assert.ok(!s.chatKey);
   assert.equal(s.reply,"none");
+});
+
+// Read complete records even when one network chunk contains several frames.
+const follow = {Accept:"application/x-ndjson"};
+async function frames(t, response) {
+  assert.equal(response.status,200);
+  assert.match(response.headers.get("content-type"),/^application\/x-ndjson\b/);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  t.after(() => reader.cancel().catch(()=>{}));
+  let buffered="";
+  return async () => {
+    while (!buffered.includes("\n")) {
+      const part=await reader.read();
+      if (part.done) return null;
+      buffered+=part.value;
+    }
+    const at=buffered.indexOf("\n");
+    const result=JSON.parse(buffered.slice(0,at));
+    buffered=buffered.slice(at+1);
+    return result;
+  };
+}
+
+async function writing(t) {
+  const x=await fixture(t);
+  x.db.exec("PRAGMA journal_mode=WAL; UPDATE "+P+"runs SET status='running',completed_at=NULL");
+  x.msg(main,"q",1,"user","¿Qué hora pone?");
+  x.msg(main,"a",2,"assistant","El sábado",{streaming:true});
+  const update=x.db.prepare("UPDATE "+P+"messages SET payload_json=? WHERE thread_id=? AND message_id=?");
+  const change=(text,extra={})=>update.run(JSON.stringify({createdBy:"agent",text,streaming:true,...extra}),main,"a");
+  const s=await x.root();
+  return {...x,s,key:s.chatKey,change};
+}
+
+test("a foreground T3 reader follows commits, appends exact Unicode once and reconciles rewrites and the final text",async t=>{
+  const {chat,key,db,msg,change}=await writing(t);
+  const next=await frames(t,await chat(key,null,follow));
+  const first=await next(), last=first.page.messages.at(-1);
+  assert.equal(first.key,key);
+  assert.equal(first.page.key,key);
+  assert.equal(last.text,"El sábado");
+  assert.equal(last.streaming,true);
+  db.exec("BEGIN");
+  change("El sábado aún no es público");
+  msg(other,"unrelated",3,"assistant","Otro hilo");
+  msg(main,"internal",4,"assistant","nota interna",{visibility:"hidden"});
+  change("El sábado a las 🕘\n**nueve**");
+  db.exec("COMMIT");
+  const delta=await next();
+  assert.deepEqual(delta,{key,etag:delta.etag,id:last.id,add:" a las 🕘\n**nueve**"});
+  assert.notEqual(delta.etag,first.etag);
+  const same=await chat(key,null,{"If-None-Match":delta.etag});
+  assert.equal(same.status,304);
+  change("El domingo a las 9");
+  const fix=await next();
+  assert.deepEqual(fix.page.messages.map(m=>m.text),["¿Qué hora pone?","El domingo a las 9"]);
+  change("El domingo a las 9.",{streaming:false});
+  const end=await next();
+  assert.equal(end.page.messages.at(-1).streaming,undefined);
+  assert.equal(end.page.messages.at(-1).text,"El domingo a las 9.");
+  assert.deepEqual(end.page,await (await chat(key)).json());
+  assert.equal(db.prepare("PRAGMA wal_checkpoint(PASSIVE)").get().busy,0);
+});
+
+test("a follow has the same authorization as a page and cannot carry old or hidden text across a change of destination",async t=>{
+  const {s,db,chat,key,change}=await writing(t);
+  assert.equal((await chat(key,null,{...follow,Authorization:"Bearer wrong"})).status,401);
+  assert.equal((await chat(key,null,{...follow,Origin:"https://other.invalid"})).status,403);
+  assert.equal((await chat("X".repeat(24),null,follow)).status,409);
+  const initial=await chat(key);
+  await initial.json();
+  const etag=initial.headers.get("ETag");
+  const next=await frames(t,await chat(key,null,{...follow,"If-None-Match":etag}));
+  assert.deepEqual(await next(),{key,etag});
+  const kid=s.children[0].chatKey;
+  const helper=await frames(t,await chat(kid,null,follow));
+  assert.equal((await helper()).page.messages[0].role,"task");
+  change("un borrador oculto",{visibility:"hidden"});
+  assert.deepEqual((await next()).page.messages.map(m=>m.text),["¿Qué hora pone?"]);
+  db.exec("BEGIN");
+  db.prepare("UPDATE "+P+"threads SET project_id='z' WHERE thread_id=?").run(main);
+  change("Nunca del proyecto nuevo");
+  db.exec("COMMIT");
+  assert.deepEqual(await next(),{key,error:"changed"});
+  assert.deepEqual(await helper(),{key:kid,error:"changed"});
+  assert.equal(await next(),null);
+  assert.equal(await helper(),null);
+});
+
+test("new assistant messages, rollback and payload limits use the exact same visible page on the stream",async t=>{
+  const {key,db,msg,chat,change}=await writing(t);
+  const next=await frames(t,await chat(key,null,follow));
+  await next();
+  change("A".repeat(19999)+"🍒hidden");
+  const {page}=await next();
+  const long=page.messages.at(-1);
+  assert.equal(long.cut,true);
+  assert.ok(long.text.length<=20000);
+  assert.doesNotMatch(long.text,/hidden|\ufffd/u);
+  msg(main,"new",11,"assistant","Otro mensaje",{streaming:true});
+  assert.equal((await next()).page.messages.at(-1).text,"Otro mensaje");
+  db.exec("UPDATE "+P+"runs SET status='rolled_back'");
+  assert.deepEqual((await next()).page.messages,[]);
+});
+
+test("only the latest page gets live updates, and normal JSON remains available with a full set of readers",async t=>{
+  const {msg,chat,key}=await writing(t);
+  for (let i=0;i<34;i++) msg(main,"old"+i,i+40,"assistant","nota "+i);
+  const {before}=await (await chat(key)).json();
+  assert.ok(before);
+  const earlier=await chat(key,before,follow);
+  assert.match(earlier.headers.get("content-type"),/^application\/json/);
+  await earlier.json();
+  for(let i=0;i<3;i++){
+    const next=await frames(t,await chat(key,null,follow));
+    assert.equal((await next()).page.messages.length,32);
+  }
+  const ordinary=await chat(key,null,follow);
+  assert.match(ordinary.headers.get("content-type"),/^application\/json/);
+  assert.equal((await ordinary.json()).messages.length,32);
+});
+
+test("a T3 file at rest stays immutable and uses the ordinary history response",async t=>{
+  const {root,chat,folder}=await fixture(t);
+  const {chatKey}=await root(), files=readdirSync(folder);
+  const res=await chat(chatKey,null,follow);
+  assert.match(res.headers.get("content-type"),/^application\/json/);
+  await res.json();
+  assert.deepEqual(readdirSync(folder),files);
 });

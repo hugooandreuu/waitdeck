@@ -6,6 +6,7 @@ import { LANGS, toolsLang } from "./lang.js";
 import { claimSending, cliTurnHeld, recentCheck, t3Receipts } from "./sent-marks.js";
 import { openTerminal } from "./adapters/resume.js";
 import { registerChats } from "./adapters/t3-chat.js";
+import { pageTag, streamChat, streamType } from "./chat-stream.js";
 import { readAsks } from "./core/asks.js";
 import { processLock } from "./process-lock.js";
 import { session } from "./adapters/util.js";
@@ -358,16 +359,18 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     } finally { await unlock?.(); }
   }
 
+  let readers = 0;
   const server = createServer((req, res) => {
     const reply = (code, type, body, extra) => {
       res.writeHead(code, { ...HEADERS, "Content-Type": `${type}; charset=utf-8`, ...extra });
       res.end(body);
     };
     const json = (code, data) => reply(code, "application/json", JSON.stringify(data));
-    handle(req, reply, json).catch(() => { if (!res.headersSent) json(500, { error: "internal" }); else res.destroy(); });
+    handle(req, res, reply, json).catch(() => { if (!res.headersSent) json(500, { error: "internal" }); else res.destroy(); });
   });
+  if (history?.close) server.once("close", () => history.close(env));
 
-  async function handle(req, reply, json) {
+  async function handle(req, res, reply, json) {
     // Host: stops another website from reaching this port through its own domain name (DNS rebinding).
     const { port } = server.address();
     const host = req.headers.host;
@@ -402,12 +405,23 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
         return json(400, {error:"bad_request"});
       const chain = (await read()).chats.get(key);
       if (!chain) return json(409, {error:"changed"});
-      let page;
+      if (res.destroyed) return;
+      // Leave browser connections free for navigation, replies and other tabs.
+      // Take the change counter before reading, so the first edit can't fall in a gap.
+      let follow, page;
+      if (!before && readers < 3 && req.headers.accept === streamType) {
+        try { follow = history.followChat?.(env,chain,key); } catch { /* ordinary page below */ }
+      }
       try { page = history.chat(env,chain,key,before); }
       catch { return json(503, {error:"unreadable"}); }
       if (!page) return json(409, {error:"changed"});
-      const body = JSON.stringify(page), etag = '"' + digest(body).toString("base64url") + '"';
-      if (req.headers["if-none-match"] === etag) return reply(304, "application/json", "", {ETag:etag});
+      const body = JSON.stringify(page), etag = pageTag(body), known = req.headers["if-none-match"];
+      if (follow) {
+        readers++;
+        res.once("close",() => readers--);
+        return streamChat(res,{headers:HEADERS,page,etag,known,read:follow,active:() => server.listening && cache?.chats.has(key)});
+      }
+      if (known === etag) return reply(304, "application/json", "", {ETag:etag});
       return reply(200, "application/json", body, {ETag:etag});
     }
 

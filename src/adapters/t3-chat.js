@@ -82,6 +82,7 @@ function visible(row, session, key) {
   const {role,text} = message;
   const model = role === "assistant" && typeof row.model === "string" && row.model.length < 160 && modelName(row.model);
   return { id:digest(key,row.message_id,row.n), role, at:iso(row.created_at), text:cut(text,MAX_TEXT),
+    ...(role === "assistant" && row.streaming === 1 && {streaming:true}),
     ...(model && {model}), ...(text.length > MAX_TEXT && {cut:true}), ...(row.status === "queued" && {queued:true}) };
 }
 
@@ -109,7 +110,7 @@ export function readChatPage(db, environment, chain, key, before) {
     (before ? "AND (created_at,rowid)<(?,?) " : "") +
     "ORDER BY created_at DESC,rowid DESC LIMIT 97").all(tid,...(before ? [boundary.created_at,boundary.n] : []));
   const read = db.prepare("SELECT m.role, r.status, json_extract(r.payload_json,'$.modelSelection.model') model, " +
-    chatFields + "FROM " + P + "messages m LEFT JOIN " + P +
+    "json_extract(m.payload_json,'$.streaming') streaming, " + chatFields + "FROM " + P + "messages m LEFT JOIN " + P +
     "runs r ON r.thread_id=m.thread_id AND r.run_id=m.run_id " +
     "WHERE m.thread_id=? AND m.rowid=? AND r.status IS NOT 'rolled_back'");
   const messages = [];
