@@ -94,6 +94,7 @@
 @media (pointer: coarse) { .trace-member { min-height: 44px; } }
 .trace-detail p, .trace-hold, .trace-version, .trace-turn small { color: var(--soft); font-size: 13px; }
 .trace-detail p { margin: 7px 0 0; }
+.trace-detail .trace-outdated { color: var(--you); font-size: 14px; }
 .trace-result + .trace-result { margin-top: 8px; }
 .trace-detail code { padding: 1px 5px; background: #25262b; color: var(--ink); border-radius: 4px; font: 13px ui-monospace, Consolas, monospace; }
 .trace-plan-toggle { min-height: 44px; color: var(--you); }

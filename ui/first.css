@@ -8,7 +8,8 @@
 .lesson-bar b { display: inline-flex; align-items: center; gap: 9px; font-size: 19px; letter-spacing: -.5px; }
 .lesson-bar b::before { content: ""; width: 20px; height: 4px; background: var(--you); box-shadow: 4px -7px 0 currentColor, 4px 7px 0 currentColor; margin-inline-end: 4px; }
 .lesson-bar span, .lesson-foot { color: var(--soft); font-size: 14px; }
-.lesson-bar button { margin-inline-start: auto; font-size: 14px; }
+.lesson-routes { display: flex; margin-inline-start: auto; gap: 16px; }
+.lesson-bar button { font-size: 14px; }
 .lesson-bar button::after, .lesson-foot a::after { content: " →"; margin-inline-start: 4px; }
 .lesson-bar select.lang { min-width: 0; max-width: 140px; padding: 6px; background: var(--bay); border: 0; color: var(--soft); font-size: 14px; }
 .lesson-frame { display: grid; grid-template-columns: minmax(175px, 21%) minmax(0, 1fr); border-block: 1px solid var(--rule); }
@@ -78,10 +79,11 @@
 }
 @media (max-width: 640px) {
   #app:has(.lesson) { padding-inline: 16px; padding-bottom: 32px; }
-  .lesson-bar { padding-block: 6px; gap: 2px 14px; }
+  .lesson-bar { display: grid; grid-template-columns: minmax(0,1fr) auto; padding-block: 10px 0; gap: 2px 14px; }
   .lesson-bar b { font-size: 17px; }
-  .lesson-bar span { order: 4; width: 100%; font-size: 13px; padding-bottom: 6px; }
-  .lesson-bar select.lang { max-width: 88px; }
+  .lesson-bar span { font-size: 13px; }
+  .lesson-bar select.lang { max-width: 100px; grid-area: 1 / 2 / span 2; }
+  .lesson-routes { grid-column: 1 / -1; margin: 0; justify-content: space-between; }
   .lesson-threads { padding: 2px 0; }
   .lesson-threads button { padding: 8px 6px; }
   .lesson-switch { justify-content: space-between; gap: 0 10px; }
@@ -98,11 +100,4 @@
   .lesson-actions { margin-top: 16px; }
   .lesson-actions button { flex: 1 1 auto; padding-inline: 12px; }
   .lesson-foot { gap: 0 16px; }
-}
-@media (max-width: 380px) {
-  .lesson-bar { display: grid; grid-template-columns: 1fr auto; }
-  .lesson-bar b, .lesson-bar span { grid-column: 1; }
-  .lesson-bar button { grid-column: 2; grid-row: 1; }
-  .lesson-bar span { padding: 0; }
-  .lesson-bar select.lang { grid-row: 2; grid-column: 2; justify-self: end; }
 }

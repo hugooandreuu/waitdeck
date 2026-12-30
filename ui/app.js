@@ -527,9 +527,25 @@
     try { history.replaceState(null, "", location.pathname + location.search); } catch { /* local file */ }
     return hash !== "#inbox";
   }
+  // Only the built-in exercise can offer this shortcut. Use a typed example
+  // with an older report, never a project title, URL parameter or live chat.
+  const teamExample = () => lessonAvailable() && S.data.sessions.find(s =>
+    s.trace?.status === "previous" && s.nav?.key && s.nav.folderKey && s.children.length);
   function lessonAction(value) {
     if (!lessonAvailable()) return;
-    if (value === "all" || value === "start") {
+    if (value === "team" && inLesson()) {
+      const sample = teamExample();
+      if (!sample || S.problem || navigationPause || worker) return;
+      exitMapCard();
+      exploring = navigationDirty = true;
+      Object.assign(S, {layout:"map", project:"", agent:"", q:"", filter:"all"});
+      Object.assign(S.map, {project:sample.nav.key, folder:sample.nav.folderKey, scope:"folder",
+        trace:sample.id, plan:null, helpers:null, history:null});
+      reveal(sample.id);
+      chat.toggle("details");
+      root.querySelector("[data-act=chatDetails]")?.focus({preventScroll:true});
+      scrollTo(0,0);
+    } else if (value === "all" || value === "start") {
       activeGuide?.close(false);
       exploring = value === "all";
       navigationDirty = exploring;
@@ -2214,7 +2230,7 @@
     }
     else if (inLesson()) {
       first ??= WaitdeckFirst({ h, button, languages });
-      page.append(first.draw(T));
+      page.append(first.draw(T,!!teamExample()));
       document.title = T.firstTask.name + " · " + T.appTitle;
     }
     else if (S.round) page.append(...[demoMode() && h("p.demo", { k: "demo" }, T.demo,

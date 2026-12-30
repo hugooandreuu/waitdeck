@@ -73,10 +73,11 @@
           : [h("p", null, source === "claude" ? w.link : w.choose),
             cmd(source === "claude" ? "--claude-live --allow-replies" : "--codex-live ID --allow-replies")]);
     }
-    function draw(T) {
+    function draw(T, showTeam) {
       const w = T.firstTask, s = state, finished = s.phase === "done";
       return h("main.lesson", { k: "lesson" }, h("h1.sr", null, w.name, " · ", w.title),
-        h("header.lesson-bar", null, h("b", null, T.appTitle), h("span", null, w.badge), action("all", w.all), languages()),
+        h("header.lesson-bar", null, h("b", null, T.appTitle), h("span", null, w.badge),
+          h("div.lesson-routes", null, showTeam && action("team", w.seeTeam), action("all", w.all)), languages()),
         h("div.lesson-frame", null,
           h("nav.lesson-threads", { "aria-label": T.inbox.threads },
             h("div.lesson-project", null, w.project),

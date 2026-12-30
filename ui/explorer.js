@@ -278,6 +278,7 @@ globalThis.WaitdeckExplorer = (() => {
           section(W.review, [
             t.reviews.length ? t.reviews.map(r => h("div.trace-result", null, line(r),
               h("div", null, r.version !== t.version && label("previous") + " · ", version(r.version), " · ", label(r.result)))) : W.missing,
+            t.status === "previous" && h("p.trace-outdated", null, W.outdated),
             h("p", null, WaitdeckGuide.words(S.lang).independence[0], " ", W.source)
           ])),
         !ready && h("p.trace-hold", null, turnNotice(s) || W.blocked),

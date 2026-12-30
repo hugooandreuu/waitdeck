@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openPage, settle, storage } from "./helpers/page.js";
 import { buildState } from "../src/state.js";
-import { demoSessions } from "../src/demo.js";
+import { demoSessions, demoWorkspace } from "../src/demo.js";
 const now = Date.now();
 const demo = { ...buildState({ sessions: demoSessions(now), version: "0", adapters: [], demo: true, repliesEnabled: false, now }), firstSteps: true, practice: true };
 const press = (p, value) => { p.wait(600); assert.ok(p.press("lesson", value), value); };
@@ -114,4 +114,25 @@ test("the first exercise survives a refresh of the CLI demo, never appears with 
     }
     assert.equal(p.sent().length, 0);
   }
+});
+
+test("one choice opens the demo team, flags a superseded report and keeps the map scoped to that folder",async()=>{
+  const workspace={...buildState({sessions:demoWorkspace(now),version:"0",adapters:[],demo:true,repliesEnabled:false,now}),firstSteps:true};
+  for (const p of [openPage({demo:workspace}),openPage({server:()=>({json:workspace})})]) {
+    await settle();
+    press(p,"team");
+    assert.equal(p.find(".card").dataset.id,"t3:checkout");
+    assert.match(p.find(".chat-team").textContent,/different version/);
+    assert.ok(p.act("traceMember"));
+    assert.equal(p.act("chatDetails").getAttribute("aria-expanded"),"true");
+    assert.ok(!p.find(".guide")&&!p.find(".worker-page"));
+    p.press("mapBack");
+    assert.equal(p.find(".trace-detail").isConnected,true);
+    assert.equal(p.doc.body.querySelectorAll(".map-thread").length,1);
+    assert.ok(p.calls.every(([path])=>path==="api/state"));
+  }
+  const real=openPage({server:()=>({json:{...workspace,demo:false,repliesEnabled:true}})});
+  await settle();
+  assert.ok(!real.act("lesson","team")&&!real.find(".chat-pane"));
+  assert.deepEqual(real.sent(),[]);
 });
