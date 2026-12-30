@@ -52,6 +52,20 @@ test("cancel, bad choices, implicit permissions and malformed session IDs create
   }
 });
 
+test("only choice 6 with OK enables T3 worker creation, without touching other profiles", async t => {
+  for (const input of ["6\n","6\nno\n"]) {
+    const result = await choose(t,input);
+    assert.equal(result.code,0);
+    result.clean();
+  }
+  for (const input of ["1\n","2\n","3\nOK\n"]) assert.ok(!(await choose(t,input)).state.subagentsEnabled);
+  const enabled = await choose(t,"6\nOK\n");
+  assert.equal(enabled.state?.subagentsEnabled,true);
+  assert.equal(enabled.state.repliesEnabled,true);
+  assert.deepEqual(enabled.state.adapters.map(a=>a.id),["t3"]);
+  enabled.clean();
+});
+
 test("each explicit permission starts only the chosen local source", async t => {
   const reply = (await choose(t, "3\nOK\n")).state;
   assert.equal(reply?.repliesEnabled, true);

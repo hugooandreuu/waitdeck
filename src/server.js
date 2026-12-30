@@ -10,6 +10,7 @@ import { processLock } from "./process-lock.js";
 import { session } from "./adapters/util.js";
 import { buildState, collect, revisionOf, within } from "./state.js";
 import { codexMaxReply, maxReply } from "./live/wire.js";
+import { describeWorkers, launcher, workerClaimed, workerLinks } from "./subagents.js";
 
 const UI = new URL("../ui/", import.meta.url);
 const FILES = {
@@ -47,7 +48,9 @@ const isCli = id => typeof id === "string" && /^(claude|codex):/.test(id);
 const mayHaveGone = ([, { result, detail }]) => result === "delivered" || result === "queued" || detail === "check_thread_before_retry";
 const digest = (s) => createHash("sha256").update(s).digest();
 
-export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, demo = null, snapshot: privateCopy = false, live = null }) {
+export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, allowSubagents = false, demo = null, snapshot: privateCopy = false, live = null }) {
+  if (allowSubagents && (!allowReplies || !env.t3Only || adapters.length !== 1 || adapters[0].id !== "t3" ||
+      demo || privateCopy || live || env.terminal || env.local)) throw Error("Incompatible subagent mode");
   if (live) {
     if (!allowReplies || demo || privateCopy || env.terminal || env.local || env.t3Only) throw Error("Incompatible live mode");
     adapters = [live.adapter];
@@ -62,6 +65,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
 
   // Session and moment -> the reply that may have gone out to it, for the tabs that still show the question open.
   const gone = new Map();
+  const launch = allowSubagents && launcher({env,adapter:adapters[0],run,
+    alive:() => server.listening, refresh:() => { if (cache) cache.at = -Infinity; }});
   let clock = 0; // what came first: a reading or a reply
   /** The tries that this reply stopped never went out, and never will: asked again they say so, without its text. */
   const letGo = (g) => { for (const attempt of g.told) if (tries.has(attempt)) tries.get(attempt).answer = Promise.resolve([409, { error: "changed", detail: "not_sent" }]); };
@@ -81,7 +86,9 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
         gone.delete(key);
         letGo(g);
       }
-      const state = buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now });
+      const links = !demo && !live && !privateCopy ? workerLinks(env,found.sessions) : null;
+      const state = buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now, links });
+      if (links) describeWorkers(state,found.sessions,links,allowSubagents);
       if (demo?.firstSteps) state.firstSteps = true;
       if (live) return { state: { ...state, live: live.info() }, sessions: found.sessions };
       cache = { at: now, sessions: found.sessions, state };
@@ -288,6 +295,14 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       try { noted = claimSending(env, session, local ? undefined : looked, seen); }
       catch { return [200, { result: "failed", detail: "send_failed" }]; } // what cannot be noted is not sent
       if (!noted) return [200, { result: "failed", detail: "check_thread_before_retry" }];
+      if (idle) {
+        let held = true;
+        try { held = workerClaimed(env,session); } catch { /* unreadable receipts cannot authorize another request */ }
+        if (held) {
+          noted({result:"unsupported"});
+          return [409, {error:"changed",detail:"not_sent"}];
+        }
+      }
     } else if (looked && !recentCheck(env.now(), looked.at)) {
       return [200, { result: "failed", detail: "check_thread_before_retry" }];
     }
@@ -380,13 +395,16 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       return json(200, { ...state, sessions });
     }
     const snapshotRequest = privateCopy && path === "/api/snapshot";
-    if (req.method === "POST" && (snapshotRequest || path === "/api/send" || (live && path === "/api/release") || path === "/api/receipt" || path === "/api/terminal" || path === "/api/cancel")) {
+    const worker = path === "/api/subagent/prepare" || path === "/api/subagent/start";
+    if (req.method === "POST" && (worker || snapshotRequest || path === "/api/send" || (live && path === "/api/release") || path === "/api/receipt" || path === "/api/terminal" || path === "/api/cancel")) {
+      if (worker && !launch) return json(403, {error:"subagents_off"});
       if (!snapshotRequest && !allowReplies) return json(403, { error: "replies_off" });
       if (origin === undefined || req.headers["content-type"] !== "application/json") return json(403, { error: "forbidden" });
       const body = await readBody(req);
       if (body === null) return json(413, { error: "too_large" });
       let data;
       try { data = JSON.parse(body); } catch { return json(400, { error: "bad_request" }); }
+      if (worker) return json(...(await launch(path.endsWith("/prepare") ? "prepare" : "start",data,req.socket)));
       if (snapshotRequest) {
         // A pure projection for this request. Never add it to the cache, attempts or adapters.
         const { harness, message, authorized } = data ?? {};

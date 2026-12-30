@@ -18,6 +18,9 @@ See every coding agent you have running and what each one needs from you.
                             No history, live tools or reply permissions.
   waitdeck --t3-only         load T3 Code sessions only
   waitdeck --allow-replies   let the page send replies to T3 Code
+  waitdeck --t3-only --allow-replies --allow-subagents
+                            also let the page start separate T3 threads.
+                            Uses the source profile and project defaults.
   waitdeck --claude-live --allow-replies
                             link open Claude Code chats by a temporary /waitdeck-…
                             command. Only those chats. No history or CLI resumes.
@@ -53,6 +56,7 @@ try {
       start: { type: "boolean", default: false },
       "t3-only": { type: "boolean", default: false }, snapshot: { type: "boolean", default: false },
       demo: { type: "boolean", default: false }, "allow-replies": { type: "boolean", default: false },
+      "allow-subagents": { type: "boolean", default: false },
       "resume-here": { type: "boolean", default: false },
       "claude-live": { type: "boolean", default: false },
       "codex-live": { type: "string" },
@@ -81,6 +85,9 @@ const codexLive = awaitCodex || codexSession !== undefined;
 if (codexLive && options["claude-live"]) fail("Use separate windows for --codex-live and --claude-live.");
 if (codexSession !== undefined && !(await import("../src/live/wire.js")).isSession(codexSession)) fail("Use the Session ID shown by /status in Codex CLI.");
 const linkMode = codexLive ? "--codex-live" : options["claude-live"] && "--claude-live";
+if (options["allow-subagents"] && (!options["t3-only"] || !options["allow-replies"] || options.demo || options.snapshot ||
+    linkMode || options["resume-here"] || options["resume-tree"].length || options.interactive || options["start-on-yes"]))
+  fail("--allow-subagents requires --t3-only and --allow-replies without other modes.");
 if (linkMode) {
   if (!options["allow-replies"]) fail(linkMode + " requires --allow-replies.");
   if (options.demo || options.snapshot || options["t3-only"] || options["resume-here"] || options["resume-tree"].length ||
@@ -155,11 +162,13 @@ if (linkMode) {
     try { live.select(id); } catch (e) { fail(e.message); }
   }
 }
-const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"], demo: demo || null, snapshot: options.snapshot, live });
+const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"],
+  allowSubagents: options["allow-subagents"], demo: demo || null, snapshot: options.snapshot, live });
 
 let base;
 try { base = await deck.listen(port); } catch (e) { fail(`Could not open port ${port}: ${e.code ?? e.message}`); }
 const link = `${base}#t=${deck.token}`;
+if (options["allow-subagents"]) console.log("The page can reply and start separate T3 threads. They use the project's permissions and may use quota. Stop them in T3.");
 if (codexLive) console.log(`Experimental Codex link. Review only the Waitdeck Stop command in /hooks for this profile:
 ${live.hookFile}
 The local filter runs on profile Stops. Only the selected chat can pass its question to the inbox.

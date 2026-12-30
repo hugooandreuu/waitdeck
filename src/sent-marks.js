@@ -54,6 +54,14 @@ function readNote(file) {
   return [];
 }
 
+// A direct worker never consumes a reply. But it must not race a request to
+// the parent that may already have asked it to delegate this same turn.
+export function replyClaimed(env, session) {
+  const key = sharedMark(session);
+  return existsSync(join(env.home, ".waitdeck", "map-sent", key)) ||
+    oldMarks(env).includes(key);
+}
+
 // One directory scan for all threads. The name binds the result to the turn,
 // never to a particular tab's text. A stale snapshot still needs an atomic claim.
 export function t3Receipts(env, sessions) {

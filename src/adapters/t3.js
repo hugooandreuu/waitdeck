@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, posix, win32 } from "node:path";
 import { clean } from "../core/urgency.js";
 import { reviewModel } from "../core/observed.js";
 import { change, report } from "../core/trace.js";
@@ -46,6 +46,23 @@ function separateTurn(text) {
 
 const dbPath = (env) => join(env.home, ".t3", "userdata", "statev2.sqlite");
 const binPath = (env) => join(env.home, ".t3", "bin");
+
+// Only opaque identifiers may enter cmd.exe. No paths, prompts, option
+// prefixes, environment expansions, quoting or shell operators from a thread.
+const slug = v => typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(v);
+const identifiers = (project, provider, model) => slug(project) && slug(provider) && slug(model);
+function launchProfile(row, p, project, gone) {
+  const provider = p.providerInstanceId ?? p.modelSelection?.instanceId;
+  const model = p.modelSelection?.model, root = project?.workspace_root;
+  if (gone || p.lineage?.parentThreadId || p.lineage?.relationshipToParent ||
+      (p.projectId != null && p.projectId !== row.project_id) ||
+      (p.modelSelection?.instanceId != null && p.modelSelection.instanceId !== provider) ||
+      !identifiers(row.project_id,provider,model) || typeof root !== "string" ||
+      !(posix.isAbsolute(root) || win32.isAbsolute(root)) || /[\u0000-\u001f\u007f]/.test(root)) return null;
+  return { provider, model, root };
+}
+
+export const promptHash = text => createHash("sha256").update(text.trim().replaceAll("\r\n","\n")).digest("base64url");
 
 function environmentId(file) {
   try { return readFileSync(join(dirname(file), "environment-id"), "utf8").trim(); }
@@ -141,7 +158,10 @@ const patchBody = item => item.status && item.status !== "completed" ? null : it
 // visible edits, including late arrivals. A helper can gain its first review
 // reference, retract it or correct the verdict without touching the thread.
 function unchangedEvidence(old, q, tid) {
-  if (old.value.parentId && (old.review || q.reference.get(tid))) return false;
+  if (old.review || (old.value.parentId && q.reference.get(tid))) return false;
+  // A separately launched worker stays a top-level thread. Its first
+  // instruction can arrive after the thread and even after its first run.
+  if (String(old.value.title).startsWith("Waitdeck-")) return false;
   const { cwd, editLog } = old.value;
   let i = 0;
   for (const item of q.patches.iterate(tid, old.visible)) {
@@ -171,6 +191,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
       answers.set(message.run_id, message);
     }
   }
+  const firstText = messages.values().next().value?.text;
   const createdAt = iso(row.created_at);
   const lastActivityAt = iso(row.updated_at) ?? lastMessageAt ?? createdAt;
   const turns = [], runTurns = new Map(), order = new Map();
@@ -303,6 +324,8 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
       activeHelpers: !silent && !closed ? activeSubs.n : 0,
       environmentId: environment || null, projectId: row.project_id ?? null, projectName: project?.title ?? null,
       groupId: p.group?.id ?? null, groupName: p.group?.name ?? null, accounts,
+      launchProfile: launchProfile(row, p, project, gone),
+      firstPrompt: typeof firstText === "string" ? promptHash(firstText) : null,
       nextAccount: p.providerInstanceId ?? null, lastRun: latest?.run_id ?? null,
       // T3 may keep the recovery entry after it has started a newer run.
       autoResume: !paused && !queued && recovery?.autoResume === true && latest?.status === "failed" && recovery.runId === latest.run_id,
@@ -465,6 +488,27 @@ export default {
     } finally {
       db?.close();
     }
+  },
+  // The host CLI prints a thread id, not a completion or an approval.
+  // Pin the same data directory the reader inspected, even with T3CODE_HOME set.
+  async startWorker(env, parent, tag, text) {
+    const project = parent.place?.projectId, { provider, model } = parent.place?.launchProfile ?? {};
+    let cmd = executable(env);
+    if (!cmd || !replyId(parent.nativeId) || !identifiers(project,provider,model) ||
+        typeof tag !== "string" || !/^Waitdeck-[a-f0-9]{16}$/.test(tag) ||
+        typeof text !== "string" || !text.trim() || text.length > 20000 || !text.isWellFormed() || text.includes("\0")) return null;
+    const win = env.platform === "win32", base = win ? ".." : join(env.home, ".t3");
+    let args = ["thread","start","--base-dir",base,"--title",tag,"--provider",provider,"--model",model,project,"-"];
+    const options = { input:text, timeoutMs:60_000, maxBytes:64*1024 };
+    if (win) {
+      cmd = process.platform === "win32" ? join(process.env.SystemRoot, "System32", "cmd.exe") : "cmd.exe";
+      args = ["/d","/s","/c",'"".\\t3.cmd" ' + args.join(" ") + '"'];
+      options.cwd = binPath(env);
+      options.windowsVerbatimArguments = true;
+    }
+    const result = await (env.run ?? run)(cmd, args, options);
+    const id = result.code === 0 && !result.timedOut && result.stdout?.trim();
+    return replyId(id) && id !== parent.nativeId ? id : null;
   },
   async send(env, nativeId, text) {
     if (!replyId(nativeId) || typeof text !== "string" || !text.trim())

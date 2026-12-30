@@ -21,7 +21,10 @@ const keys = (from) => flat(from).map(([k]) => k).sort();
 
 test("T3 drafts ask explicitly for a child in every language and standalone clients keep their own wording", () => {
   for (const l of LANGS) {
-    const {explorer, review} = I18N[l];
+    const {explorer, review, worker} = I18N[l];
+    assert.equal(worker.lead.match(/\bdelegate_task\b/g)?.length, 1, l);
+    for (const text of [worker.review, worker.compare]) assert.doesNotMatch(text, /delegate_task/, l);
+    assert.match(worker.grant,/OK/,l);
     for (const text of [explorer.reviewRequest, explorer.compareRequest]) {
       assert.equal(text.match(/\bdelegate_task\b/g)?.length, 1, l);
     }

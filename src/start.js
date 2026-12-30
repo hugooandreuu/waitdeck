@@ -19,10 +19,17 @@ export async function chooseStart() {
   try {
     console.log(["Waitdeck", "", "  1   " + t.firstTask.name + " · " + t.firstTask.badge,
       "  2   T3 Code · " + m.read, "  3   T3 Code · " + m.send,
-      "  4   Claude Code · " + m.live, "  5   Codex · " + m.live, "  0   " + t.round.leave].join("\n"));
+      "  4   Claude Code · " + m.live, "  5   Codex · " + m.live,
+      "  6   T3 Code · " + t.worker.menu, "  0   " + t.round.leave].join("\n"));
     const mode = await ask(m.guide);
     if (mode === "1" || mode === "") return { demo: true };
     if (mode === "2") return { "t3-only": true };
+    if (mode === "6") {
+      console.log(t.worker.risk);
+      if (await ask(t.worker.grant) === "OK")
+        return { "t3-only": true, "allow-replies": true, "allow-subagents": true };
+      return;
+    }
     if (!["3", "4", "5"].includes(mode)) return;
     let flags;
     if (mode === "3") {

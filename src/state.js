@@ -74,7 +74,7 @@ function navigation(s, elsewhere) {
     folderKey: place.groupId || folder ? branchKey(key, place.groupId || folder) : "" };
 }
 
-export function buildState({ sessions, adapters, version, run = null, demo, repliesEnabled, now }) {
+export function buildState({ sessions, adapters, version, run = null, demo, repliesEnabled, now, links }) {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const helpers = new Map();
   const tops = [];
@@ -92,21 +92,26 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
       const { edits, editLog, reports, moment, place, modelId, reviewModelId, hasEdits, effort, ...s } = session;
       // Closed workers can retain a running or blocked turn. Keep history,
       // never let a stale worker look live or request permission.
-      const all = helpers.get(s.id) ?? [];
+      const native = helpers.get(s.id) ?? [];
+      // A host-created T3 thread has its own inbox and approvals. Include
+      // its evidence here without silently rerouting its replies to the owner.
+      const linked = links?.byParent.get(s.id) ?? [];
+      const all = linked.length ? [...native, ...linked] : native;
       const trail = trace(session, all);
       const mine = all.filter(c => !c.closed || c.state === "done" || c.state === "error");
       // The runtime counter has no join key. Report only activity the named
       // workers cannot explain. Historical children never consume a live slot.
-      const namedActive = mine.filter(c => !c.closed && (c.state === "working" || BLOCKED.has(c.state))).length;
+      const namedActive = native.filter(c => !c.closed && (c.state === "working" || BLOCKED.has(c.state))).length;
       const activeHelpers = (place?.activeHelpers ?? 0) - namedActive;
       const family = new Set(mine.map(c => c.id));
       const nav = navigation({ ...s, place }, elsewhere);
       // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
-      const stuck = waitingOn(s, mine);
+      const stuck = waitingOn(s, native);
       const own = readUrgency({ ...s, edits }, now);
       const helped = stuck && stuck !== s; // what waits is the helper, not this answer
       return {
         ...s,
+        ...(links?.byWorker.has(s.id) && { workerOf:links.byWorker.get(s.id) }),
         ...(nav && { nav }),
         ...(activeHelpers > 0 && { activeHelpers }),
         coach: observed(session, advice, now, all),
@@ -117,6 +122,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
         asks: readAsks({ ...s, edits }, now), // read before lastText is cut
         children: mine.map(({ id, title, state, model, since, parentId, tasks }) => ({
           id, title, state, model, since,
+          ...(links?.byWorker.has(id) && { linked:true }),
           ...(family.has(parentId) && { parentId }),
           ...(parentId !== s.id && !family.has(parentId) && { indirect: true }),
           ...(tasks?.length && { progress: { done: tasks.filter(t => t.status === "completed").length, total: tasks.length } }),

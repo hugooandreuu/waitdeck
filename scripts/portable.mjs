@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const folders = ["bin", "src", "src/adapters", "src/core", "src/live", "src/map", "ui", "ui/lang"];
 const files = [
   "package.json", "LICENSE", "bin/waitdeck.js",
-  ...["demo", "lang", "process-lock", "sent-marks", "server", "start", "state"].map(f => "src/" + f + ".js"),
+  ...["demo", "lang", "process-lock", "sent-marks", "server", "start", "state", "subagents"].map(f => "src/" + f + ".js"),
   ...["claude", "codex", "index", "resume", "t3", "util"].map(f => "src/adapters/" + f + ".js"),
   ...["bridge", "skill", "stop", "wire"].map(f => "src/live/" + f + ".js"),
   ...["advice", "ask-words", "asks", "catalog", "coach", "due-words", "observed", "practice", "trace", "urgency"].map(f => "src/core/" + f + ".js"),
@@ -18,7 +18,8 @@ const files = [
 ];
 const marker = ".waitdeck-portable", launchers = ["Waitdeck.cmd", "Demo.cmd"];
 // Early v1 receipts used this exact order, before the launcher and the first exercise.
-const beforeTrace = files.filter(name => name !== "src/core/trace.js").concat(launchers);
+const beforeLaunch = files.filter(name => name !== "src/subagents.js").concat(launchers);
+const beforeTrace = beforeLaunch.filter(name => name !== "src/core/trace.js");
 const previous = beforeTrace.filter(name => !["ui/explorer.js", "ui/explorer.css"].includes(name));
 const legacy = previous.filter(name => !["src/start.js", "ui/first.css", "ui/first.js"].includes(name));
 const entries = [...files, ...launchers];
@@ -58,7 +59,7 @@ function rollback(target) {
   folder(target);
   const receipt = String(read(join(target, marker)));
   const original = JSON.parse(receipt);
-  const inventory = [legacy, previous, beforeTrace].find(list => list.length === original?.hashes?.length) ?? entries;
+  const inventory = [legacy, previous, beforeTrace, beforeLaunch].find(list => list.length === original?.hashes?.length) ?? entries;
   const allowed = new Set([...folders, marker, ...inventory]), present = new Set();
   for (const dir of ["", ...folders]) {
     const path = join(target, dir);

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { P, database } from "./helpers/t3-store.js";
 import test from "node:test";
 import t3 from "../src/adapters/t3.js";
 import { buildMap } from "../src/map/data.js";
@@ -19,32 +20,11 @@ const SIDE = "33333333-4444-4555-8666-777777777777";
 const CLOSED = "44444444-5555-4666-8777-888888888888";
 const AT = "2026-03-10T12:00:00.000Z";
 const END = "2026-03-10T12:05:00.000Z";
-const P = "orchestration_v2_projection_";
 
 function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), "waitdeck-t3-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   return { home, platform: "win32", now: () => Date.parse(END) };
-}
-
-function database(env) {
-  const folder = join(env.home, ".t3", "userdata");
-  mkdirSync(folder, { recursive: true });
-  const db = new DatabaseSync(join(folder, "statev2.sqlite"));
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec([
-    ["projection_projects", "project_id,title,workspace_root"],
-    [P + "threads", "thread_id,project_id,title,created_at,updated_at,archived_at,deleted_at,payload_json"],
-    [P + "runs", "thread_id,run_id,ordinal,status,requested_at,completed_at,payload_json"],
-    [P + "messages", "thread_id,message_id,run_id,role,created_at,payload_json"],
-    [P + "subagents", "thread_id,status,started_at"],
-    [P + "runtime_requests", "thread_id,kind,status,created_at"],
-    [P + "plans", "thread_id,run_id,payload_json"],
-    [P + "turn_items", "thread_id,run_id,type,updated_at,payload_json,status GENERATED ALWAYS AS (json_extract(payload_json, '$.status'))"],
-  ].map(([table, columns]) => "CREATE TABLE " + table + " (" + columns + ")").join(";\n"));
-  const insert = (table, ...values) =>
-    db.prepare("INSERT INTO " + table + " VALUES (" + values.map(() => "?").join(",") + ")").run(...values);
-  return { db, insert, folder };
 }
 
 test("T3 reports need a matching, ordered request and answer, even when only the messages change", async t => {
