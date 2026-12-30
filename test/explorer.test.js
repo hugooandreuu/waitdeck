@@ -425,3 +425,64 @@ test("unnamed T3 groups keep distinct identities, separate from threads without 
   assert.deepEqual(ids(p), [third.id]);
   assert.deepEqual(p.sent(), []);
 });
+
+test("the preselected branch can filter on mobile, and a wider search keeps the query without changing the scope on its own", async () => {
+  const {p} = await start();
+  assert.ok(p.press("mapSlice"));
+  p.press("layout","questions");
+  assert.deepEqual(ids(p), [newest.id]);
+  p.press("layout","map");
+  p.type("#q","Press cover");
+  assert.deepEqual(ids(p), []);
+  assert.doesNotMatch(p.text(), /Book cover/);
+  assert.ok(p.press("mapSearchAll"));
+  assert.equal(p.find("#q").value,"Press cover");
+  assert.deepEqual(ids(p), [older.id]);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a helper search shows why its parent matched, and a task always names its actual recipient", async () => {
+  const {p} = await start();
+  p.type("#q","Studio contrast");
+  assert.deepEqual(ids(p), [root.id]);
+  assert.match(p.find(".map-thread").textContent, /Check contrast/);
+  assert.doesNotMatch(p.find(".map-thread").textContent, /Resize photos/);
+  p.press("clear");
+  p.press("layout","agents"); p.press("mapBrief");
+  const to = p.act("mapPrepare", newest.id);
+  assert.match(to.querySelector("b").textContent, /Workshop/);
+  assert.match(to.textContent, /Studio .*Shows/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("large lists of projects and folders keep the selected branch visible without loading every row", async () => {
+  const many = Array.from({length: 24}, (_,i) => [
+    thread("p" + i, "A-" + i, "Shows", "West " + i, "Finished.", 200 + i),
+    thread("f" + i, "Studio", "A-" + i, "East " + i, "Finished.", 200 + i),
+  ]);
+  const {p} = await start([newest,...many.flat()]);
+  const count = key => p.doc.body.querySelectorAll("button[data-act="+ key +"]").length;
+  assert.equal(count("mapProject"), 8);
+  assert.equal(count("mapFolder"), 8);
+  assert.match(p.find("button[data-act=mapProject][aria-pressed=true]").textContent,/Studio/);
+  assert.match(p.find("button[data-act=mapFolder][aria-pressed=true]").textContent,/Shows/);
+  assert.ok(p.press("mapExpand","mapProject"));
+  assert.equal(count("mapProject"),25);
+  assert.equal(count("mapFolder"),8);
+  assert.ok(p.press("mapExpand","mapFolder"));
+  assert.equal(count("mapFolder"),25);
+  assert.deepEqual(ids(p), [newest.id]);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("in a crowded workspace, recent questions and running projects stay ahead of the finished archive", async () => {
+  const past = Array.from({length: 12}, (_,i) => thread("p" + i, "Archive " + i, "Done", "Job " + i, "Ready.", 1200 + i));
+  const {p} = await start([...past, newest, older, {...root, place: {...root.place, projectName:"Workshop", projectId:"work"}}]);
+  const visible = p.doc.body.querySelectorAll("button[data-act=mapProject]").map(e => e.textContent);
+  assert.equal(visible.length,8);
+  assert.match(visible[0], /^Press/);
+  assert.match(visible[1], /^Studio/);
+  assert.match(visible[2], /^Workshop/);
+  assert.match(visible[3], /^Archive/);
+  assert.deepEqual(p.sent(), []);
+});

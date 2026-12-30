@@ -30,15 +30,18 @@ globalThis.WaitdeckExplorer = (() => {
     return sorted(groups);
   }
 
+  const names = new Intl.Collator(undefined, {numeric:true});
   function sorted(groups) {
-    const list = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+    const list = [...groups.values()].sort((a, b) => names.compare(a.name, b.name) || a.key.localeCompare(b.key));
     const seen = new Map();
     for (const group of list) {
       const n = (seen.get(group.name) ?? 0) + 1;
       seen.set(group.name, n);
       if (n > 1) group.name += " · " + n;
+      group.waiting = statusCount(group.items);
+      group.order = group.waiting ? 0 : group.items.some(x => x.b === "working") ? 1 : 2;
     }
-    return list;
+    return list.sort((a,b) => a.order - b.order);
   }
 
   // A vanished folder means no matches, never a broader queue.
@@ -53,11 +56,12 @@ globalThis.WaitdeckExplorer = (() => {
 
   function draw(v, ctx) {
     const {S, T, h, button, appName, mode, languages, pending, turnNotice, nextPrompt, reason, ago,
-      attention, canPrepare, helperStatus, card, roundLabel, uncertain, briefText, limit} = ctx;
+      attention, canPrepare, helperStatus, card, roundLabel, uncertain, briefText, limit, fold} = ctx;
     const L = T.explorer, M = S.map, list = v.near;
     const questions = pending(v).sort(newest);
     const current = questions[0], queue = new Map(questions.map(x => [x.s.id, x.s]));
     const count = numberOf(questions), agents = countKids(list), priority = attention(v);
+    const words = fold(S.q).split(/\s+/).filter(Boolean);
     const target = s => ({ "data-id": s.id, "data-rev": s.rev, "data-run": S.data.run });
     const arrow = () => h("span.map-arrow", { "aria-hidden": "true" }, "→");
     const tab = (key, name, n) => button("layout", { k: key, "data-v": key, "aria-pressed": String(S.layout === key) },
@@ -92,7 +96,11 @@ globalThis.WaitdeckExplorer = (() => {
     }
 
     function row({s, r, b, answered}, { full = false, brief = false } = {}) {
-      const q = queue.get(s.id), n = q?.asks.length, item = full && q && nextPrompt(q).prompt;
+      const q = queue.get(s.id), n = q?.asks.length, item = full && !brief && q && nextPrompt(q).prompt;
+      const match = full && words.length && s.children.find(c => {
+        const who = fold([c.title, c.model].join(" "));
+        return words.some(w => who.includes(w));
+      });
       const request = r.code === "helper_permission" ? T.reason.permission : reason(r, s);
       const word = answered ? T.round.how[answered] : turnNotice(s) || (r.blocked ? request :
         b === "working" ? T.working : b === "waiting" ? (n ? T.round.asks(n) : reason(r, s)) :
@@ -101,7 +109,8 @@ globalThis.WaitdeckExplorer = (() => {
         S.drafts.get(s.id)?.trim() && T.draft].filter(Boolean);
       return button(brief ? "mapPrepare" : "mapOpen", { k: s.id, class: "map-thread", ...target(s), "data-state": b,
         "data-v": brief ? M.role : null, disabled: brief && (!briefText().trim() || briefText().length > limit) },
-        h("span.map-title", null, h("b", null, item || s.title), h("span", null, meta.join(" · "))),
+        h("span.map-title", null, h("b", null, item || s.title), h("span", null, meta.join(" · ")),
+          !!match && h("span.map-match", null, "↳ ", match.title, " · ", helperStatus(match))),
         h("span.map-state", null, h("b", null, word), ago(s.since || s.lastActivityAt)), arrow());
     }
 
@@ -115,14 +124,18 @@ globalThis.WaitdeckExplorer = (() => {
     }
 
     function branch(groups, selected, title, action) {
+      const short = groups.length > 8 && !M.expanded.has(action);
+      const shown = short ? groups.slice(0, 8) : groups;
+      if (!shown.includes(selected)) shown[shown.length - 1] = selected;
       return h("section.map-branch", {k: action, "aria-label": title}, h("h2", null, title, h("span", null, groups.length)),
-        h("div.map-tree", null, groups.map(g => {
-          const n = statusCount(g.items);
+        h("div.map-tree", null, shown.map(g => {
+          const n = g.waiting;
           return button(action, {k: g.key || "loose", "data-v": g.key, "aria-pressed": String(g === selected)},
             h("span", null, g.name), h("span.map-total", null,
               n > 0 ? h("span.pending", {title:T.projectCount(n, 0)}, n, "/", g.items.length, " ", L.pending.toLocaleLowerCase(S.lang))
                 : T.destinations(g.items.length)));
-        })),
+        }), groups.length > 8 && button("mapExpand", {class:"map-more", "data-v":action, "aria-expanded":String(!short)},
+          short ? L.more + " · " + (groups.length - shown.length) : T.lessAdvice)),
         h("select", {k: "pick", "data-act": action, "aria-label": title, value: selected.key},
           groups.map(g => h("option", {value: g.key}, g.name))));
     }
@@ -152,7 +165,8 @@ globalThis.WaitdeckExplorer = (() => {
         branch(groups, project, L.projects, "mapProject"),
         nested && branch(project.folders, folder, L.folders, "mapFolder"),
         h("section.map-leaves", {k: "leaves"},
-          h("h2", null, T.inbox.threads, h("span", null, folder.items.length)),
+          h("div.map-caption", null, h("h2", null, T.inbox.threads, h("span", null, folder.items.length)),
+            folder.items.length < list.length && button("mapSlice", {"data-id":project.key, "data-v":folder.key}, L.only)),
           h("div.map-tree", null, active.slice(0, M.limit).map(leaf),
             active.length > M.limit && button("mapMore", { class: "map-more" }, L.more, " · ", active.length - M.limit)),
           history.length > 0 && active.length > 0 && button("mapFinished", {class:"map-more", "aria-expanded":String(expanded)},
@@ -231,7 +245,9 @@ globalThis.WaitdeckExplorer = (() => {
           h("div.map-return", null, button("mapBack", null, "← ", L.back), x && path(x.s)),
           x ? h("div.deck.threads", null, card(x)) : h("p.map-empty", {role:"status"}, T.noMatch));
       }
-      if (!list.length) return h("p.map-empty", {role: "status"}, T.noMatch);
+      if (!list.length && !(S.layout === "agents" && M.prepare)) return h("div.map-empty", {role: "status"},
+        h("p", null, T.noMatch),
+        S.q.trim() && (S.agent || S.project || M.scope) && button("mapSearchAll", {class:"map-more"}, L.searchAll));
       if (S.layout === "agents") return workers();
       if (S.layout === "questions") return h("main.map-inbox", { k: "qs" },
         h("div.map-heading", null, h("h2", null, L.questions, h("span", null, count)),

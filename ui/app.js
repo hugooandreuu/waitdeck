@@ -270,7 +270,7 @@
     lang: LANGS.known(store.get("lang", null) ?? document.documentElement.dataset.lang ?? navigator.language) ?? "en", // chosen here, or the one of the person's tools, or the browser's
     filter: "all", project: "", agent: "", q: "",
     layout: null, folded: new Set(),
-    map: { focus: null, project: null, folder: null, scope: null, limit: 6, history: false,
+    map: { focus: null, project: null, folder: null, scope: null, limit: 6, history: false, expanded: new Set(),
       prepare: false, role: "review", briefs: 5, samples: {}, copied: null },
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
@@ -1865,7 +1865,7 @@
       if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.harness === "t3" && x.s.nav) ? "map" : "list";
       const map = (v.all.length || S.map.focus || filtered()) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
-        attention, canPrepare, helperStatus, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY,
+        attention, canPrepare, helperStatus, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
       });
       const parts = [demoBar, unsaved(), trouble(), map ? map.head : (v.all.length > 0 || filtered()) && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;
@@ -1915,7 +1915,7 @@
     (source ?? root.querySelector(".map-nav [aria-pressed=true]"))?.focus();
   }
   function selectBranch(key, value) {
-    if (key === "project") S.map.folder = null;
+    if (key === "project") { S.map.folder = null; S.map.expanded.delete("mapFolder"); }
     Object.assign(S.map, { [key]: value, scope: key, history: false, helpers: null, limit: 6, briefs: 5 });
     render();
   }
@@ -1945,7 +1945,7 @@
   }
   function setFilter(patch) {
     exitMapCard();
-    if ("project" in patch) Object.assign(S.map, {scope: null, project: null, folder: null, history: false, limit: 6});
+    if ("project" in patch) Object.assign(S.map, {scope: null, project: null, folder: null, history: false, limit: 6, expanded:new Set()});
     S.fullQueue = false; Object.assign(S, patch); S.folded.clear(); S.kept.clear(); render();
   }
   function step(d) {
@@ -2394,6 +2394,19 @@
     },
     mapProject: d => selectBranch("project", d.v),
     mapFolder: d => selectBranch("folder", d.v),
+    mapExpand: d => {
+      if (!S.map.expanded.delete(d.v)) S.map.expanded.add(d.v);
+      render();
+    },
+    mapSlice: d => {
+      if (S.map.project !== d.id || S.map.folder !== d.v) return;
+      selectBranch("folder", d.v);
+      root.querySelector(".scope button")?.focus({preventScroll:true});
+    },
+    mapSearchAll: () => {
+      setFilter({project:"", agent:""});
+      document.getElementById("q")?.focus();
+    },
     mapMore: () => { S.map.limit += 10; render(); },
     mapHelpers: d => {
       if (S.layout !== "map" || !view().near.some(x => x.s.id === d.id && x.s.rev === d.rev)) return;
@@ -2435,7 +2448,7 @@
     filter: (d) => { setFilter({ filter: d.v }); if (d.go) root.querySelector(".deck")?.scrollIntoView({ block: "start", behavior: glide() }); },
     clear: () => {
       setFilter({ filter: "all", project: "", agent: "", q: "" });
-      root.querySelector(".tabs [aria-pressed=true]")?.focus({ preventScroll: true });
+      root.querySelector(".tabs [aria-pressed=true], .map-nav [aria-pressed=true]")?.focus({ preventScroll: true });
     },
     turn: (d) => {
       const s = arr(S.data.sessions).find((x) => x.id === d.id), seen = S.turns.get(d.id) ?? new Set([withKeys(arr(s?.turns)).at(-1)?.key]);

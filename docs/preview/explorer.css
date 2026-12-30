@@ -36,10 +36,11 @@
 .map-links path.working { stroke: var(--work); }
 .map-links path.waiting { stroke: var(--you); stroke-opacity: .72; }
 .map-links path.selected { stroke: var(--you); stroke-width: 2; }
-.map-branch { align-self: stretch; display: flex; flex-direction: column; }
+.map-branch { align-self: stretch; display: flex; flex-direction: column; max-height: 478px; min-height: min-content; }
 .map-branch .map-tree { margin-block: auto; }
 .map-branch .map-tree:has(> :only-child) { padding-block: 4px; }
-.map-branch { max-height: 478px; }
+.map-branch:has([data-act=mapExpand][aria-expanded=true]) { max-height: none; align-self: start; }
+.map-caption button { display: none; }
 .map-branches.nested { grid-template-columns: minmax(0, .78fr) minmax(0, .7fr) minmax(0, 1.9fr); }
 .map-branch select { display: none; }
 .map-branches h2, .map-heading h2, .map-inbox > h2, .agent-group h3 { font-weight: 600; font-size: 16px; line-height: 1.35; padding: 0 0 13px; }
@@ -73,6 +74,8 @@
 .map-title { flex: 1; }
 .map-title b, .agent-parent b { font-size: 15px; font-weight: 600; }
 .map-title > span, .map-state, .agent-worker span { font-size: 13px; color: var(--soft); }
+.map-title .map-match, .map-empty .map-more { color: var(--you); }
+.map-prompt strong, .map-title b, .map-notice > span:nth-child(2) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .map-state { max-width: 38%; text-align: end; font-variant-numeric: tabular-nums; }
 .map-state b { font-weight: 550; }
 .map-thread[data-state=working] .map-state b, .agent-worker.busy span { color: var(--work); }
@@ -130,6 +133,9 @@
 @media (max-width: 800px) {
   .map-branches, .map-branches.nested { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px 12px; padding: 20px 0 0; }
   .map-branch .map-tree { display: none; }
+  .map-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .map-caption button { display: block; min-height: 44px; font-size: 13px; font-weight: 550; color: var(--you); }
+  .map-branches .map-caption:has(button) h2 { padding: 0; }
   .map-links { display: none; }
   .map-branch select { display: block; width: 100%; font-size: 16px; padding: 0 6px; }
   .map-leaves, .map-branches:not(.nested) .map-branch { grid-column: 1/-1; }
