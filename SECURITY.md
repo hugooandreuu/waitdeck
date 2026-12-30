@@ -13,6 +13,12 @@ Waitdeck reads the conversations you have with your coding agents, so it is buil
 - It shows the name of the file or tool an agent is using, never the command it runs, because commands can carry secrets. What an agent writes in its answers is shown as it is.
 - It has no runtime dependencies.
 
+## Reading a thread in T3
+
+- Opening a T3 chat requests one page of text from the same local T3 database that supplies the inbox. The server requires the local session token and a thread key from the current inbox. It verifies the project and parent chain on each read. A direct child conversation is read-only. Starting a separate T3 thread has its own controls.
+- The additional reader requests up to 32 messages and 80,000 characters at once. A message over 20,000 characters is shortened and marked. It skips tool records and known automatic context. Prompts and replies can still contain sensitive information. Treat the whole tab as private.
+- The browser keeps the displayed page in memory. It does not save the transcript to browser storage. Drafts, round answers and delivery receipts keep their existing storage rules. If the project changes, the tab can offer old draft text for manual recovery. A similar message in another tab cannot confirm delivery.
+
 ## Private review and portable launchers
 
 - `--demo` uses fictional sessions. `--snapshot` disables the history readers, application settings lookup and reply endpoints. The latter requires an explicit confirmation and a short, plain, redacted excerpt. The page submits it to the authorized loopback instance at `POST /api/snapshot`. It never becomes a session on disk or part of `GET /api/state`. The client and server reject some likely secrets. They cannot detect all secrets or personal details. Redact before pasting.

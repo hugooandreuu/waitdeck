@@ -82,6 +82,10 @@ node bin/waitdeck.js
 
 ### Cuando el chat está en T3
 
+Para leer sin enviar nada, abre `Start-Waitdeck.cmd` y elige **2** o ejecuta `node bin/waitdeck.js --t3-only --port 0`. En **Mapa** o **Hilos**, abre el proyecto y pulsa el título de una conversación. Verás tus mensajes a la derecha y las respuestas del agente a la izquierda. La lista lateral te deja pasar a otro hilo del proyecto o leer el encargo de un subagente. En el móvil, toca **Hilos** para ver la lista.
+
+**Mensajes anteriores** abre otra página del historial. **Ir al último mensaje** vuelve al presente. Si llega una respuesta mientras lees más arriba, **Mensajes nuevos** te lleva a ella. Waitdeck comprueba los cambios en la copia local de T3 cada 2,5 segundos con la pestaña visible. Abre T3 para ver adjuntos, herramientas, permisos y el resto de un mensaje recortado.
+
 Si trabajas con Claude o Codex dentro de T3, **usa T3**. Deja abierto T3 Code, elige **3** y confirma con `OK` o ejecuta `node bin/waitdeck.js --t3-only --allow-replies --port 0`. Abre el hilo principal y lee el mensaje. Si hay una sola pregunta clara y el hilo está libre, pulsa **Enviar «Sí»** o **Enviar «No»**. El botón envía la palabra indicada al hilo, que puede empezar a trabajar y consumir cuota. Las otras opciones permiten escribir o preparar una respuesta a varias preguntas.
 
 **Pedir revisión…** prepara un borrador para el hilo principal. Edita qué debe contrastar el ayudante y qué debe dejar intacto. Antes de enviar, comprueba el texto y el destino. El chat decide si puede delegar. Para comprobar un solo dato suele bastar con leer el original. Si un ayudante necesita permiso, resuélvelo en su aplicación.
