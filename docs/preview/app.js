@@ -1336,7 +1336,7 @@
             h("span.qty", { "aria-hidden": "true" }, s.asks.length), h("b", null, s.title), h("span.sr", null, `, ${T.round.asks(s.asks.length)}`),
             h("q", null, prompt), h("span.due", null, due && cap(due)),
             h("span.where", null, resume && h("strong.draft", null, T.draft, " · "),
-              [WaitdeckExplorer.path(s), appName(s.harness), s.branch && T.branch(s.branch)].filter(Boolean).join(", "))));
+              [appName(s.harness), WaitdeckExplorer.path(s), s.branch && T.branch(s.branch)].filter(Boolean).join(", "))));
         })),
         Q.length > 5 && button("expandQueue", { "aria-expanded": String(S.fullQueue), class: "expand-queue" },
           S.fullQueue ? T.lessAdvice : "+" + T.destinations(Q.length - some.length))),

@@ -731,8 +731,8 @@ test("same title and question in two folders keep a visible and accessible desti
   check(newest, "Shows");
   check(other, "Books");
   const queue = s => p.doc.body.querySelectorAll(".destination").find(x => x.dataset.id === s.id);
-  assert.match(queue(newest).querySelector(".where").textContent, /Studio \/ Shows/);
-  assert.match(queue(other).querySelector(".where").textContent, /Studio \/ Books/);
+  assert.match(queue(newest).querySelector(".where").textContent, /^T3 Code, Studio \/ Shows/);
+  assert.match(queue(other).querySelector(".where").textContent, /^T3 Code, Studio \/ Books/);
   assert.match(queue(other).getAttribute("title"), /Studio \/ Books \/ Workshop/);
   assert.doesNotMatch(row(older).querySelector(".meta").textContent, /Shows/);
   p.type("#q", "Studio Books");
