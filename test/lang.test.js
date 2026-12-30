@@ -19,6 +19,16 @@ const flat = (from, at = "") => Object.entries(from).flatMap(([k, v]) => (v && t
 const COUNTED = new Set(["fWaiting", "fWorking", "fDone"]); // the words next to a number: fixed, or chosen by it
 const keys = (from) => flat(from).map(([k]) => k).sort();
 
+test("T3 drafts ask explicitly for a child in every language and standalone clients keep their own wording", () => {
+  for (const l of LANGS) {
+    const {explorer, review} = I18N[l];
+    for (const text of [explorer.reviewRequest, explorer.compareRequest]) {
+      assert.equal(text.match(/\bdelegate_task\b/g)?.length, 1, l);
+    }
+    assert.doesNotMatch(review.request, /delegate_task/, l);
+  }
+});
+
 test("each language has its two files, and no file is left over", () => {
   assert.deepEqual(readdirSync(new URL("../ui/lang/", import.meta.url)).sort(), MORE.flatMap((l) => [`${l}.js`, `${l}.map.js`]).sort());
 });

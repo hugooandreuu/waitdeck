@@ -20,13 +20,13 @@ const child = thread("helper", "Studio", "Shows", "Resize photos", "", 3, { pare
 const nested = thread("nested", "Studio", "Shows", "Check contrast", "", 2, { parentId: child.id, state: "waiting_permission" });
 const common = [older, root, child, nested, third, newest];
 
-async function start(rows = common, options = {}) {
+async function start(rows = common, options = {}, reply = { json: { result: "delivered" } }) {
   const w = { rows, run: "one", write: true };
   w.state = () => buildState({ sessions: w.rows, adapters: [{ id: "t3", name: "T3 Code", found: true }],
     version: "0", run: w.run, demo: false, repliesEnabled: w.write, now: time });
   const local = storage();
   local.setItem("waitdeck.lang", JSON.stringify("es"));
-  w.p = openPage({ local, server: (path) => path === "api/state" ? { json: w.state() } : { json: { result: "delivered" } }, ...options });
+  w.p = openPage({ local, server: (path) => path === "api/state" ? { json: w.state() } : reply, ...options });
   await settle();
   return w;
 }
@@ -166,6 +166,90 @@ test("the delegation picker is bounded, all suggestions stay editable and a seco
   p.press("mapOpen", newest.id);
   assert.equal(p.find(".reply textarea").value, "Solo comparar el titular");
   assert.deepEqual(p.sent(), []);
+});
+
+test("a T3 request names the delegation explicitly, survives reload and cannot report a child on delivery alone", async () => {
+  const session = storage(), prompts = [];
+  const {p} = await start([newest, older], {session});
+  p.press("layout", "agents"); p.press("mapBrief");
+  assert.match(p.find(".agent-sample textarea").value, /delegate_task/);
+  p.press("mapRole", "compare");
+  const text = p.find(".agent-sample textarea").value;
+  assert.match(text, /delegate_task/);
+  p.press("mapPrepare", newest.id);
+  assert.equal(p.find(".reply textarea").value, text);
+  assert.deepEqual(p.sent(), []);
+  const w = await start([newest, older], {session, confirm: m => prompts.push(m) > 1}), q = w.p;
+  q.press("mapOpen", newest.id);
+  assert.match(q.find(".review-note").textContent, /cuota/);
+  assert.match(q.find(".reply .send").textContent, /Pedir subagente/);
+  q.submit(".reply");
+  assert.equal(q.sent().length, 0);
+  assert.ok(!q.find(".agent-receipt"));
+  q.submit(".reply"); await settle();
+  assert.ok(prompts.every(m => m.includes(text) && m.includes("Studio / Shows / Workshop")));
+  assert.equal(q.sent().length, 1);
+  assert.equal(q.sent()[0].text, text);
+  assert.equal(q.sent()[0].id, newest.id);
+  assert.match(q.find(".agent-receipt").textContent, /sin confirmar/i);
+  q.press("layout", "agents");
+  assert.match(q.find(".agent-receipt").textContent, /Workshop/);
+  assert.ok(q.press("mapOpen", newest.id));
+  assert.equal(q.find(".card").dataset.id, newest.id);
+  q.press("mapBack");
+  assert.ok(!q.find(".agent-worker"));
+  assert.match(q.act("layout", "agents").textContent, /0/);
+  w.rows.push({ ...child, parentId: older.id }); await q.poll();
+  assert.ok(q.find(".agent-receipt"), "a different family cannot confirm it");
+  w.rows.push({ ...child, id:"t3:inspector", parentId: newest.id, title: "Verify time" });
+  await q.poll();
+  assert.ok(!q.find(".agent-receipt"));
+  assert.match(q.text(), /Verify time/);
+  assert.equal(q.sent().length, 1);
+});
+
+test("a prepared request that is queued or unconfirmed never announces a new helper", async () => {
+  for (const result of ["queued", "unknown"]) {
+    const reply = result === "queued" ? {json:{result}} : {status:200};
+    const {p} = await start([newest], { confirm: () => true }, reply);
+    p.press("layout", "agents"); p.press("mapBrief"); p.press("mapPrepare", newest.id);
+    p.submit(".reply"); await settle();
+    assert.equal(p.sent().length, 1);
+    assert.match(p.find(".card").textContent, result === "queued" ? /cola/i : /comprueba|sabe|confirmar/i);
+    assert.ok(!p.find(".agent-receipt"));
+    p.press("layout", "agents");
+    assert.ok(!p.find(".agent-worker") && !p.find(".agent-receipt"));
+    assert.equal(p.sent().length, 1);
+  }
+});
+
+test("editing away the delegation instruction sends only the user's text, with the original confirmation", async () => {
+  const prompts = [], {p} = await start([newest], { confirm: prompt => !!prompts.push(prompt) });
+  p.press("layout", "agents"); p.press("mapBrief");
+  p.type(".agent-sample textarea", "Explica solo la hora de cierre.");
+  p.press("mapPrepare", newest.id);
+  assert.equal(p.find(".reply .send").textContent, "Enviar");
+  p.submit(".reply"); await settle();
+  assert.equal(prompts.length, 1);
+  assert.doesNotMatch(prompts[0], /delegate_task/);
+  assert.deepEqual(p.sent().map(x => x.text), ["Explica solo la hora de cierre."]);
+  assert.ok(!p.find(".agent-receipt"));
+});
+
+test("prior and nested helpers are not a new direct child and hiding the notice cannot re-send", async () => {
+  const past = { ...child, state: "done", parentId: newest.id };
+  const w = await start([newest, past], { confirm: () => true }), {p} = w;
+  p.press("layout", "agents"); p.press("mapBrief"); p.press("mapPrepare", newest.id);
+  p.submit(".reply"); await settle();
+  assert.ok(p.find(".agent-receipt"));
+  w.rows.push({ ...nested, state: "working" });
+  await p.poll();
+  assert.ok(p.find(".agent-receipt"));
+  assert.ok(p.press("hideRequest", newest.id));
+  assert.ok(!p.find(".agent-receipt"));
+  p.press("layout", "agents");
+  assert.ok(!p.find(".agent-receipt"));
+  assert.equal(p.sent().length, 1);
 });
 
 test("when a whole folder disappears the old selection does not silently become another recipient", async () => {

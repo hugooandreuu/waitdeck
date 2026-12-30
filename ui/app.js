@@ -276,15 +276,21 @@
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
     clients: new Map(),
     absent: new Map(), // session -> the try that the person says did not arrive
-    guided: new Set(), review: new Set(),
+    guided: new Set(), review: new Set(), requests: new Map(),
     draftRevs: {}, // the moment of the session each draft was started on
     round: null, said: temp.read("round"), // the round in progress, and what has been answered in it
     filters: false, queueOpen: false, fullQueue: false, notesOpen: false, barOpen: false,
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
   };
   // Kept together: a draft without its moment would pass for one written to whatever the session says now.
-  for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) { S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev; if (d.guided) S.guided.add(id); }
-  const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, { text, rev: S.draftRevs[id], guided: S.guided.has(id) || undefined }])));
+  for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) {
+    S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev;
+    if (d.guided) S.guided.add(id);
+    if (d.guided && d.review) S.review.add(id);
+  }
+  const keepDrafts = () => temp.keep("drafts", Object.fromEntries([...S.drafts].map(([id, text]) => [id, {
+    text, rev: S.draftRevs[id], guided: S.guided.has(id) || undefined, review: S.review.has(id) || undefined,
+  }])));
   let T = globalThis.WAITDECK_I18N[S.lang] ?? globalThis.WAITDECK_I18N.en;
   const use = LANGS.latest(), speak = (lang) => use(lang, (l) => {
     const changed = S.lang !== l;
@@ -643,7 +649,7 @@
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
     const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed" && !x.answered;
     const first = singleInbox(x);
-    const composer = h("footer", { k: "composer" }, leftover(s), cardReply(x),
+    const composer = h("footer", { k: "composer" }, leftover(s), requestReceipt(s), cardReply(x),
       h("div.acts", null, toApp(s), canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)));
     return h("div.detail", { k: "detail" }, h("div.inner", { class: first ? "reply-first" : "" }, asksOfCard(x),
       first && composer,
@@ -738,6 +744,10 @@
   const terminalButton = (s, disabled) => canOpen(s) && button("terminal", { "data-id": s.id, disabled, class: "move-alt" }, T.cli.open);
   const unknown = (s) => native(s) ? T.resumeCheck : T.sendUnknown(appName(s.harness));
   function cardReply(x) {
+    // The more specific receipt replaces only the ordinary success message.
+    const {s} = x;
+    if (S.requests.has(s.id) && turnNotice(s) === T.turnSent && !requestPending(s) &&
+      !doubtOf(s.id) && !S.drafts.get(s.id)) return null;
     const trigger = guideButton(x.s), reply = replyBox(x, trigger);
     // Keep the draft editor outside the send form, including on read-only cards.
     return [reply, reply.nodeName !== "FORM" && trigger, trigger && h("div.guide-slot", { id: `guide-${x.s.id}`, k: "guide-slot" })];
@@ -762,6 +772,7 @@
     if (!canReply(s) && !(native(s) && (text || busy || note))) return h("div.where", { k: "no" },
       h("p", null, doubt ? unknown(s) : s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app)),
       text && h("textarea", { readonly: true, "aria-label": T.draft, value: text }));
+    const ask = asksForHelper(s, text);
     const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
       !doubt && own && S.draftRevs[s.id] !== sigOf(s) && h("p.review-note", { k: "older", role: "status" }, T.round.older),
@@ -770,8 +781,8 @@
         !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), needsCheck(s) ? heldCopy(s) : button("cardAbsent", { "data-id": s.id }, T.round.absent)],
         terminalButton(s, !text.trim()),
-        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)),
-      S.review.has(s.id) && !doubt && !busy && h("p.review-note", { role: "status" }, T.review.draft));
+        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : ask ? T.explorer.ask : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)),
+      S.review.has(s.id) && !doubt && !busy && h("p.review-note", { role: "status" }, ask ? T.explorer.beforeAsk : T.review.draft));
   }
 
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
@@ -1344,9 +1355,18 @@
   function reviewReady(s) {
     return liveMode ? liveReady(s) && !S.drafts.get(s.id) && !S.said[s.id] : inboxReady(s);
   }
-  const briefText = () => S.map.samples[S.map.role] ?? (S.map.role === "compare" ? T.explorer.compareRequest : T.review.request);
-  function prepareReview(d, text = T.review.request) {
+  const briefText = () => S.map.samples[S.map.role] ?? (S.map.role === "compare" ? T.explorer.compareRequest : T.explorer.reviewRequest);
+  // Only the visible, editable text goes to the parent. Never add anything after confirmation.
+  const asksForHelper = (s, text) => s.harness === "t3" && S.review.has(s.id) && /\bdelegate_task\b/.test(text);
+  function requestReceipt(s, withTitle = false) {
+    if (!S.requests.has(s.id)) return null;
+    return h("div.agent-receipt", { k: "request:" + s.id, role: "status" },
+      h("span", null, withTitle && button("mapOpen", { ...replyTarget(s), class: "receipt-title" }, WaitdeckExplorer.path(s, true), " →"), T.explorer.requestSent),
+      button("hideRequest", { "data-id": s.id }, T.explorer.hideRequest));
+  }
+  function prepareReview(d, text) {
     const s = sessionOf(d.id);
+    text ??= s?.harness === "t3" ? T.explorer.reviewRequest : T.review.request;
     if (!reviewReady(s) || s.rev !== d.rev || S.data.run !== d.run || !box(s.id) || !text.trim() || text.length > MAX_REPLY) return;
     S.guided.add(s.id);
     S.review.add(s.id);
@@ -1367,7 +1387,7 @@
         h("p", { dir: "auto" }, s.lastText),
         inboxQuick(s) && h("div.link-picks", null, directPicks("inboxAnswer", s, true),
           button("customReply", { "data-id": s.id }, T.review.custom)),
-        canReply(s) && h("small", null, T.review.cost));
+        canReply(s) && !asksForHelper(s, S.drafts.get(s.id)) && h("small", null, T.review.cost));
     }
     return h("section.asklist", { k: "asks" }, h("h4", null, T.round.itAsks(s.asks.length)),
       h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
@@ -1869,7 +1889,7 @@
       if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.harness === "t3" && x.s.nav) ? "map" : "list";
       const map = (v.all.length || S.map.focus || filtered()) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
-        attention, canPrepare, helperStatus, unnamedHelpers, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
+        attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
       });
       const parts = [demoBar, unsaved(), trouble(), map ? map.head : (v.all.length > 0 || filtered()) && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;
@@ -2140,10 +2160,14 @@
     if (!t && (quick ? rev !== sigOf(s) : !reviewedDraft(s, "send"))) return;
     if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), WaitdeckExplorer.path(s, true), "", text].join("\n"))) return;
     if (!checkResume(s)) return;
+    const request = asksForHelper(s, text) && { run: S.data.run, before: new Set(s.children.map(c => c.id)) };
     S.sending.add(id); S.notes.delete(id); render();
     const got = await post(id, text, rev), ok = got === "sent" || got === "queued";
     S.sending.delete(id);
     if (ok) {
+      // Receipt for the message only. Never count it as a helper or use it to authorize a retry.
+      if (request && got === "sent") S.requests.set(id, request);
+      else S.requests.delete(id);
       arrivedFromCard(id, t ?? { text, rev }, got);
       note(got === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
     } else note(got === "unknown" ? unknown(s) : sendTrouble(got, appName(s.harness)), true);
@@ -2420,6 +2444,7 @@
     mapFinished: () => { S.map.history = !S.map.history; render(); },
     mapOpen: d => mapOpen(d, false),
     mapBack: backToMap,
+    hideRequest: d => { S.requests.delete(d.id); render(); },
     mapBrief: () => { S.map.briefs = 5; S.map.copied = null; S.map.prepare = !S.map.prepare; render(); },
     mapMoreBriefs: () => { S.map.briefs += 10; render(); },
     mapRole: d => { S.map.role = d.v; S.map.copied = null; render(); },
@@ -2640,6 +2665,10 @@
     S.data = data; S.readAt = Date.now();
     if (liveMode) return syncLive(first);
     if (first && data.demo) fromSampleMap();
+    for (const [id, req] of S.requests) {
+      const s = sessionOf(id);
+      if (!s || s.closed || req.run !== data.run || s.children.some(c => !c.parentId && !req.before.has(c.id))) S.requests.delete(id);
+    }
     if (S.terminalDraft && S.terminalDraft.key !== data.terminalKey) delete S.terminalDraft;
     if (first && !demoMode()) for (const [id, t] of Object.entries(S.attempts)) {
       if (t?.cli && t.run && t.run === data.run && t.doubt === "retry") recoverReceipt(id, t);

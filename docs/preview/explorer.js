@@ -56,7 +56,7 @@ globalThis.WaitdeckExplorer = (() => {
 
   function draw(v, ctx) {
     const {S, T, h, button, appName, mode, languages, pending, turnNotice, nextPrompt, reason, ago,
-      attention, canPrepare, helperStatus, unnamedHelpers, card, roundLabel, uncertain, briefText, limit, fold} = ctx;
+      attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, card, roundLabel, uncertain, briefText, limit, fold} = ctx;
     const L = T.explorer, M = S.map, list = v.near;
     const questions = pending(v).sort(newest);
     const current = questions[0], queue = new Map(questions.map(x => [x.s.id, x.s]));
@@ -201,6 +201,7 @@ globalThis.WaitdeckExplorer = (() => {
     }
 
     function workers() {
+      const receipts = list.filter(x => S.requests.has(x.s.id));
       const families = list.filter(x => helpers(x.s));
       const signals = list.filter(x => !helpers(x.s) && x.s.counts.subagents > 0);
       const first = [], busy = [], past = [];
@@ -229,7 +230,8 @@ globalThis.WaitdeckExplorer = (() => {
             h("p.map-guide", null, L.choose), available.slice(0, M.briefs).map(x => row(x, {full:true, brief:true})),
             available.length > M.briefs && button("mapMoreBriefs", {class:"map-more"}, L.more, " · ", available.length - M.briefs),
           ]),
-        !agents && !signals.length && h("p.map-empty", null, L.empty),
+        receipts.map(({s}) => requestReceipt(s, true)),
+        !receipts.length && !agents && !signals.length && h("p.map-empty", null, L.empty),
         [[first, L.pause], [busy, T.working], [past, T.finishedTitle]].map(([group, label]) => group.length ?
           h("section.agent-group", {k:label}, h("h3", null, label), group.map(family)) : null),
         signals.length > 0 && h("section.agent-activity", {k:"signals"},

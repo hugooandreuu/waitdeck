@@ -100,6 +100,10 @@
 .agent-activity h3 { font-weight: 600; }
 .agent-activity button { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .agent-activity button:hover { color: var(--you); }
+.agent-receipt { display: flex; gap: 8px 18px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-block: 10px; padding: 8px 12px; font-size: 14px; color: var(--soft); border-inline-start: 2px solid var(--line); background: var(--strip); }
+.agent-receipt .receipt-title { display: block; color: var(--ink); text-align: start; font-size: 14px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.agent-receipt .receipt-title:hover { color: var(--you); }
+.agent-receipt button { font-size: 13px; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
 .agent-sample { max-width: 720px; }
 .agent-sample textarea { width: 100%; padding: 10px; border: 1px solid #505158; border-radius: 6px; background: var(--strip); resize: vertical; font-size: 16px; }
 .agent-sample button { min-height: 44px; color: var(--you); font-weight: 600; margin-right: 12px; }

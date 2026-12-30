@@ -31,6 +31,16 @@ Este modo accede al índice de T3. Los filtros de proyecto solo cambian la vista
 
 Esta opción limita las fuentes a T3 Code, incluidos los modelos que uses dentro de T3. Waitdeck no consulta las sesiones independientes de Claude Code ni de Codex. Sin `--allow-replies` los envíos permanecen desactivados. No compartas el enlace de inicio, que lleva una clave temporal. Cierra la pestaña y pulsa Ctrl+C en la terminal para detener la instancia. Cerrar solo la pestaña deja el servidor local activo.
 
+### Pedir un subagente en T3
+
+En **Subagentes → Preparar encargo** puedes probar y copiar los ejemplos sin enviarlos. Para pedir una revisión de verdad, solo si tienes permiso para leer el perfil y enviar mensajes, abre `Start-Waitdeck.cmd`, elige **3** y confirma con `OK`. Elige revisar o comparar y selecciona un hilo principal disponible. Comprueba el proyecto, la carpeta, el título y el texto. **Pedir subagente** muestra una última confirmación. Cancelarla conserva el borrador. El envío puede consumir cuota.
+
+Waitdeck envía exactamente el texto visible al hilo principal. La plantilla pide al agente que use `delegate_task` una vez. Si quitas esa instrucción, el botón vuelve a decir **Enviar**. La petición de solo lectura forma parte del texto. Revisa los permisos en T3.
+
+El aviso de entrega queda en esta pestaña hasta que se vea otro hijo directo, lo ocultes o recargues. Un hijo nuevo puede proceder de otro encargo. Comprueba el título y el resultado en el hilo principal. Una actividad sin nombre indica que T3 informa de trabajo adicional, sin identificar qué encargo es. Ante una cola o entrega incierta, comprueba el hilo original antes de volver a enviar.
+
+En [T3 Code 0.1.16](https://github.com/pingdotgg/t3code/blob/v0.1.16/docs/user/outside-agents.md), la herramienta de [delegación](https://github.com/pingdotgg/t3code/blob/v0.1.16/docs/user/subagents.md) requiere un agente dentro de T3. Waitdeck nunca inicia por su cuenta una conversación independiente para simular ese vínculo.
+
 ## Reproducción local
 
 Desde la rama de la beta, con Node 22.15 o posterior, ejecuta `node bin/waitdeck.js --demo --port 0` y pulsa **Todos los hilos**. Se abre una instancia aislada en un puerto libre. La [vista previa](preview/index.html) también usa datos inventados. La demo simula las respuestas y no necesita permisos de envío.
