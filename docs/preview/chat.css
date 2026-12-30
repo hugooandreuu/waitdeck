@@ -85,6 +85,11 @@
 }
 .chat-msg .answer { max-width: none; margin: 0; font-size: 15px; line-height: 1.65; }
 .chat-msg .answer :is(p,li) { white-space: pre-wrap; }
+/* A steady caret on the actual last word. No animation or extra line. */
+.chat-body[data-writing=true] .chat-msg:last-child .answer > p:last-child::after {
+  content: ""; display: inline-block; height: 1em; width: 0; vertical-align: -.12em;
+  box-shadow: 3px 0 0 1px var(--you);
+}
 .chat-msg .answer pre { overflow: auto; white-space: pre; max-width: 100%; }
 .chat-msg:not([data-role=assistant]) { justify-self: end; max-width: min(90%,68ch); }
 .chat-msg:not([data-role=assistant]) .chat-by { justify-content: end; }
@@ -114,6 +119,7 @@
 .chat-past button { color: var(--ink); background: var(--strip); }
 .chat-compose :is(.reply,.where) { max-width: none; }
 .chat-compose .where { color: var(--soft); font-size: 14px; }
+.chat-compose .where code { white-space: nowrap; }
 .chat-compose .asklist { padding-bottom: 8px; border: none; }
 .chat-compose .asklist > .send { color: var(--you); background: none; font-size: 14px; padding: 0; min-height: 34px; }
 .chat-compose .asklist > .send:hover { text-decoration: underline; }

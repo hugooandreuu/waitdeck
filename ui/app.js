@@ -1951,8 +1951,13 @@
   const root = document.getElementById("app"), live = document.getElementById("live");
   const chat = WaitdeckChat({S, root, h, button, morph, render, when, format: text => markdown(text).map(node),
     appName, reason, helperStatus, target: s => replyTarget(s), toApp, details, compose: x => controls(x,true),
-    activity: ({s,r,b}) => b === "working" ? turnNotice(s) || T.activity[s.activity?.code]?.(s.activity?.detail) || T.working :
-      (r.blocked || b === "unknown" || s.state === "error") && reason(r,s),
+    activity({s,r,b},writing,changed) {
+      const notice = ((b === "working" || writing) && turnNotice(s)) ||
+        ((r.blocked || b === "unknown" || s.state === "error") && reason(r,s));
+      if (notice) return {note:notice};
+      if (writing) return {note:T.activity.writing(),typing:true};
+      return {note:!changed && b === "working" && (T.activity[s.activity?.code]?.(s.activity?.detail) || T.working)};
+    },
   });
   let priorLayout = null;
   const cardEl = (id) => [...root.querySelectorAll(".card")].find((c) => c.dataset.id === id);
@@ -3242,6 +3247,7 @@
     addEventListener("hashchange", () => takeToken() && load());
     let idle = 0; // with a wrong key there is no hurry
     setInterval(() => { if (!document.hidden && !flying && (S.problem !== "token" || ++idle % 6 === 0)) load(); }, liveMode ? 1000 : 2500);
-    document.addEventListener("visibilitychange", () => document.hidden || load());
+    document.addEventListener("visibilitychange", () => document.hidden ? chat.pause() : load());
+    addEventListener("pagehide", chat.pause);
   }
 })();

@@ -30,7 +30,7 @@ async function setup({demo=false, readOnly=false, source}={}) {
     if (path === "api/chat") {
       const key = headers["X-Waitdeck-Chat"];
       w.reads.push({key,headers,signal});
-      return w.feed(key,headers);
+      return w.feed(key,headers,signal);
     }
     if (path === "api/send") return {json:{result:"delivered"}};
     throw Error("Unexpected request");
@@ -367,4 +367,193 @@ test("a stale draft matching my latest message warns about a possible duplicate 
   assert.equal(p.sent().length,0);
   p.type(".reply textarea","A3 instead.");
   assert.doesNotMatch(p.find(".reply").textContent,/matches your last message/i);
+});
+
+// Deliberately split multi-byte text across reads and put multiple records in
+// one chunk. Do not visit a real thread or assume a text chunk equals a token.
+const media="application/x-ndjson";
+const writing=(text,id="a")=>({...message(id,text),streaming:true});
+function wire() {
+  let feed;
+  const body=new ReadableStream({start(c){feed=c;}});
+  return {
+    request(key,headers,signal){
+      signal.addEventListener("abort",()=>feed.error(signal.reason),{once:true});
+      return {headers:{"Content-Type":media+"; charset=utf-8"},body};
+    },
+    send(...records){
+      const bytes=new TextEncoder().encode(records.map(r=>JSON.stringify(r)+"\n").join(""));
+      const i=bytes.indexOf(240)+2;
+      if (i>1) feed.enqueue(bytes.slice(0,i));
+      feed.enqueue(bytes.slice(i>1?i:0));
+    },
+    cut(){feed.error(Error("disconnected"))},
+  };
+}
+const pageOf=(key,text,etag="t1",before=null)=>({key,etag,page:{key,before,messages:[
+  message("u","¿A qué hora?","user"),writing(text)]}});
+const more=(key,add,etag="t2")=>({key,etag,id:"a",add});
+
+test("the active message grows before another state poll, keeping the draft, its focus and the previous line",async()=>{
+  const io=wire(),key=id("checkout"), w=await setup({source:io.request}), {p}=w;
+  io.send(pageOf(key,"Son las"));
+  p.press("mapOpen",main);await settle();
+  assert.equal(w.reads[0].headers.Accept,media);
+  const old=p.find(".chat-msg");
+  assert.ok(p.find(".chat-scroll").textContent.includes("Son las"));
+  assert.equal(p.doc.body.querySelectorAll(".chat-msg").length,2);
+  assert.match(p.text(),/Writing its answer/);
+  p.type(".reply textarea","Voy a revisarlo.");
+  const textarea=p.doc.activeElement;
+  io.send(more(key," 🕘 **nue"),more(key,"ve**","t3"));await settle();
+  assert.equal(p.find(".chat-msg strong").textContent,"nueve");
+  assert.match(p.find(".chat-scroll").textContent,/Son las 🕘 nueve/);
+  assert.equal(p.find(".chat-msg"),old);
+  assert.equal(p.find(".reply textarea"),textarea);
+  assert.equal(p.doc.activeElement,textarea);
+  assert.equal(textarea.value,"Voy a revisarlo.");
+  assert.equal(w.reads.length,1);
+  assert.equal(p.calls.filter(([path])=>path==="api/state").length,1);
+  assert.ok(!JSON.stringify([...p.session.map]).includes("nueve"));
+  const fix=pageOf(key,"Son las diez.","final");
+  delete fix.page.messages[1].streaming;
+  io.send(fix);await settle();
+  assert.doesNotMatch(p.find(".chat-scroll").textContent,/nueve/);
+  assert.match(p.find(".chat-scroll").textContent,/diez/);
+  p.key("Enter");await settle();
+  assert.equal(p.sent().length,0,"the text stream alone can't authorize a new turn");
+  const fresh=wire(); w.feed=fresh.request;
+  fresh.send({key,etag:"final"});
+  await p.poll();
+  assert.equal(w.reads[1].headers["If-None-Match"],"final");
+  assert.ok(w.reads[0].signal.aborted);
+  assert.equal(p.find(".reply textarea").value,"Voy a revisarlo.");
+  assert.equal(p.sent().length,0);
+  p.press("mapBack");
+});
+
+test("a live response respects scrollback and goes quiet in older pages or a hidden tab",async()=>{
+  const io=wire(),key=id("checkout"), w=await setup({source:io.request}), {p}=w;
+  io.send(pageOf(key,"Uno","v1","2.before"));
+  p.press("mapOpen",main);await settle();
+  const el=p.find(".chat-scroll");
+  Object.assign(el,{scrollHeight:1400,clientHeight:250,scrollTop:137});
+  el.listeners.scroll();
+  io.send(more(key,", dos"));await settle();
+  assert.match(el.textContent,/Uno, dos/);
+  assert.equal(el.scrollTop,137);
+  assert.ok(!p.act("chatJump").hasAttribute("hidden"));
+  w.feed=k=>thread(k,[message("earlier","Solo el archivo")]);
+  p.press("chatOlder");await settle();
+  assert.ok(w.reads[0].signal.aborted);
+  assert.equal(w.reads.at(-1).headers.Accept,undefined);
+  assert.match(p.text(),/Solo el archivo/);
+  const live=wire();
+  w.feed=live.request;
+  live.send(pageOf(key,"Otra página"));
+  p.press("chatLatest");await settle();
+  assert.match(p.text(),/Otra página/);
+  await p.visible(false);
+  assert.ok(w.reads.at(-1).signal.aborted);
+  const n=w.reads.length;
+  await p.poll();assert.equal(w.reads.length,n);
+  w.feed=k=>thread(k,[message("after","Al volver")]);
+  await p.visible(true);
+  assert.match(p.text(),/Al volver/);
+  assert.equal(w.reads.length,n+1);
+});
+
+test("a late fragment cannot follow another thread, a restart or an invalidated link",async()=>{
+  const key=id("checkout");
+  for (const action of ["switch","restart","changed","wrong-key","wrong-id"]) {
+    const io=wire(), w=await setup({source:io.request}), {p}=w;
+    io.send(pageOf(key,"Mensaje anterior"));
+    p.press("mapOpen",main);await settle();
+    assert.match(p.find(".chat-scroll").textContent,/Mensaje anterior/);
+    w.feed=k=>thread(k,[message("other","Only the gallery")]);
+    if (action==="switch") {
+      io.send(more(key," en tránsito"));
+      p.press("chatSwitch",other);await settle();
+      assert.match(p.text(),/Only the gallery/);
+    } else if (action==="restart") {
+      w.run="other";await p.poll();
+    } else {
+      io.send(action==="changed" ? {key,error:"changed"} :
+        {...more(action==="wrong-key"?id("another"):key," en tránsito"),id:action==="wrong-id"?"z":"a"});
+      await settle();
+    }
+    assert.ok(w.reads[0].signal.aborted,action+" · reads "+w.reads.length+" · "+p.find(".chat-scroll")?.textContent);
+    assert.doesNotMatch(p.text(),/en tránsito|Mensaje anterior/,action);
+    if(action!=="switch")assert.ok(!p.find(".reply .send"));
+    assert.deepEqual(p.sent(),[]);
+  }
+});
+
+test("a broken connection falls back to a normal page without duplicating text or sending the draft",async()=>{
+  const io=wire(),key=id("checkout"), w=await setup({source:io.request}), {p}=w;
+  io.send(pageOf(key,"Texto"));
+  p.press("mapOpen",main);await settle();
+  assert.match(p.text(),/Texto/);
+  p.type(".reply textarea","Pendiente");
+  io.cut();await settle();
+  assert.ok(p.find(".reply .send").hasAttribute("disabled"));
+  w.feed=k=>thread(k,[message("a","Texto completado")]);
+  await p.poll();
+  assert.equal(w.reads.length,2);
+  assert.equal(w.reads.at(-1).headers.Accept,undefined);
+  assert.equal(p.find(".reply textarea").value,"Pendiente");
+  assert.equal(p.doc.body.querySelectorAll(".chat-msg").length,1);
+  assert.match(p.find(".chat-scroll").textContent,/Texto completado/);
+  assert.deepEqual(p.sent(),[]);
+});
+
+test("a partial T3 question never becomes a one-click answer even with an exact title and text match",async()=>{
+  const text="Should I send the preview today?";
+  const w=await setup({source:key=>thread(key,[writing(text)])}),{p}=w;
+  w.rows=w.rows.map(s=>s.id===main?{...s,lastText:text,asks:[]}:s);await p.poll();
+  p.press("mapOpen",main);await settle();
+  assert.ok(!p.act("inboxAnswer")&&!p.act("round"));
+  p.key("a");
+  assert.ok(!p.find(".q"));
+  assert.deepEqual(p.sent(),[]);
+});
+
+test("partial text does not mask a stop, queued message or paused queue reported by T3",async()=>{
+  for (const [field,expected] of [["stopped","Stopped. Check T3 Code."],["queued","Message queued. Check T3 Code before sending another."],["queueHeld","Queue paused. Check T3 Code."]]) {
+    const w=await setup({source:key=>thread(key,[writing("Las tres etiquetas")])}),{p}=w;
+    w.rows=w.rows.map(s=>s.id===main?{...s,state:"working",[field]:true}:s);
+    await p.poll();
+    p.press("mapOpen",main);await settle();
+    assert.equal(p.find(".chat-state").textContent,expected);
+    assert.notEqual(p.find(".chat-body").dataset.writing,"true");
+    assert.deepEqual(p.sent(),[]);
+  }
+});
+
+test("an idle inbox cannot authorize a message against a partial turn that just appeared",async()=>{
+  const w=await setup({source:key=>thread(key,[writing("¿Lo envío?")])}),{p}=w;
+  w.rows=w.rows.map(s=>s.id===main?{...s,state:"done",reply:"now",lastText:"¿Lo envío?"}:s);
+  await p.poll();
+  p.press("mapOpen",main);await settle();
+  p.type(".reply textarea","Espera, faltan dos precios.");
+  assert.ok(p.find(".reply .send").hasAttribute("disabled"));
+  p.key("Enter");await settle();
+  assert.equal(p.sent().length,0);
+  assert.equal(p.find(".reply textarea").value,"Espera, faltan dos precios.");
+});
+
+test("a subagent streams into its own read-only chat and a manual return cannot receive its next fragment",async()=>{
+  const io=wire(), w=await setup({source:io.request}), {p}=w, key=id(kid.slice(3));
+  io.send(pageOf(key,"Son las"));
+  p.press("layout","agents"); assert.ok(p.press("chatChild",kid));await settle();
+  io.send(more(key," 7:30"));await settle();
+  assert.match(p.find(".chat-scroll").textContent,/Son las 7:30/);
+  assert.ok(!p.find(".reply textarea")&&!p.act("round")&&!p.act("workerFor"));
+  w.feed=k=>thread(k,[message("main","Volvemos al cartel")]);
+  io.send(more(key," de la mañana","t3"));
+  assert.ok(p.press("chatParent"));await settle();
+  assert.match(p.find(".chat-scroll").textContent,/Volvemos al cartel/);
+  assert.doesNotMatch(p.text(),/7:30|de la mañana/);
+  assert.ok(w.reads[0].signal.aborted);
+  assert.deepEqual(p.sent(),[]);
 });

@@ -4,8 +4,15 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
   helperStatus, target, toApp, details, compose, activity}) {
   let child = null, panel = "", current = null, showing = false, selected = null;
 
+  function pause() {
+    if (!current) return;
+    current.controller?.abort();
+    current.controller = null;
+    current.listening = false;
+  }
+
   function forget() {
-    current?.controller?.abort();
+    pause();
     current?.observer?.disconnect();
     current = null;
   }
@@ -56,43 +63,116 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
     return p;
   }
 
-  // A state poll is the only clock. Typing, reading the archive and changing
-  // language don't trigger reads. A late response never reopens a prior page.
+  // Accept a complete page as before, or follow its committed edits until
+  // the next inbox poll. A network chunk can split a line or a UTF-8 character.
+  const media = "application/x-ndjson", disconnected = Symbol();
+  async function* records(body) {
+    const reader = body.getReader(), decoder = new TextDecoder("utf-8",{fatal:true});
+    let pending = "";
+    try {
+      for (;;) {
+        const {value,done} = await reader.read().catch(() => { throw disconnected; });
+        if (done) {
+          if (pending || decoder.decode()) throw disconnected;
+          return;
+        }
+        const lines = (pending+decoder.decode(value,{stream:true})).split("\n");
+        pending = lines.pop();
+        if (pending.length > 600_000) throw Error();
+        for (const line of lines) yield JSON.parse(line);
+      }
+    } finally { reader.cancel().catch(()=>{}); }
+  }
+
+  function accept(p, data, etag, rev) {
+    if (data) {
+      if (data.key !== p.key || !Array.isArray(data.messages)) throw Error();
+      if (p.data && !p.follow && !p.history.length) p.unread = true;
+      p.data = data;
+      p.etag = etag;
+    } else if (!p.data || p.etag !== etag) throw Error();
+    p.loaded = rev;
+  }
+
+  // Never run the whole inbox, editor, and older Markdown through the renderer
+  // per fragment. A changed author, layout or unread state needs a full render.
+  function append(p, frame) {
+    const old = p.data, last = old.messages.at(-1);
+    if (!last?.streaming || last.role !== "assistant" || last.id !== frame.id ||
+        typeof frame.add !== "string" || !frame.add || last.text.length+frame.add.length > 20_000) throw Error();
+    const text = last.text+frame.add;
+    const unread = p.unread;
+    accept(p,{...old,messages:old.messages.with(-1,{...last,text})},frame.etag,p.loaded);
+    const el = root.querySelector(".chat-scroll"), host = el?.querySelector(".chat-body");
+    const row = host?.querySelectorAll(".chat-msg");
+    const target = row?.[row.length-1];
+    if (host?._page !== old || target?.dataset.k !== last.id || unread !== p.unread) return render();
+    morph(target.querySelector(".answer"),answer(text));
+    host._page = p.data;
+    if (p.follow) el.scrollTop = el.scrollHeight;
+  }
+
   async function load(p) {
     const controller = p.controller = new AbortController();
+    const active = () => current === p && controller === p.controller;
     const rev = p.rev;
     p.seen = S.data;
     const headers = {Authorization:"Bearer "+S.token, "X-Waitdeck-Chat":p.key};
     if (p.history.length) headers["X-Waitdeck-Before"] = p.history.at(-1);
+    else if (!p.pollOnce && typeof TextDecoder === "function" && typeof ReadableStream === "function") headers.Accept = media;
+    p.pollOnce = false;
     if (p.etag && p.data) headers["If-None-Match"] = p.etag;
     try {
       const stop = controller.signal;
       const signal = AbortSignal.any ? AbortSignal.any([stop, AbortSignal.timeout(15_000)]) : stop;
       const res = await fetch("api/chat",{headers,signal,cache:"no-store"});
-      if (current !== p || controller !== p.controller) return;
-      if (res.status !== 304 || !p.data) {
-        if (!res.ok) throw Error();
+      if (!active()) return;
+      if (res.status === 304) accept(p,null,headers["If-None-Match"],rev);
+      else if (!res.ok) throw Error();
+      else if (headers.Accept && res.headers.get("Content-Type")?.split(";")[0] === media) {
+        for await (const frame of records(res.body)) {
+          if (!active()) return;
+          if (!frame || frame.key !== p.key || frame.error || !frame.etag) throw Error();
+          if (!p.listening) {
+            if ("add" in frame) throw Error();
+            accept(p,frame.page,frame.etag,rev);
+            p.listening = true;
+            render();
+          } else if (frame.page) {
+            // A new turn does not grant permission to reply to it. Reconcile
+            // with the next inbox revision before enabling actions again.
+            accept(p,frame.page,frame.etag,null);
+            render();
+          } else append(p,frame);
+        }
+        if (!active()) return;
+        if (!p.listening) throw Error();
+      } else {
         const data = await res.json();
-        if (current !== p || controller !== p.controller) return;
-        if (data.key !== p.key || !Array.isArray(data.messages)) throw Error();
-        if (p.data && !p.follow && !p.history.length) p.unread = true;
-        p.data = data;
-        p.etag = res.headers.get("ETag");
+        if (!active()) return;
+        accept(p,data,res.headers.get("ETag"),rev);
       }
-      p.loaded = rev;
-    } catch {
-      if (current !== p || controller !== p.controller) return;
-      p.failed = true;
-      p.data = null;
+    } catch (error) {
+      if (!active()) return;
+      controller.abort();
+      if (p.listening && error === disconnected) {
+        p.loaded = null;
+        p.pollOnce = true;
+      } else {
+        p.failed = true;
+        p.data = null;
+      }
     }
     p.controller = null;
+    p.listening = false;
     if (!p.failed && p.rev !== rev) p.seen = null;
     render();
   }
 
   function canAct() {
     return !child && !!current && !current.history.length && !!current.data && !current.failed && !current.unread &&
-      (!current.key || current.loaded === current.rev);
+      (!current.key || (current.loaded === current.rev &&
+        (!current.data.messages.at(-1)?.streaming || current.subject.state === "working")));
   }
 
   // A poll of the summary and a read of the history are distinct snapshots.
@@ -102,7 +182,7 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
     const {key,subject,data} = current;
     if (!key) return true;
     const last = data.messages.at(-1);
-    return last?.role === "assistant" && !last.cut && !last.queued && last.text === subject.lastText &&
+    return last?.role === "assistant" && !last.streaming && !last.cut && !last.queued && last.text === subject.lastText &&
       (!subject.chatLast || subject.chatLast === last.id);
   }
 
@@ -121,15 +201,17 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
     else if (direction === "newer" && p.history.length) p.history.pop();
     else if (direction === "latest") p.history = [];
     else if (direction !== "retry") return;
-    p.controller?.abort();
+    pause();
     p.first = true;
     p.follow = !p.history.length;
     p.unread = false;
     p.failed = false;
-    p.controller = p.etag = p.data = p.seen = null;
+    p.etag = p.data = p.seen = null;
     render();
     root.querySelector(".chat-scroll")?.focus({preventScroll:true});
   }
+
+  const answer = text => h("div.answer",{dir:"auto"},format(text));
 
   function messages(p, T) {
     const L = T.chat, s = p.subject;
@@ -139,7 +221,7 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
       return h("article.chat-msg", {k:m.id,"data-role":m.role},
         h("div.chat-by", null, h("bdi",null,author), m.at && h("time",{datetime:m.at},when(m.at)),
           m.queued && h("span", null, T.round.how.queued)),
-        m.role === "assistant" ? h("div.answer",{dir:"auto"},format(m.text))
+        m.role === "assistant" ? answer(m.text)
           : h("div.chat-user",{dir:"auto"},m.text),
         m.cut && h("small", null, L.cut));
     });
@@ -197,7 +279,11 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
   function sync(T) {
     if (!showing) return forget();
     const p = current, el = root.querySelector(".chat-scroll"), host = el?.querySelector(".chat-body");
-    if (p?.key && !p.failed && !p.controller && (!p.history.length || !p.data) && p.seen !== S.data) load(p);
+    if (document.hidden || S.problem) pause();
+    else if (p?.key && !p.failed && (!p.history.length || !p.data) && p.seen !== S.data) {
+      if (p.listening) pause();
+      if (!p.controller) load(p);
+    }
     if (!el || !host || !p?.data) return;
     watchScroll(p,el);
     // Keep selections, scroll and the reply box stable on unrelated renders.
@@ -252,7 +338,9 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
     const label = subject?.title || T.unknown;
     const subtitle = [WaitdeckExplorer.path(s), child && s.title, child ? T.readOnly : appName(s.harness),
       subject?.model, !p.key && subject && !S.data.demo && L.recent].filter(Boolean).join(" · ");
-    const note = child ? subject && helperStatus(subject) : activity(x);
+    const writing = !past && p.data?.messages.at(-1)?.streaming;
+    const {note,typing} = child ? {note:subject && helperStatus(subject), typing:writing && subject?.state==="working"}
+      : activity(x,writing,p.loaded === null);
     return h("main.map-focus.chat-shell",{k:"chat:"+p.identity,class:panel && "chat-show-"+panel},
       h("article.card.open.chat-pane", {"data-id":subject?.id ?? child,"aria-label":label},
         h("header.chat-head", null,
@@ -268,18 +356,18 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
           !child && h("div.chat-details",null,toApp(s,"chat-mobile-link"),details(x)),
           h("div.chat-main",null,
             h("div.chat-scroll",{k:"scroll",tabindex:"0",role:"region","aria-label":L.title},
-              p.data ? h("div.chat-body",{k:"chat-body"}) :
+              p.data ? h("div.chat-body",{k:"chat-body","data-writing":typing && "true"}) :
                 h("p.chat-info",{role:"status"},p.failed ? L.lost : L.loading,
                   p.failed && p.key && button("chatRetry",null,L.retry))),
             !past && h("div.chat-jump-slot",{"aria-live":"polite"},button("chatJump",{k:"jump",class:"chat-jump",hidden:p.follow || !p.data},"↓ ",p.unread ? L.fresh : L.latest)),
-            !past && note && h("div.chat-state",{role:"status",class:subject?.state==="working" ? "busy" : ""},note),
+            !past && note && h("div.chat-state",{role:"status",class:typing || subject?.state==="working" ? "busy" : ""},note),
             past ? h("footer.chat-past",null,L.past,button("chatLatest",null,L.latest," ↓")) :
               child ? h("footer.chat-past",null,L.child,button("chatParent",null,"← ",L.parent)) :
               p.data && compose(x)))));
   }
 
   return {choose, canAct, matchesLast, repeats, canAnswer: () => matchesLast() && current.follow,
-    view, sync, move, jump, peers, begin(){showing = false;},
+    view, sync, move, jump, peers, pause, begin(){showing = false;},
     get child(){return child;}, get panel(){return panel;},
     toggle(name) {panel = panel === name ? "" : name; render();}};
 };
