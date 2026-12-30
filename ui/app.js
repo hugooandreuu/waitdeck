@@ -271,7 +271,8 @@
     filter: "all", project: "", agent: "", q: "",
     layout: null, folded: new Set(),
     map: { focus: null, project: null, folder: null, scope: null, limit: 6, history: false, expanded: new Set(),
-      prepare: false, role: "review", briefs: 5, samples: {}, copied: null },
+      prepare: false, role: "review", briefs: 5, samples: {}, copied: null,
+      trace: null, plan: null, leads: new Map(), criteria: new Map() },
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
     clients: new Map(),
@@ -2002,6 +2003,7 @@
       rememberNavigation();
       const map = (v.all.length || S.map.focus || filtered()) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
+        canTrace, traceGuide: activeGuide?.trace ? activeGuide.id : null,
         attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
       });
       const parts = [demoBar, unsaved(), trouble(), map ? map.head : (v.all.length > 0 || filtered()) && header(v), adapterErrors(), missingDrafts(v)];
@@ -2026,7 +2028,7 @@
     if (next !== quickLayout) { quickLayout = next; quickShown = Date.now(); }
     if (activeGuide) {
       if (!activeGuide.host.isConnected) activeGuide = null;
-      else activeGuide.panel.update(guideSnapshot(activeGuide.id));
+      else activeGuide.panel.update(guideSnapshot(activeGuide.id, activeGuide.trace));
     }
     if (inSight?.isConnected) { const d = inSight.getBoundingClientRect().top - top; if (Math.abs(d) > 0.5) scrollBy({ top: d, behavior: "instant" }); }
     if (a && a !== document.body && a !== document.activeElement && a.isConnected) a.focus({ preventScroll: true });
@@ -2054,7 +2056,7 @@
   function selectBranch(key, value) {
     navigationDirty = true;
     if (key === "project") { S.map.folder = null; S.map.expanded.delete("mapFolder"); }
-    Object.assign(S.map, { [key]: value, scope: key, history: null, helpers: null, limit: 6, briefs: 5 });
+    Object.assign(S.map, { [key]: value, scope: key, history: null, helpers: null, trace: null, plan: null, limit: 6, briefs: 5 });
     render();
   }
   function mapOpen(d, prepare) {
@@ -2386,29 +2388,41 @@
     if (files.length > lines.length) lines.push("+" + (files.length - lines.length));
     return lines;
   }
-  function guideSnapshot(id) {
+  function traceTarget(d) {
+    if (!["map","agents"].includes(S.layout) || S.round || S.map.focus || S.problem ||
+      (S.data.run ?? "") !== (d.run ?? "")) return null;
+    const s = view().near.find(x => x.s.id === d.id)?.s;
+    return s?.trace && s.rev === d.rev && s.trace.stamp === d.v ? s : null;
+  }
+  function canTrace(s) {
+    return s?.trace && s.coach && !s.coach.input && !s.coach.permission && !s.coach.blocked &&
+      !s.closed && !turnNotice(s) && !S.sending.has(s.id) && !doubtOf(s.id) && !S.problem;
+  }
+  function guideSnapshot(id, trace = false) {
     const s = sessionOf(id), { R, e, ask } = here();
     if (!s?.coach || turnNotice(s) || S.problem || s.closed || S.sending.has(id) || doubtOf(id) || (R && (R.busy || e?.id !== id || changed(e)))) return null;
+    if (trace && (R || S.map.trace !== id || !canTrace(s))) return null;
     const muted = s.coach.collisions.filter(isMuted);
-    return { id, question: R ? ["round", ask?.id ?? null] : null, title: s.title, rev: s.rev, stateLabel: T.childState[s.state]?.(ago(s.since)),
+    const question = trace ? ["trace", S.data.run, s.trace.stamp, s.coach.writers, ...s.coach.collisions] : R ? ["round", ask?.id ?? null] : null;
+    return { id, question, title: s.title, rev: s.rev, stateLabel: T.childState[s.state]?.(ago(s.since)),
       agents: arr(s.children).filter(c => c.state === "working").length, muted,
       peers: guideEditors(s), coach: s.coach };
   }
-  function openGuide(id, trigger) {
+  function openGuide(id, trigger, trace = false) {
     const host = trigger.closest(".q, .card")?.querySelector('[data-k="guide-slot"]') ?? trigger.nextElementSibling;
     if (activeGuide) {
       const same = activeGuide.host === host;
       activeGuide.close(same);
       if (same) return;
     }
-    const initial = guideSnapshot(id);
+    const initial = guideSnapshot(id, trace);
     if (!initial) return;
     function close(restore = true) {
       activeGuide = null;
       host.replaceChildren();
       trigger.setAttribute("aria-expanded", "false");
       if (restore) {
-        if (S.round) render();
+        if (S.round || trace) render();
         trigger.focus({ preventScroll: true });
         trigger.scrollIntoView({ block: "nearest" });
       }
@@ -2449,17 +2463,28 @@
     const { R, ask } = here();
     const questions = arr(sessionOf(id).asks);
     const kind = R ? ask?.kind ?? "review" : questions.length > 1 ? "multiple" : questions[0]?.kind;
-    const transfer = R || canReply(sessionOf(id)) ? use : null;
+    const transfer = !trace && (R || canReply(sessionOf(id))) ? use : null;
+    // This editor can only copy. Never seed a reply with the review request,
+    // the title, a file name or any other text from the conversation.
+    const trail = trace && sessionOf(id).trace, review = trace && WaitdeckExplorer.reviewable(sessionOf(id));
+    function suggestion(quiet) {
+      if (!trace) return { quiet, adjust:T.replyHelp.adjust, text:kind ? T.replyHelp[kind] ?? T.replyHelp.open : null };
+      const w = T.explorer.trace, end = WaitdeckGuide.words(S.lang).scope;
+      const ref = review && "WD1-" + trail.task + "." + trail.version;
+      const text = review ? [w.check, w.format, end, ref] : [w.consult, end];
+      return { quiet, trace, review, adjust:T.replyHelp.adjust, text:text.join("\n\n"), hint:review ? w.paste : w.verify,
+        valid:value => value.trim() && (!ref || WaitdeckCoach.reference(value) === ref) };
+    }
     const mount = (quiet) => WaitdeckGuide.mount(host, initial, {
       lang: S.lang, close, use: transfer,
-      reply: { quiet, adjust: T.replyHelp.adjust, text: kind ? T.replyHelp[kind] ?? T.replyHelp.open : null },
+      reply: suggestion(quiet),
       mute(ids, on) {
         for (const key of ids) { if (on) S.muted[key] = Date.now(); else delete S.muted[key]; }
         store.set("muted", S.muted);
         render();
       },
     });
-    activeGuide = { id, host, panel: mount(false), close, showMessage: !!R,
+    activeGuide = { id, host, trace, panel: mount(false), close, showMessage: !!R,
       translate() {
         // Use the original revision. A language change cannot authorise an obsolete draft.
         const area = host.querySelector("textarea"), editing = document.activeElement === area;
@@ -2474,14 +2499,14 @@
         }
       },
     };
-    if (!R && S.turns.has(id)) {
+    if (!trace && !R && S.turns.has(id)) {
       const latest = withKeys(arr(sessionOf(id).turns)).at(-1);
       if (latest) S.turns.get(id).add(latest.key);
     }
     render();
     if (R) alignMessage();
     // Fit the relevant passage and draft actions together, even with the inbox bar pinned.
-    const source = R ? host.closest(".context") : [...host.closest(".card").querySelectorAll(".convo .answer")].at(-1) ?? host;
+    const source = trace ? host : R ? host.closest(".context") : [...host.closest(".card").querySelectorAll(".convo .answer")].at(-1) ?? host;
     const top = source.getBoundingClientRect().top - 10;
     const bar = root.querySelector("nav.bar")?.getBoundingClientRect();
     const edge = bar && bar.bottom === innerHeight ? bar.top : innerHeight;
@@ -2588,6 +2613,21 @@
       document.getElementById("q")?.focus();
     },
     mapMore: () => { S.map.limit += 10; render(); },
+    mapTrace: d => {
+      if (!traceTarget(d)) return;
+      S.map.trace = S.map.trace === d.id ? null : d.id;
+      S.map.plan = null;
+      render();
+    },
+    tracePlan: d => {
+      if (!traceTarget(d) || S.map.trace !== d.id) return;
+      S.map.plan = S.map.plan === d.id ? null : d.id;
+      render();
+    },
+    traceBrief: (d, ev) => {
+      if (S.map.trace !== d.id || !canTrace(traceTarget(d))) return;
+      openGuide(d.id, ev.target.closest("button"), true);
+    },
     mapHelpers: d => {
       if (S.layout !== "map" || !view().near.some(x => x.s.id === d.id && x.s.rev === d.rev)) return;
       S.map.helpers = S.map.helpers === d.id ? null : d.id;
@@ -2721,6 +2761,20 @@
     const { act, id } = ev.target.dataset;
     if (act === "lessonText" && inLesson()) { first.edit(ev.target.value); render(); }
     else if (act === "mapSample") { S.map.samples[ev.target.dataset.v] = ev.target.value; S.map.copied = null; render(); }
+    else if (act === "traceCriterion") {
+      const s = traceTarget(ev.target.dataset);
+      if (S.map.trace !== id || S.map.plan !== id || !s?.trace.task) return;
+      const key = WaitdeckExplorer.leadKey(S.data.run, s.trace.task), text = ev.target.value.slice(0,500);
+      if (text) S.map.criteria.set(key, text); else S.map.criteria.delete(key);
+    }
+    else if (act === "traceLead") {
+      const d = ev.target.dataset, s = traceTarget(d), value = ev.target.value;
+      if (S.map.trace !== id || S.map.plan !== id || !s?.trace.deliveries.includes(d.step) ||
+        (value && !WaitdeckExplorer.leads(s).some(c => c.id === value))) return;
+      const key = WaitdeckExplorer.leadKey(S.data.run, d.step);
+      if (value) S.map.leads.set(key, value); else S.map.leads.delete(key);
+      render();
+    }
     else if (act === "search") setFilter({ q: ev.target.value });
     else if (act === "draft") { setDraft(id, ev.target.value, true); if (!S.sending.has(id)) S.notes.delete(id); render(); }
     else if (act === "answer") {
@@ -2780,6 +2834,10 @@
     else if (!liveMode && ev.key === "a") startRound();
     else if (ev.key === "r" && id) { if (!S.open.has(id)) toggle(id, true); box(id)?.focus(); }
     else if (ev.key === "Escape" && S.map.focus) backToMap();
+    else if (ev.key === "Escape" && S.map.trace && ["map","agents"].includes(S.layout)) {
+      const opener = [...root.querySelectorAll("[data-act=mapTrace]")].find(el => el.dataset.id === S.map.trace);
+      S.map.trace = S.map.plan = null; render(); opener?.focus();
+    }
     else if (ev.key === "Escape" && S.layout === "map" && S.map.helpers) {
       const opener = [...root.querySelectorAll("[data-act=mapHelpers]")].find(el => el.dataset.id === S.map.helpers);
       S.map.helpers = null; render(); opener?.focus();
@@ -2819,6 +2877,7 @@
     const first = !S.data;
     S.data = data; S.readAt = Date.now();
     if (liveMode) return syncLive(first);
+    if (S.map.leads.size || S.map.criteria.size) WaitdeckExplorer.prunePlan(S.map, data);
     if (!memoryOnly && !(first && data.demo && fromSampleMap())) checkNavigation(first);
     for (const [id, req] of S.requests) {
       const s = sessionOf(id);

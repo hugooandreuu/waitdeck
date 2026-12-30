@@ -13,6 +13,26 @@ globalThis.WaitdeckExplorer = (() => {
   const statusCount = list => list.filter(x => x.b === "waiting").length;
   const helpers = s => s.children.length + (s.activeHelpers || 0);
   const countKids = list => list.reduce((n, x) => n + helpers(x.s), 0);
+  const leadKey = (run, delivery) => JSON.stringify([run, delivery]);
+  const leads = s => [s, ...s.children.filter(c => !c.parentId && !c.indirect && !s.trace.reviews.some(r => r.id === c.id))];
+  // Only these readers can observe a child and its report in the same project.
+  const reviewable = s => ["t3", "codex"].includes(s.harness) && !!s.trace?.version && !s.coach?.collisions.length;
+  function prunePlan({leads:proposals, criteria}, data) {
+    const lost = new Set(proposals.keys()), notes = new Set(criteria.keys());
+    for (const s of data.sessions) {
+      if (s.trace?.task) notes.delete(leadKey(data.run, s.trace.task));
+      if (!s.trace?.deliveries.length) continue;
+      const team = new Set(leads(s).map(c => c.id));
+      for (const delivery of s.trace.deliveries) {
+        const key = leadKey(data.run, delivery);
+        if (team.has(proposals.get(key))) lost.delete(key);
+      }
+    }
+    for (const key of lost) proposals.delete(key);
+    for (const key of notes) criteria.delete(key);
+  }
+  const modelLabel = id => id?.replace(/^claude-(\w+)-(\d+)-(\d+)$/, "$1 $2.$3")
+    .replace(/^gpt-([\d.]+)-(\w+)$/, "$2 $1").replace(/^\w/, m => m.toUpperCase());
 
   // The server compares paths before any view filters. Labels alone cannot
   // associate a local CLI session with a T3 project.
@@ -119,13 +139,84 @@ globalThis.WaitdeckExplorer = (() => {
         h("span.map-state", null, h("b", null, word), ago(s.since || s.lastActivityAt)), arrow());
     }
 
+    function trail(s) {
+      const t = s.trace;
+      if (!t) return null;
+      const W = L.trace, label = code => WaitdeckGuide.traceLabel(S.lang, code);
+      const data = { ...target(s), "data-v": t.stamp }, expanded = M.trace === s.id;
+      const seen = new Set(), repeated = new Set();
+      for (const c of s.children) {
+        if (seen.has(c.title)) repeated.add(c.title);
+        seen.add(c.title);
+      }
+      const team = new Map(s.children.map((c,i) => [c.id, repeated.has(c.title) ? c.title + " · " + (i+1) : c.title]));
+      const who = id => id === s.id ? L.main : team.get(id) || T.unknown;
+      const names = [...new Set(t.writers.map(w => w.id === s.id ? modelLabel(w.model) || L.main : who(w.id)))];
+      const status = label(t.status);
+      const action = expanded ? W.hide : W.show;
+      const summary = button("mapTrace", { ...data, class:"trace-summary", "aria-expanded":String(expanded),
+        "aria-label":[action, s.title, ...names, status].join(" · ") },
+        h("span.trace-summary-text", null, names.length > 0 && [
+          h("span", {dir:"auto"}, names.length === 1 ? names[0] : W.implementation + " · " + names.length),
+          h("span", {"aria-hidden":"true"}, "→")],
+          h("b", null, status)),
+        h("span.trace-link", null, action, h("i", {"aria-hidden":"true"})));
+      if (!expanded) return summary;
+
+      const task = s.turns.find(turn => turn.asked?.trim())?.asked || s.title;
+      const question = queue.get(s.id);
+      const decision = question && current?.s.id !== s.id && nextPrompt(question).prompt;
+      const version = v => h("code", {title:v, "aria-label":W.version + " " + v}, v.slice(0,8));
+      const line = item => h("div.trace-turn", null,
+        h("span", {dir:"auto"}, [who(item.id), modelLabel(item.model)].filter(Boolean).join(" · ")),
+        item.turn && h("small", {title:item.turn}, item.number > 0 ? W.turn + " " + item.number : T.unknown,
+          item.at && " · " + ago(item.at)));
+      const section = (name, children, cls) => h("div.trace-step", null,
+        h("dt", null, name), h("dd", { class:cls }, children));
+      const planner = M.plan === s.id, roles = planner && leads(s);
+      const ready = ctx.canTrace(s), brief = reviewable(s);
+      const noteKey = leadKey(S.data.run, t.task), note = M.criteria.get(noteKey);
+      const responsibilities = t.task && [
+        !planner && note && h("p.trace-note", null, h("b", null, W.criterion), " · ", h("span",{dir:"auto"},note)),
+        button("tracePlan", { ...data, class:"trace-plan-toggle", "aria-expanded":String(planner) },
+          planner ? "− " : "+ ", t.deliveries.length > 1 ? W.plan : W.criterion),
+        planner && h("div.trace-plan", { k:"leads" }, h("p", null, W.private),
+          h("label.trace-criterion", null, W.criterion, h("textarea", { ...data, k:noteKey, rows:"2", maxlength:"500",
+            "data-act":"traceCriterion", autocomplete:"off", spellcheck:"false", dir:"auto", value:note ?? "" })),
+          t.deliveries.map((key,i) => {
+            const value = M.leads.get(leadKey(S.data.run, key));
+            return h("label", {k:key}, h("span", {dir:"auto"}, s.tasks[i].text),
+              h("select", { ...data, "data-act":"traceLead", "data-step":key,
+                "aria-label":W.lead + " · " + s.tasks[i].text, value:roles.some(c => c.id === value) ? value : "" },
+              h("option", {value:""}, W.unassigned), roles.map(c => h("option", {value:c.id}, who(c.id)))));
+          }))];
+      return [summary, h("section.trace-detail", {k:"evidence", "aria-label":W.show + " · " + s.title},
+        h("dl", null,
+          section(W.coordinator, [h("div", {dir:"auto"}, task.length > 240 ? task.slice(0,240) + "…" : task),
+            decision && h("p", null, h("b", null, L.pending), " · ", h("span",{dir:"auto"}, decision)), responsibilities]),
+          section(W.implementation, [
+            t.writers.length ? t.writers.map(line) : W.none,
+            t.version && h("div.trace-version", null, W.version, " ", version(t.version))
+          ], "trace-edits"),
+          section(W.review, [
+            t.reviews.length ? t.reviews.map(r => h("div.trace-result", null, line(r),
+              h("div", null, r.version !== t.version && label("previous") + " · ", version(r.version), " · ", label(r.result)))) : W.missing,
+            h("p", null, WaitdeckGuide.words(S.lang).independence[0], " ", W.source)
+          ])),
+        !ready && h("p.trace-hold", null, turnNotice(s) || W.blocked),
+        h("div.trace-action", null,
+          button("traceBrief", { ...data, class:"guide-trigger", disabled:!ready, "aria-expanded":String(ctx.traceGuide === s.id),
+            "aria-controls":"trace-guide-" + s.id }, brief ? W.prepare : W.ask),
+          h("div.guide-slot", { k:"guide-slot", id:"trace-guide-" + s.id })))];
+    }
+
     function leaf(x, folderName) {
       const s = x.s, n = helpers(s), expanded = n > 0 && M.helpers === s.id;
       return h("div.map-node", {k:s.id},
         h("div.map-node-head", null, row(x, {folderName}), n > 0 && button("mapHelpers", {
           ...target(s), "aria-label":[s.title, T.subagents(n)].join(" · "), "aria-expanded":String(expanded),
         }, h("span.chevron", {"aria-hidden":"true"}), T.subagents(n))),
-        expanded && workersOf(s));
+        trail(s), expanded && workersOf(s));
     }
 
     function branch(groups, selected, title, action, whole) {
@@ -211,7 +302,7 @@ globalThis.WaitdeckExplorer = (() => {
         button("mapOpen", { ...target(s), class: "agent-parent" },
           h("span", null, h("span.map-path", null, [L.main, path(s)].filter(Boolean).join(" · ")), h("b", null, s.title)),
           h("span", null, L.open, " ", arrow())),
-        workersOf(s));
+        trail(s), workersOf(s));
     }
 
     function workers() {
@@ -302,5 +393,5 @@ globalThis.WaitdeckExplorer = (() => {
     host.replaceChildren(svg);
   }
 
-  return { draw, scope, projects, connect, path, has: layout => layouts.has(layout) };
+  return { draw, scope, projects, connect, path, leads, leadKey, prunePlan, reviewable, has: layout => layouts.has(layout) };
 })();

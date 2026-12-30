@@ -27,12 +27,13 @@ export function withGuide(page, lang) {
 
 /** `lang` is the one chosen in the person's tools; without it the page follows T3 Code or the browser, so it carries every language. */
 export function mapPage({ port, token, lang }) {
+  if (!LANGS.includes(lang)) lang = undefined;
   const words = (lang ? [lang] : LANGS).filter((l) => l !== "en" && l !== "es");
   let page = readFileSync(new URL("../../ui/map.html", import.meta.url), "utf8");
-  // Keep the frame's English fallback. The standalone tab has a complete
-  // dictionary per locale and cannot switch languages when SET is fixed.
+  // With SET fixed, neither the frame nor the tab can switch languages.
+  // Both have complete dictionaries. A dynamic frame keeps its fallback.
   if (lang && lang !== "es") page = page.replace(/\/\/ begin-es[\s\S]*?\/\/ end-es/g, "");
-  if (lang && lang !== "en") page = page.replace(/\/\/ begin-tab-en[\s\S]*?\/\/ end-tab-en/, "");
+  if (lang && lang !== "en") page = page.replace(/\/\/ begin-(tab|frame)-en[\s\S]*?\/\/ end-\1-en/g, "");
   page = withGuide(page, lang);
   // Strip whole comment lines only. Keep the /*__...__*/ insertion points.
   if (lang) page = page.replace(/\r\n/g, "\n")

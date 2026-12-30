@@ -1,6 +1,7 @@
 // Each rule has a heading, reason, next step and a counterexample.
 globalThis.WaitdeckGuideWords = {
   es: {
+    trace: ["Sin confirmar","Revisión pendiente","Revisión anterior","Sin objeciones declaradas","Pide cambios","Revisiones en conflicto"],
     keep: "Mantén el modelo actual. Esfuerzo orientativo",
     roles: ["Autor actual","Investigador en solo lectura","Un responsable por entrega","Revisor independiente"],
     examples: "Ejemplos si ya tienes acceso. Esfuerzo sugerido",
@@ -32,6 +33,7 @@ globalThis.WaitdeckGuideWords = {
     catalog: "Catálogo local", load: "Importar", save: "Exportar", invalid: "Archivo no válido o versión anterior.", local: "Medición local", quota: "Cuota semanal (puntos)", tokens: "Tokens de salida", unmeasured: "Sin medir",
   },
   en: {
+    trace: ["Unconfirmed","Review pending","Earlier review","No objections reported","Changes requested","Conflicting reviews"],
     keep: "Keep the current model. Suggested effort",
     roles: ["Current author","Read-only researcher","One owner per part","Independent reviewer"],
     examples: "Examples if already available. Suggested effort",
@@ -63,6 +65,7 @@ globalThis.WaitdeckGuideWords = {
     catalog: "Local catalog", load: "Import", save: "Export", invalid: "Invalid file or older version.", local: "Local measurement", quota: "Weekly quota (points)", tokens: "Output tokens", unmeasured: "Unmeasured",
   },
   "de": {
+    trace: ["Unbestätigt","Prüfung offen","Frühere Prüfung","Keine Einwände gemeldet","Änderungen angefordert","Widersprüchliche Prüfungen"],
     keep: "Aktuelles Modell behalten. Aufwand",
     roles: ["Bisheriger Autor","Nur lesende Recherche","Eine Person pro Teil","Unabhängige Prüfung"],
     examples: "Beispiele bei vorhandenem Zugang. Aufwand",
@@ -125,6 +128,7 @@ globalThis.WaitdeckGuideWords = {
     pendingList: "Offene Fragen",
   },
   "fr": {
+    trace: ["À confirmer","Relecture en attente","Relecture antérieure","Aucune objection signalée","Modifications demandées","Avis divergents"],
     keep: "Gardez le modèle actuel. Effort conseillé",
     roles: ["Auteur actuel","Recherche en lecture seule","Un responsable par lot","Relecture indépendante"],
     examples: "Exemples si déjà accessibles. Effort proposé",
@@ -187,6 +191,7 @@ globalThis.WaitdeckGuideWords = {
     pendingList: "Questions en attente",
   },
   "pt-BR": {
+    trace: ["Sem confirmação","Revisão pendente","Revisão anterior","Sem objeções relatadas","Alterações solicitadas","Revisões divergentes"],
     keep: "Mantenha o modelo atual. Esforço sugerido",
     roles: ["Autor atual","Pesquisa somente leitura","Um responsável por entrega","Revisão independente"],
     examples: "Exemplos se você já tiver acesso. Esforço sugerido",
@@ -249,6 +254,7 @@ globalThis.WaitdeckGuideWords = {
     pendingList: "Ver pendências",
   },
   "sv": {
+    trace: ["Obekräftat","Väntar på granskning","Tidigare granskning","Inga invändningar rapporterade","Ändringar begärda","Motstridiga granskningar"],
     keep: "Behåll modellen. Föreslagen nivå",
     roles: ["Nuvarande författare","Skrivskyddad undersökning","En ansvarig per del","Oberoende granskare"],
     examples: "Exempel vid befintlig åtkomst. Föreslagen insats",
@@ -311,6 +317,7 @@ globalThis.WaitdeckGuideWords = {
     pendingList: "Väntande frågor",
   },
   "pl": {
+    trace: ["Niepotwierdzone","Czeka na przegląd","Poprzedni przegląd","Brak zgłoszonych zastrzeżeń","Zgłoszono poprawki","Sprzeczne oceny"],
     keep: "Zachowaj model. Sugerowany wysiłek",
     roles: ["Obecny autor","Analiza bez zapisu","Jedna osoba na część","Niezależna kontrola"],
     examples: "Przykłady przy dostępie. Sugerowany wysiłek",
@@ -373,6 +380,7 @@ globalThis.WaitdeckGuideWords = {
     pendingList: "Oczekujące pytania",
   },
   "ru": {
+    trace: ["Не подтверждено","Ожидает проверки","Предыдущая проверка","Возражений не заявлено","Запрошены изменения","Противоречивые отзывы"],
     keep: "Оставьте модель. Уровень усилий",
     roles: ["Текущий автор","Поиск без записи","По автору на часть","Независимая проверка"],
     examples: "Примеры при наличии доступа. Уровень усилий",
@@ -435,6 +443,7 @@ globalThis.WaitdeckGuideWords = {
     pendingList: "Ожидающие вопросы",
   },
   "ja": {
+    trace: ["未確認","レビュー待ち","以前のレビュー","異議なしとの報告","変更依頼あり","レビュー結果が不一致"],
     keep: "現在のモデルを継続。推奨する推論量",
     roles: ["現在の担当者","読み取り専用の調査","各作業に担当者1人","独立したレビュアー"],
     examples: "利用可能な場合の例。推奨する推論量",
@@ -497,6 +506,7 @@ globalThis.WaitdeckGuideWords = {
     pendingList: "未回答の質問",
   },
   "ko": {
+    trace: ["미확인","검토 대기","이전 검토","이의 없음 보고","변경 요청","검토 의견 불일치"],
     keep: "현재 모델 유지. 권장 추론 수준",
     roles: ["현재 작성자","읽기 전용 조사","작업별 담당자 한 명","독립 검토자"],
     examples: "이미 이용 가능한 경우의 예시. 권장 추론 수준",
@@ -559,6 +569,7 @@ globalThis.WaitdeckGuideWords = {
     pendingList: "대기 중인 질문",
   },
   "zh": {
+    trace: ["未确认","待复核","先前的复核","未报告异议","要求修改","复核结论不一致"],
     keep: "沿用当前模型。建议推理强度",
     roles: ["当前作者","只读调查","每项一人负责","独立审核"],
     examples: "已有权限时的示例。建议推理强度",
