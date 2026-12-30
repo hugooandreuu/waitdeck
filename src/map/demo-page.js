@@ -1,6 +1,6 @@
 // One fictional map for the static preview and the local --demo server.
 import { readFileSync } from "node:fs";
-import { demoSessions } from "../demo.js";
+import { demoWorkspace } from "../demo.js";
 import { buildMap } from "./data.js";
 import { mapPage } from "./mcp.js";
 import { exercises } from "./practice.js";
@@ -23,13 +23,11 @@ const swap = (text, from, to) => {
 };
 
 export function demoMapPage(now, site = false) {
-  const GROUPS = { checkout: "Payments", sessions: "Database", talk: "Writing", tags: "Writing", dark: "Look" };
-  const placed = demoSessions(now).map(s => {
+  const placed = demoWorkspace(now).map(s => {
     const cwd = `/demo/${s.project}`;
     // The sample shares the real renderer but never offers a native resume command.
     if (s.harness !== "t3") return { ...s, cwd, nativeId: s.id };
-    const group = GROUPS[s.id.slice(3)] ?? null;
-    return { ...s, cwd, place: { projectId: s.project, projectName: s.project, groupId: group, groupName: group } };
+    return { ...s, cwd };
   });
   const map = { ...buildMap({ sessions: placed, now }), failed: [] };
   // Only fictional questions have a page route. Never turn a live thread id or a command into a URL.

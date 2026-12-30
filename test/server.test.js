@@ -111,6 +111,37 @@ test("one broken adapter does not take the others down, and its message stays he
 
 const state = (sessions) => buildState({ sessions, adapters: [], version: "0", demo: false, repliesEnabled: false, now: Date.now() });
 
+test("the inbox keeps T3 project and folder identities apart without exposing the place or changing receipts", () => {
+  const root = demoSessions()[0];
+  const row = (n, projectId, groupId) => ({ ...root, id: "t3:" + n, project: "Posters",
+    place: { projectName: "Studio", groupName: "Posters", projectId, groupId,
+      environmentId: "private-env", nextAccount: "private-account", accounts: ["private-login"] } });
+  const a = row(0, "private-a", "private-1");
+  const rows = [a, row(1, "private-b", "private-1"), row(2, "private-a", "private-2"), row(3, "private-a", "private-1")];
+  const [x, y, z, same] = state(rows).sessions;
+  assert.equal(x.nav?.project, "Studio");
+  assert.equal(x.nav.folder, "Posters");
+  assert.notEqual(x.nav.key, y.nav.key);
+  assert.notEqual(x.nav.folderKey, z.nav.folderKey);
+  assert.deepEqual(x.nav, same.nav);
+  assert.equal(x.rev, state([{ ...a, place: undefined }]).sessions[0].rev);
+  assert.doesNotMatch(JSON.stringify(x), /private-|[Ee]nvironmentId|groupId|nextAccount|"place"/);
+  assert.deepEqual(state(rows.toReversed()).sessions.at(-1).nav, x.nav);
+});
+
+test("the map can draw an actual chain of helpers without treating any helper as a recipient", () => {
+  const [s] = demoSessions();
+  const worker = (id, parentId, state) => ({ ...s, id, parentId, state, lastText: "private-answer", tasks: [
+    { status: "completed", text: "private-step" }, { status: "in_progress", text: "private-work" }] });
+  const rows = state([s, worker("leaf", "middle", "waiting_permission"), worker("middle", s.id, "working")]).sessions;
+  assert.equal(rows.length, 1);
+  const [leaf, middle] = rows[0].children;
+  assert.equal(leaf.parentId, middle.id);
+  assert.deepEqual(middle.progress, { done: 1, total: 2 });
+  assert.equal(rows[0].urgency.childId, leaf.id);
+  assert.doesNotMatch(JSON.stringify(rows[0].children), /private-|reply|nativeId|lastText/);
+});
+
 test("helpers hang from the session that launched them, whatever the depth", () => {
   const all = demoSessions();
   const grandchild = { ...all.find((s) => s.id === "t3:load"), id: "t3:deep", nativeId: "deep", parentId: "t3:backfill" };

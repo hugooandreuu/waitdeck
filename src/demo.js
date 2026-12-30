@@ -1,6 +1,16 @@
 // Invented data for `--demo`, the static preview and the tests. No real project, person or company.
 const MIN = 60_000, H = 60 * MIN, D = 24 * H;
 
+// Use the very same T3 folders on the local board and the standalone demo map.
+export function demoWorkspace(now = Date.now()) {
+  const groups = { checkout: "Payments", sessions: "Database", talk: "Writing", tags: "Writing", dark: "Look" };
+  return demoSessions(now).map(s => {
+    if (s.harness !== "t3") return s;
+    const group = groups[s.nativeId] ?? null;
+    return { ...s, place: { projectId: s.project, projectName: s.project, groupId: group, groupName: group } };
+  });
+}
+
 export function demoSessions(now = Date.now()) {
   const at = (ms) => new Date(now - ms).toISOString();
   const day = (ms) => new Date(now + ms).toLocaleDateString("en-CA");

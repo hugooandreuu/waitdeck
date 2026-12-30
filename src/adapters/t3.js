@@ -236,7 +236,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
       ? (working || waiting ? "queued" : "now") : "none",
     turns: recentTurns, activity: state === "working" ? (latestItem ? activityFor(latestItem) : { code: "starting", detail: null }) : null,
     counts, tasks, edits, compactions,
-    // Where T3 Code keeps it. Only the map uses this; the deck does not send it.
+    // The inbox derives a project and folder from this, never the whole place.
     place: {
       environmentId: environment || null, projectId: row.project_id ?? null, projectName: project?.title ?? null,
       groupId: p.group?.id ?? null, groupName: p.group?.name ?? null, accounts,

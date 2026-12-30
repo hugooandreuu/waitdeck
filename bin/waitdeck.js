@@ -104,7 +104,7 @@ const { createWaitdeck } = await import("../src/server.js");
 const { adapters: available } = await import("../src/adapters/index.js");
 const adapters = options["t3-only"] ? available.filter(a => a.id === "t3") : available;
 const { run } = await import("../src/adapters/util.js");
-const { demoSessions } = await import("../src/demo.js");
+const { demoWorkspace } = await import("../src/demo.js");
 
 const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run, passive: !resume, t3Only: options["t3-only"],
   claudeHome: process.env.CLAUDE_CONFIG_DIR, codexHome: process.env.CODEX_HOME };
@@ -127,7 +127,7 @@ if (resume && !options.demo) {
 const demo = options.demo && {
   firstSteps: !options["t3-only"],
   adapters: adapters.map(({ id, name }) => ({ id, name, found: true, detail: null, error: null })),
-  sessions: options["t3-only"] ? now => demoSessions(now).filter(s => s.harness === "t3") : demoSessions,
+  sessions: options["t3-only"] ? now => demoWorkspace(now).filter(s => s.harness === "t3") : demoWorkspace,
 };
 let live;
 if (linkMode) {

@@ -30,6 +30,17 @@ function rootOf(session, byId) {
   return top;
 }
 
+// Labels for the explorer only. Account, run and environment fields stay off the page.
+const branchKey = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("base64url").slice(0, 20);
+function navigation(place, fallback) {
+  const project = typeof place?.projectName === "string" && place.projectName.trim();
+  const folder = typeof place?.groupName === "string" && place.groupName.trim() || "";
+  if (!project && !folder) return null;
+  const key = branchKey(place.environmentId, place.projectId || project || fallback);
+  return { project: project || (folder ? "" : fallback), key, folder,
+    folderKey: folder ? branchKey(key, place.groupId || folder) : "" };
+}
+
 export function buildState({ sessions, adapters, version, run = null, demo, repliesEnabled, now }) {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const helpers = new Map();
@@ -46,18 +57,25 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
     generatedAt: new Date(now).toISOString(),
     sessions: tops.map(({ edits, moment, place, modelId, effort, ...s }) => {
       const mine = (helpers.get(s.id) ?? []).filter((c) => !(c.closed && BLOCKED.has(c.state))); // a closed one waits for nobody
+      const family = new Set(mine.map(c => c.id));
+      const nav = navigation(place, s.project);
       // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
       const stuck = waitingOn(s, mine);
       const own = readUrgency({ ...s, edits }, now);
       const helped = stuck && stuck !== s; // what waits is the helper, not this answer
       return {
         ...s,
+        ...(nav && { nav }),
         coach: observed({ ...s, modelId, effort }, advice, now, mine),
         rev: revisionOf({ ...s, moment }, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id, due: own.due } : own,
         asks: readAsks({ ...s, edits }, now), // read before lastText is cut
-        children: mine.map(({ id, title, state, model, since }) => ({ id, title, state, model, since })),
+        children: mine.map(({ id, title, state, model, since, parentId, tasks }) => ({
+          id, title, state, model, since,
+          ...(family.has(parentId) && { parentId }),
+          ...(tasks?.length && { progress: { done: tasks.filter(t => t.status === "completed").length, total: tasks.length } }),
+        })),
       };
     }),
     advice,

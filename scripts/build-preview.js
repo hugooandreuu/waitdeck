@@ -1,7 +1,7 @@
 // Writes docs/preview/: the page with the invented sessions inside, so it can be seen without installing anything.
 // docs/index.html, the page that shows both, is written by hand; here it only gets its English text from ui/i18n.js.
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { demoSessions } from "../src/demo.js";
+import { demoWorkspace } from "../src/demo.js";
 import { alive, demoMapPage } from "../src/map/demo-page.js";
 import { buildState } from "../src/state.js";
 import "../ui/i18n.js";
@@ -11,7 +11,7 @@ const out = new URL("docs/preview/", root);
 const { version } = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
 const now = Date.now();
 const state = buildState({
-  sessions: demoSessions(now), version, demo: true, repliesEnabled: false, now,
+  sessions: demoWorkspace(now), version, demo: true, repliesEnabled: false, now,
   adapters: [["t3", "T3 Code"], ["claude", "Claude Code"], ["codex", "Codex"]].map(([id, name]) => ({ id, name, found: true, detail: null, error: null })),
 });
 
