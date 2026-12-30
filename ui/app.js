@@ -605,7 +605,7 @@
       kids.length > 4 && h("li", null, button("reveal", { "data-id": s.id }, T.moreHelpers(kids.length - 4)))));
     return list.length > 0 && h("div.relations", { k: "links" }, list);
   }
-  function card(x, span, team) {
+  function card(x, span, team, showFolder = false) {
     const { s, r, b } = x, open = S.open.has(s.id), slim = (b === "done" || b === "closed") && !open, w = b === "working";
     const [n, u] = figure(now() - startOf(x), T), id = `c-${s.id}`;
     const word = x.answered ? T.round.how[x.answered] : b === "waiting" ? T[`level${r.level}`] : w ? T.working : b === "unknown" ? T.unknown : T.finished;
@@ -618,13 +618,15 @@
     const preview = open || team ? "" : compact && said && s.asks.length && !r.blocked && b === "waiting" ? nextPrompt(s).prompt : said;
     // On a narrow list replace only the generic label. Keep dates, permissions and delivery warnings.
     const showQuestion = preview && s.asks.length && !r.blocked && why === T.reason.question;
-    const meta = [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length)];
+    const folder = showFolder && (s.nav?.folder || (s.nav?.folderKey ? T.unknown : T.explorer.loose));
+    const label = folder ? s.title + " · " + [s.project, folder].filter(Boolean).join(" / ") : null;
+    const meta = [slim && s.project, folder, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length)];
     if (!open && !slim && !compact) meta.push(...facts(s));
     return h("article.card", { k: s.id, "data-id": s.id, class: `${b} ${b === "waiting" ? `l${r.level}` : ""} ${open ? "open" : ""} ${slim ? "slim" : ""}`, "aria-labelledby": id },
       h("div.head", { "data-act": "toggle", "data-id": s.id, k: "head" },
         h("div.stub", null, h("p", null, h("b", null, n), " ", h("span", null, u)), h("em", null, word)),
         h("div.what", null,
-          h("h3", null, button("toggle", { id, title: s.title, "data-id": s.id, "aria-expanded": String(open), "data-card": "1" }, s.title)),
+          h("h3", null, button("toggle", { id, title: label || s.title, "aria-label": label, "data-id": s.id, "aria-expanded": String(open), "data-card": "1" }, s.title)),
           (why || preview) && h("div.summary", { class: showQuestion ? "show-question" : "" }, why && h("p.why", null, why), preview && h("p.said", {dir:"auto"}, preview)),
           w && !compact && !open && steps(s),
           h("p.meta", null, meta.filter(Boolean).map((f) => h("span", null, f)),
@@ -905,6 +907,14 @@
   }
 
   function deck(v, span, team) {
+    // Keep the folder cue when a filter leaves just one of two identically named threads.
+    const key = s => JSON.stringify([s.project, fold(s.title)]), folders = new Map();
+    for (const {s} of v.all) {
+      const name = key(s);
+      if (!folders.has(name)) folders.set(name, new Set());
+      folders.get(name).add(s.nav?.folderKey || "");
+    }
+    const row = (x, group) => card(x, span, group, folders.get(key(x.s)).size > 1);
     const out = [], live = v.shown.filter((x) => ["waiting", "working", "answered", "unknown"].includes(x.b)), groups = new Map();
     const rank = { waiting: 0, working: 1, answered: 2, unknown: 3 };
     for (const x of [...live].sort((a, b) => rank[a.b] - rank[b.b])) groups.has(x.s.project) ? groups.get(x.s.project).push(x) : groups.set(x.s.project, [x]);
@@ -914,15 +924,15 @@
       out.push(h("h2.group", { k: `g:${p}` },
         button("foldProject", { "data-id": p || "", "aria-expanded": String(expanded) }, p || T.noProject,
           h("span", null, T.projectCount(c("waiting"), c("working"))))));
-      if (expanded) out.push(...xs.map((x) => card(x, span, team)));
+      if (expanded) out.push(...xs.map((x) => row(x, team)));
     }
     const recent = (a, b) => (ms(b.s.since) || 0) - (ms(a.s.since) || 0);
     const done = v.shown.filter((x) => x.b === "done").sort(recent), closed = v.shown.filter((x) => x.b === "closed").sort(recent);
-    if (done.length) out.push(h("h2.group", { k: "done" }, T.finishedTitle, h("span", null, T.finishedNote)), ...done.map((x) => card(x, span)));
+    if (done.length) out.push(h("h2.group", { k: "done" }, T.finishedTitle, h("span", null, T.finishedNote)), ...done.map((x) => row(x)));
     if (closed.length) {
       const forced = !!S.q || S.showClosed;
       out.push(S.q ? h("h2.group", { k: "closed" }, T.closedTitle) : h("p.closed", { k: "closed" }, button("closed", { "aria-expanded": String(S.showClosed) }, S.showClosed ? T.hideClosed : T.showClosed(closed.length))));
-      out.push(...closed.filter((x) => forced || S.open.has(x.s.id)).map((x) => card(x, span)));
+      out.push(...closed.filter((x) => forced || S.open.has(x.s.id)).map((x) => row(x)));
     }
     return out;
   }
@@ -1322,11 +1332,11 @@
         h("ol", null, some.map(({ s, r, resume }) => {
           const { ask, prompt } = nextPrompt(s);
           const due = dueText({ due: ask?.due ?? r.due });
-          return h("li", { k: s.id }, button("round", { "data-id": s.id, class: "destination", title: `${s.title}\n${prompt}` },
+          return h("li", { k: s.id }, button("round", { "data-id": s.id, class: "destination", title: `${WaitdeckExplorer.path(s, true)}\n${prompt}` },
             h("span.qty", { "aria-hidden": "true" }, s.asks.length), h("b", null, s.title), h("span.sr", null, `, ${T.round.asks(s.asks.length)}`),
             h("q", null, prompt), h("span.due", null, due && cap(due)),
             h("span.where", null, resume && h("strong.draft", null, T.draft, " · "),
-              [appName(s.harness), s.project, s.branch && T.branch(s.branch)].filter(Boolean).join(", "))));
+              [WaitdeckExplorer.path(s), appName(s.harness), s.branch && T.branch(s.branch)].filter(Boolean).join(", "))));
         })),
         Q.length > 5 && button("expandQueue", { "aria-expanded": String(S.fullQueue), class: "expand-queue" },
           S.fullQueue ? T.lessAdvice : "+" + T.destinations(Q.length - some.length))),

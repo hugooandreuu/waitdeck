@@ -717,6 +717,57 @@ test("the inbox uses the same exact, unambiguous directory rule as the standalon
   assert.deepEqual(p.sent(), []);
 });
 
+test("same title and question in two folders keep a visible and accessible destination after filtering", async () => {
+  const other = { ...third, title: newest.title, lastText: newest.lastText, model: newest.model };
+  const {p} = await start([newest, other, older]);
+  p.press("layout", "list");
+  const row = s => p.doc.body.querySelectorAll(".card").find(c => c.dataset.id === s.id);
+  const check = (s, folder) => {
+    const card = row(s), title = card.querySelector("h3").querySelector("button");
+    assert.ok(card.querySelector(".meta").textContent.includes(folder));
+    assert.equal(title.textContent, "Workshop");
+    assert.equal(title.getAttribute("aria-label"), "Workshop · Studio / " + folder);
+  };
+  check(newest, "Shows");
+  check(other, "Books");
+  const queue = s => p.doc.body.querySelectorAll(".destination").find(x => x.dataset.id === s.id);
+  assert.match(queue(newest).querySelector(".where").textContent, /Studio \/ Shows/);
+  assert.match(queue(other).querySelector(".where").textContent, /Studio \/ Books/);
+  assert.match(queue(other).getAttribute("title"), /Studio \/ Books \/ Workshop/);
+  assert.doesNotMatch(row(older).querySelector(".meta").textContent, /Shows/);
+  p.type("#q", "Studio Books");
+  assert.ok(!row(newest));
+  check(other, "Books");
+  p.press("toggle", other.id);
+  assert.ok(row(other).matches(".open"));
+  check(other, "Books");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("the list distinguishes a missing folder from an unnamed one without revealing group identifiers", async () => {
+  const grouped = { ...newest, place: { ...newest.place, groupName: null, groupId: "hidden-group-key" } };
+  const loose = { ...third, title: newest.title, place: { ...third.place, groupName: null, groupId: null } };
+  const {p} = await start([grouped, loose]);
+  p.press("layout", "list");
+  const label = s => p.doc.body.querySelectorAll(".head").find(c => c.dataset.id === s.id)
+    .querySelector("h3").querySelector("button").getAttribute("aria-label");
+  assert.equal(label(grouped), "Workshop · Studio / No se sabe");
+  assert.equal(label(loose), "Workshop · Studio / Sin carpeta");
+  assert.doesNotMatch(p.doc.body.textContent, /hidden-group-key/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("sharing only a title across projects does not repeat the folder in every row", async () => {
+  const {p} = await start([newest, { ...older, title: newest.title }, third]);
+  p.press("layout", "list");
+  for (const card of p.doc.body.querySelectorAll(".card")) {
+    assert.doesNotMatch(card.querySelector(".meta").textContent, /Shows|Books/);
+    const button = card.querySelector("h3").querySelector("button");
+    assert.equal(button.getAttribute("aria-label"), null);
+  }
+  assert.deepEqual(p.sent(), []);
+});
+
 test("identically titled destinations show their folders in the round and guided confirmation", async () => {
   const approved = [], {p} = await start([newest, {...third,title:newest.title}], { confirm: question => { approved.push(question); return false; } });
   p.press("layout","questions"); p.press("round");
