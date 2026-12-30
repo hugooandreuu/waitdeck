@@ -45,12 +45,12 @@
 .map-branches h2, .map-heading h2, .map-inbox > h2, .agent-group h3 { font-weight: 600; font-size: 16px; line-height: 1.35; padding: 0 0 13px; }
 .map-branches h2 span, .map-heading h2 span, .map-inbox > h2 span, .agent-group h3 span { color: var(--soft); font-weight: 400; font-size: 14px; margin-inline-start: 9px; }
 .map-branch button { display: flex; align-items: center; gap: 12px; justify-content: space-between; width: 100%; padding: 12px 14px; border: 1px solid transparent; font-weight: 500; font-size: 15px; border-radius: 6px; min-height: 48px; text-align: start; }
-.map-total { font-variant-numeric: tabular-nums; font-size: 13px; }
-.map-total.pending { color: var(--you); font-weight: 650; }
+.map-total { font-variant-numeric: tabular-nums; font-size: 13px; text-align: end; }
+.map-total .pending { color: var(--you); }
 .map-branch button[aria-pressed=true] { background: var(--strip); border-color: #494a50; color: var(--ink); font-weight: 650; }
-.map-tree > button, .agent-kids > li { position: relative; }
-.map-tree > button:not(:last-child) { margin-bottom: 4px; }
-.map-branch button[aria-pressed=true]::before { content: ""; position: absolute; z-index: 1; width: 8px; height: 8px; top: calc(50% - 3px); right: -5px; background: var(--you); border-radius: 50%; }
+.map-tree > *, .agent-kids > li { position: relative; }
+.map-tree > :not(:last-child) { margin-bottom: 5px; }
+.map-branch button[aria-pressed=true]::before { content: ""; position: absolute; width: 7px; height: 7px; top: calc(50% - 3px); right: -2px; background: var(--you); border-radius: 50%; }
 .agent-kids > li::before {
   content: ""; position: absolute; pointer-events: none; top: -6px; bottom: 50%; width: var(--stem); right: 100%; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-bottom-left-radius: 9px;
 }
@@ -58,8 +58,17 @@
   content: ""; position: absolute; pointer-events: none; right: calc(100% + var(--stem) - 1px); top: 40%; bottom: -6px; border-left: 1px solid var(--line);
 }
 .map-thread { padding: 12px 14px; min-height: 62px; border-radius: 6px; gap: 12px; }
-.map-leaves .map-thread { background-color: var(--strip); border: 1px solid var(--rule); }
-.map-leaves .map-thread:hover { border-color: #696b71; background-color: #222327; }
+.map-node-head { display:flex; background:var(--strip); border:1px solid var(--rule); border-radius:6px; align-items:center; }
+.map-node-head:has(.map-thread:hover) { border-color: #696b71; }
+.map-node-head .map-thread { flex: 1; }
+.map-node-head button[data-act=mapHelpers] { margin-right: 8px; border-left: 1px solid var(--line); padding-inline: 12px; min-height: 44px; color: var(--soft); font-size: 13px; }
+.map-node-head button[data-act=mapHelpers]:is(:hover,[aria-expanded=true]) { color: var(--you); }
+.map-node-head .chevron { display:inline-block; margin-right: 9px; width: 7px; height: 7px; border:solid currentColor; border-width: 1.5px 1.5px 0 0; transform:rotate(45deg); }
+.map-node-head button[aria-expanded=true] .chevron { transform: translateY(-2px) rotate(135deg); }
+.agent-picker .map-thread:disabled { opacity: .63; cursor: default; }
+.map-node > .agent-kids { margin-top: 6px; }
+.map-node .agent-worker { display: grid; gap: 3px; }
+.map-node .agent-worker span { text-align: start; }
 .map-title, .map-state, .agent-parent > span:first-child { display: grid; min-width: 0; gap: 3px; }
 .map-title { flex: 1; }
 .map-title b, .agent-parent b { font-size: 15px; font-weight: 600; }
@@ -83,6 +92,16 @@
 .map-heading h2 { font-size: 21px; padding: 0; }
 .map-guide { max-width: 72ch; padding: 0 0 10px; }
 .agent-group { margin-top: 18px; }
+.agent-unnamed { padding: 8px 10px; color: var(--work); }
+.agent-activity { border-top: 1px solid var(--rule); padding-top: 18px; }
+.agent-activity h3 { font-weight: 600; }
+.agent-activity button { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.agent-activity button:hover { color: var(--you); }
+.agent-sample { max-width: 720px; }
+.agent-sample textarea { width: 100%; padding: 10px; border: 1px solid #505158; border-radius: 6px; background: var(--strip); resize: vertical; font-size: 16px; }
+.agent-sample button { min-height: 44px; color: var(--you); font-weight: 600; margin-right: 12px; }
+.agent-sample button:hover { text-decoration: underline; }
+.map-blocked p:first-child { color: var(--you); }
 .agent-picker { border-left: 2px solid var(--you); padding-left: 16px; margin: 10px 0 30px; }
 .map-options { gap: 20px; margin-bottom: 12px; }
 .agent-parent { padding: 4px 10px; margin-bottom: 10px; justify-content: space-between; min-height: 44px; }
@@ -102,6 +121,12 @@
   .map-branches { --stem: 16px; }
   .map-branches.nested { grid-template-columns: minmax(0,1fr) minmax(0,.92fr) minmax(0,1.9fr); }
 }
+@media (max-width: 1140px) {
+  .map-node-head { flex-direction:column; align-items:stretch; }
+  .map-node-head button[data-act=mapHelpers] { margin: 0 10px; padding: 0; border-top: 1px solid var(--rule); border-left:0; text-align: start; }
+  .map-total { max-width: 48%; }
+  .map-branch button { padding:8px; font-size:14px; }
+}
 @media (max-width: 800px) {
   .map-branches, .map-branches.nested { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px 12px; padding: 20px 0 0; }
   .map-branch .map-tree { display: none; }
@@ -109,8 +134,8 @@
   .map-branch select { display: block; width: 100%; font-size: 16px; padding: 0 6px; }
   .map-leaves, .map-branches:not(.nested) .map-branch { grid-column: 1/-1; }
   .map-leaves .map-tree { margin-left: var(--stem); }
-  .map-leaves .map-tree > button::before { content: ""; position: absolute; right: 100%; top: -6px; bottom: 50%; width: var(--stem); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-bottom-left-radius: 9px; }
-  .map-leaves .map-tree > button:not(:last-child)::after { content: ""; position: absolute; right: calc(100% + var(--stem) - 1px); top: 35%; bottom: -6px; border-left: 1px solid var(--line); }
+  .map-leaves .map-node::before { content: ""; position: absolute; right: 100%; top: -6px; height: 39px; width: var(--stem); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-bottom-left-radius: 9px; }
+  .map-leaves .map-node:not(:last-child)::after { content: ""; position: absolute; right: calc(100% + var(--stem) - 1px); top: 20px; bottom: -6px; border-left: 1px solid var(--line); }
   .map-branches h2 { padding-bottom: 7px; font-size: 14px; }
   .map-thread { padding: 10px; gap: 7px; }
   .map-title b { font-size: 14px; }

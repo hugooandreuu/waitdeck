@@ -11,7 +11,8 @@ globalThis.WaitdeckExplorer = (() => {
   const numberOf = list => list.reduce((n, x) => n + x.s.asks.length, 0);
   const path = (s, title = false) => [s.project, s.nav?.folder, title && s.title].filter(Boolean).join(" / ");
   const statusCount = list => list.filter(x => x.b === "waiting").length;
-  const countKids = list => list.reduce((n, x) => n + x.s.children.length, 0);
+  const helpers = s => s.children.length || s.activeHelpers || 0;
+  const countKids = list => list.reduce((n, x) => n + helpers(x.s), 0);
 
   // Group by identity, not display name. A CLI knows only a directory name;
   // associate it with a named project only if there is exactly one match.
@@ -57,7 +58,7 @@ globalThis.WaitdeckExplorer = (() => {
 
   function draw(v, ctx) {
     const {S, T, h, button, appName, mode, languages, pending, turnNotice, nextPrompt, reason, ago,
-      attention, canPrepare, helperStatus, card, roundLabel, uncertain} = ctx;
+      attention, canPrepare, helperStatus, card, roundLabel, uncertain, briefText, limit} = ctx;
     const L = T.explorer, M = S.map, list = v.near;
     const questions = pending(v).sort(newest);
     const current = questions[0], queue = new Map(questions.map(x => [x.s.id, x.s]));
@@ -97,15 +98,25 @@ globalThis.WaitdeckExplorer = (() => {
 
     function row({s, r, b, answered}, { full = false, brief = false } = {}) {
       const q = queue.get(s.id), n = q?.asks.length, item = full && q && nextPrompt(q).prompt;
-      const word = answered ? T.round.how[answered] : turnNotice(s) || (r.blocked ? reason(r, s) :
+      const request = r.code === "helper_permission" ? T.reason.permission : reason(r, s);
+      const word = answered ? T.round.how[answered] : turnNotice(s) || (r.blocked ? request :
         b === "working" ? T.working : b === "waiting" ? (n ? T.round.asks(n) : reason(r, s)) :
         b === "unknown" ? T.unknown : b === "closed" ? T.closedTitle : T.finished);
-      const meta = [full && path(s, !!item), appName(s.harness), s.model, s.children.length > 0 && T.subagents(s.children.length),
+      const meta = [full && path(s, !!item), appName(s.harness), s.model, full && helpers(s) > 0 && T.subagents(helpers(s)),
         S.drafts.get(s.id)?.trim() && T.draft].filter(Boolean);
       return button(brief ? "mapPrepare" : "mapOpen", { k: s.id, class: "map-thread", ...target(s), "data-state": b,
-        "data-v": brief ? M.role : null },
+        "data-v": brief ? M.role : null, disabled: brief && (!briefText().trim() || briefText().length > limit) },
         h("span.map-title", null, h("b", null, item || s.title), h("span", null, meta.join(" · "))),
         h("span.map-state", null, h("b", null, word), ago(s.since || s.lastActivityAt)), arrow());
+    }
+
+    function leaf(x) {
+      const s = x.s, n = helpers(s), expanded = n > 0 && M.helpers === s.id;
+      return h("div.map-node", {k:s.id},
+        h("div.map-node-head", null, row(x), n > 0 && button("mapHelpers", {
+          ...target(s), "aria-label":[s.title, T.subagents(n)].join(" · "), "aria-expanded":String(expanded),
+        }, h("span.chevron", {"aria-hidden":"true"}), T.subagents(n))),
+        expanded && workersOf(s));
     }
 
     function branch(groups, selected, title, action) {
@@ -113,11 +124,12 @@ globalThis.WaitdeckExplorer = (() => {
         h("div.map-tree", null, groups.map(g => {
           const n = statusCount(g.items);
           return button(action, {k: g.key || "loose", "data-v": g.key, "aria-pressed": String(g === selected)},
-            h("span", null, g.name), h("span.map-total", {class: n ? "pending" : "",
-              "aria-label": n ? T.projectCount(n, 0) : T.destinations(g.items.length)}, n || g.items.length));
+            h("span", null, g.name), h("span.map-total", null,
+              n > 0 ? h("span.pending", {title:T.projectCount(n, 0)}, n, "/", g.items.length, " ", L.pending.toLocaleLowerCase(S.lang))
+                : T.destinations(g.items.length)));
         })),
         h("select", {k: "pick", "data-act": action, "aria-label": title, value: selected.key},
-          groups.map(g => h("option", {value: g.key}, g.name + " (" + g.items.length + ")"))));
+          groups.map(g => h("option", {value: g.key}, g.name))));
     }
 
     function tree() {
@@ -146,15 +158,16 @@ globalThis.WaitdeckExplorer = (() => {
         nested && branch(project.folders, folder, L.folders, "mapFolder"),
         h("section.map-leaves", {k: "leaves"},
           h("h2", null, T.inbox.threads, h("span", null, folder.items.length)),
-          h("div.map-tree", null, active.slice(0, M.limit).map(x => row(x)),
+          h("div.map-tree", null, active.slice(0, M.limit).map(leaf),
             active.length > M.limit && button("mapMore", { class: "map-more" }, L.more, " · ", active.length - M.limit)),
           history.length > 0 && active.length > 0 && button("mapFinished", {class:"map-more", "aria-expanded":String(expanded)},
             expanded ? "− " : "+ ", T.finishedTitle, " · ", history.length),
-          expanded && h("div.map-tree", {k: "past"}, shown.map(x => row(x)),
+          expanded && h("div.map-tree", {k: "past"}, shown.map(leaf),
             shown.length < history.length && button("mapMore", { class: "map-more" }, L.more, " · ", history.length - shown.length))));
     }
 
-    function family({s}) {
+    function workersOf(s) {
+      if (s.activeHelpers) return h("p.agent-unnamed", null, T.subagents(s.activeHelpers), " · ", L.unnamed);
       const children = new Map(), ids = new Set(s.children.map(c => c.id));
       for (const c of [...s.children].sort(order)) {
         const parent = ids.has(c.parentId) ? c.parentId : s.id;
@@ -168,36 +181,52 @@ globalThis.WaitdeckExplorer = (() => {
             h("b", null, c.title || T.unknown),
             h("span", null, helperStatus(c), c.progress && " · " + T.steps(c.progress.done, c.progress.total))),
           kids(c.id, depth + 1))));
+      return kids(s.id);
+    }
+
+    function family({s}) {
       return h("section.agent-family", { k: s.id },
         button("mapOpen", { ...target(s), class: "agent-parent" },
           h("span", null, h("span.map-path", null, [L.main, path(s)].filter(Boolean).join(" · ")), h("b", null, s.title)),
           h("span", null, L.open, " ", arrow())),
-        kids(s.id));
+        workersOf(s));
     }
 
     function workers() {
-      const families = list.filter(x => x.s.children.length);
+      const families = list.filter(x => helpers(x.s));
+      const signals = list.filter(x => !helpers(x.s) && x.s.counts.subagents > 0);
       const first = [], busy = [], past = [];
       for (const x of families) {
         const kids = x.s.children;
         if (kids.some(issue) || kids.some(c => c.state === "unknown")) first.push(x);
-        else if (kids.some(c => c.state === "working")) busy.push(x);
+        else if (x.s.activeHelpers || kids.some(c => c.state === "working")) busy.push(x);
         else past.push(x);
       }
       const available = M.prepare && list.filter(x => canPrepare(x.s)).sort(newest);
+      const sample = M.prepare && briefText();
       return h("div.agents", { k: "agents" },
         h("div.map-heading", null, h("h2", null, L.agents, h("span", null, agents)),
           button("mapBrief", {class:"map-action", "aria-expanded":String(M.prepare)}, M.prepare ? L.back : L.prepare)),
         h("p.map-guide", null, L.about),
-        M.prepare && h("section.agent-picker", {k: "brief"}, available.length ? [
+        M.prepare && h("section.agent-picker", {k: "brief"},
           h("div.map-options", {role:"group", "aria-label": L.prepare}, ["review","compare"].map(role =>
             button("mapRole", {k: role, "data-v": role, "aria-pressed":String(M.role === role)}, L[role]))),
-          h("p.map-guide", null, L.choose), available.slice(0, M.briefs).map(x => row(x, {full:true, brief:true})),
-          available.length > M.briefs && button("mapMoreBriefs", {class:"map-more"}, L.more, " · ", available.length - M.briefs),
-        ] : h("p", null, L.noneReady)),
-        !agents && h("p.map-empty", null, L.empty),
+          h("div.agent-sample", {k:"sample:" + M.role + ":" + S.lang},
+            !available.length && h("p.map-guide", null, L.noneReady, " ", L.practice),
+            h("textarea", {"aria-label":L[M.role], "data-act":"mapSample", "data-v": M.role, rows:"4",
+              autocomplete:"off", value: sample}),
+            button("mapCopy", { "data-v":M.role, disabled:!sample.trim() }, T.site.copy),
+            h("span", {role:"status"}, sample.length > limit ? T.tooLong : M.copied === true ? T.site.copied : M.copied === false ? T.site.byHand : "")),
+          available.length > 0 && [
+            h("p.map-guide", null, L.choose), available.slice(0, M.briefs).map(x => row(x, {full:true, brief:true})),
+            available.length > M.briefs && button("mapMoreBriefs", {class:"map-more"}, L.more, " · ", available.length - M.briefs),
+          ]),
+        !agents && !signals.length && h("p.map-empty", null, L.empty),
         [[first, L.pause], [busy, T.working], [past, T.finishedTitle]].map(([group, label]) => group.length ?
-          h("section.agent-group", {k:label}, h("h3", null, label), group.map(family)) : null));
+          h("section.agent-group", {k:label}, h("h3", null, label), group.map(family)) : null),
+        signals.length > 0 && h("section.agent-activity", {k:"signals"},
+          h("h3", null, L.events), h("p.map-guide", null, L.unnamed),
+          signals.map(({s}) => button("mapOpen", {k:s.id, ...target(s)}, path(s, true), arrow()))));
     }
 
     function page() {
@@ -235,7 +264,7 @@ globalThis.WaitdeckExplorer = (() => {
       const source = sections[i - 1].querySelector('[aria-pressed="true"]');
       if (!source) continue;
       const a = source.getBoundingClientRect(), left = a.right - bounds.left, y = center(a);
-      for (const node of sections[i].querySelectorAll(".map-tree > button:not(.map-more)")) {
+      for (const node of sections[i].querySelectorAll(".map-tree > button[data-act=mapFolder], .map-thread")) {
         const b = node.getBoundingClientRect(), right = b.left - bounds.left, end = center(b);
         const x = (left + right) / 2;
         const path = document.createElementNS(ns, "path");

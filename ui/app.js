@@ -270,7 +270,8 @@
     lang: LANGS.known(store.get("lang", null) ?? document.documentElement.dataset.lang ?? navigator.language) ?? "en", // chosen here, or the one of the person's tools, or the browser's
     filter: "all", project: "", agent: "", q: "",
     layout: null, folded: new Set(),
-    map: { focus: null, project: null, folder: null, scope: null, limit: 6, history: false, prepare: false, role: "review", briefs: 5 },
+    map: { focus: null, project: null, folder: null, scope: null, limit: 6, history: false,
+      prepare: false, role: "review", briefs: 5, samples: {}, copied: null },
     open: new Set(), kept: new Set(), turns: new Map(), lastOpen: null,
     drafts: new Map(), sending: new Set(), notes: new Map(), attempts: temp.read("attempts"), unsaved: new Set(),
     clients: new Map(),
@@ -737,6 +738,12 @@
     if (S.data.terminalId === s.id) return terminalStatus();
     // A try in doubt, from here or from a round, takes the place of the draft until it is settled.
     const own = str(S.drafts.get(s.id)), t = S.attempts[s.id], text = t?.doubt ? t.text : own, busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id), note = S.notes.get(s.id);
+    if (inExplorer() && r.blocked && !busy && !doubt && !needsCheck(s)) {
+      return h("div.where.map-blocked", {k: "request", role:"status"},
+        h("p", null, [app, r.quote && s.children.some(c => c.title === r.quote) && r.quote, reason(r, s)].filter(Boolean).join(" · ")),
+        h("p", null, T.explorer.checkInApp),
+        text && h("textarea", {readonly:true, "aria-label":T.draft, value:text}));
+    }
     if (turnNotice(s) && !canReply(s) && !(doubt && heldDraft(s))) {
       return h("div.where", { k: "held" }, h("p", null, turnNotice(s)),
         doubt && t.rev !== sigOf(s) && h("p", null, T.round.older),
@@ -1019,10 +1026,12 @@
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
   function startRound(first) {
+    if (inExplorer() && S.map.focus) first = S.map.focus;
     const v = view(), again = v.near.find((x) => x.s.id === first)?.s;
     // Answering again a turn that was copied in full is asked for by hand: everything in it opens once more.
     if (again && handled(again) === "copied") for (const a of Object.values(recordOf(again).a)) delete a.used;
-    const list = inExplorer() ? browseQueue(v, first) : pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
+    const list = inExplorer() ? browseQueue(v, first).filter(x => !S.map.focus || x.s.id === S.map.focus)
+      : pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
     if (inExplorer() && first && list[0]?.s.id !== first) return;
     if (!list.length) return;
     for (const { s } of list) {
@@ -1303,7 +1312,7 @@
   // in progress. Never reuse a previous draft, attempt, or retry permission.
   const canPrepare = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
     s.harness === "t3" && !s.parentId && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
-    !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
+    !s.activeHelpers && !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
     !s.closed && !s.queued && s.reply === "now" && canReply(s) && !S.attempts[s.id] &&
     !S.absent.has(s.id) && !S.sending.has(s.id) && !S.drafts.get(s.id) && !handled(s) && !pendingWriting(S.said[s.id]);
   const inboxReady = s => canPrepare(s) && S.open.has(s.id);
@@ -1324,12 +1333,13 @@
   function reviewReady(s) {
     return liveMode ? liveReady(s) && !S.drafts.get(s.id) && !S.said[s.id] : inboxReady(s);
   }
-  function prepareReview(d) {
+  const briefText = () => S.map.samples[S.map.role] ?? (S.map.role === "compare" ? T.explorer.compareRequest : T.review.request);
+  function prepareReview(d, text = T.review.request) {
     const s = sessionOf(d.id);
-    if (!reviewReady(s) || s.rev !== d.rev || S.data.run !== d.run || !box(s.id)) return;
+    if (!reviewReady(s) || s.rev !== d.rev || S.data.run !== d.run || !box(s.id) || !text.trim() || text.length > MAX_REPLY) return;
     S.guided.add(s.id);
     S.review.add(s.id);
-    writeBox(s.id, d.v === "compare" ? T.explorer.compareRequest : T.review.request);
+    writeBox(s.id, text);
     render();
     box(s.id)?.focus();
   }
@@ -1338,7 +1348,7 @@
   const singleInbox = ({ s, b, r }) => b === "waiting" && !r.blocked && s.harness === "t3" &&
     !s.parentId && !demoMode() && !memoryOnly && s.state === "done" && singleYes(s.lastText, s.asks);
   function asksOfCard({ s, b, r }) {
-    if (b !== "waiting" || !s.asks.length) return null;
+    if (b !== "waiting" || !s.asks.length || (inExplorer() && (r.blocked || uncertain(s) || turnNotice(s) || s.parentId))) return null;
     const how = handled(s), gone = how === "sent" || how === "queued";
     if (singleInbox({ s, b, r }) && (inboxQuick(s) || S.drafts.get(s.id))) {
       return h("section.asklist.direct-ask", { k: "direct:" + s.rev },
@@ -1848,7 +1858,7 @@
       if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.nav) ? "map" : "list";
       const map = (v.all.length || S.map.focus) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
-        attention, canPrepare, helperStatus, card: x => card(x, span), roundLabel, uncertain,
+        attention, canPrepare, helperStatus, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY,
       });
       const parts = [demoBar, unsaved(), trouble(), map ? map.head : v.all.length > 0 && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;
@@ -1899,16 +1909,17 @@
   }
   function selectBranch(key, value) {
     if (key === "project") S.map.folder = null;
-    Object.assign(S.map, { [key]: value, scope: key, history: false, limit: 6, briefs: 5 });
+    Object.assign(S.map, { [key]: value, scope: key, history: false, helpers: null, limit: 6, briefs: 5 });
     render();
   }
   function mapOpen(d, prepare) {
     if (!inExplorer() || S.round || S.map.focus) return;
     const x = view().near.find(x => x.s.id === d.id);
     if (!x || x.s.rev !== d.rev || (S.data.run ?? "") !== (d.run ?? "")) return;
-    if (prepare && (S.layout !== "agents" || !S.map.prepare || S.map.role !== d.v || !canPrepare(x.s))) return;
+    if (prepare && (S.layout !== "agents" || !S.map.prepare || S.map.role !== d.v || !canPrepare(x.s) ||
+      !briefText().trim() || briefText().length > MAX_REPLY)) return;
     reveal(d.id);
-    if (prepare) { S.map.prepare = false; prepareReview(d); }
+    if (prepare) { S.map.prepare = false; prepareReview(d, briefText()); }
   }
   function toggle(id, on = !S.open.has(id)) {
     if (!on && S.map.focus === id) return backToMap();
@@ -2335,7 +2346,7 @@
     liveAnswer: d => liveAction(d, d.v),
     inboxAnswer: answerFromCard,
     customReply: d => box(d.id)?.focus(),
-    reviewDraft: prepareReview,
+    reviewDraft: d => prepareReview(d),
     lesson: (d, ev) => { if (ev.detail <= 1) lessonAction(d.v); },
     liveRelease: d => liveAction(d, "release"),
     liveOption: d => {
@@ -2377,12 +2388,28 @@
     mapProject: d => selectBranch("project", d.v),
     mapFolder: d => selectBranch("folder", d.v),
     mapMore: () => { S.map.limit += 10; render(); },
+    mapHelpers: d => {
+      if (S.layout !== "map" || !view().near.some(x => x.s.id === d.id && x.s.rev === d.rev)) return;
+      S.map.helpers = S.map.helpers === d.id ? null : d.id;
+      render();
+    },
     mapFinished: () => { S.map.history = !S.map.history; render(); },
     mapOpen: d => mapOpen(d, false),
     mapBack: backToMap,
-    mapBrief: () => { S.map.briefs = 5; S.map.prepare = !S.map.prepare; render(); },
+    mapBrief: () => { S.map.briefs = 5; S.map.copied = null; S.map.prepare = !S.map.prepare; render(); },
     mapMoreBriefs: () => { S.map.briefs += 10; render(); },
-    mapRole: d => { S.map.role = d.v; render(); },
+    mapRole: d => { S.map.role = d.v; S.map.copied = null; render(); },
+    mapCopy: async d => {
+      const field = root.querySelector(".agent-sample textarea");
+      if (!field || field.dataset.v !== d.v || !field.value.trim()) return;
+      const text = field.value;
+      let ok;
+      try { await navigator.clipboard.writeText(text); ok = true; }
+      catch { ok = false; }
+      if (!field.isConnected || field.value !== text) return;
+      S.map.copied = ok; render();
+      if (!ok) { field.focus(); field.select(); }
+    },
     mapPrepare: d => mapOpen(d, true),
     teamConflict: inspectConflict,
     teamAsk: d => {
@@ -2422,7 +2449,9 @@
       const s = arr(S.data.sessions).find((x) => x.id === d.id); if (!s) return;
       const known = new Set(S.data.sessions.map((x) => x.id));
       S.hand = Object.fromEntries(Object.entries(S.hand).filter(([id]) => known.has(id))); S.hand[d.id] = [mark(s), d.v];
-      store.set("hand", S.hand); S.kept.add(d.id); if (d.v === "done") S.open.delete(d.id); render(); headOf(d.id)?.focus({ preventScroll: true });
+      store.set("hand", S.hand);
+      if (d.v === "done" && S.map.focus === d.id) return backToMap();
+      S.kept.add(d.id); if (d.v === "done") S.open.delete(d.id); render(); headOf(d.id)?.focus({ preventScroll: true });
     },
     stopClient, copyHeld,
     round: (d) => startRound(d.id),
@@ -2490,6 +2519,7 @@
   document.addEventListener("input", (ev) => {
     const { act, id } = ev.target.dataset;
     if (act === "lessonText" && inLesson()) { first.edit(ev.target.value); render(); }
+    else if (act === "mapSample") { S.map.samples[ev.target.dataset.v] = ev.target.value; S.map.copied = null; render(); }
     else if (act === "search") setFilter({ q: ev.target.value });
     else if (act === "draft") { setDraft(id, ev.target.value); if (!S.sending.has(id)) S.notes.delete(id); render(); }
     else if (act === "answer") {
@@ -2525,6 +2555,7 @@
     if (ev.ctrlKey || ev.metaKey || ev.altKey || composing(ev)) return;
     const t = ev.target, area = t.nodeName === "TEXTAREA", id = t.closest?.(".card")?.dataset.id;
     if (area) {
+      if (t.dataset.act === "mapSample") return;
       if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); if (!ev.repeat) send(id); } // holding Enter does not send twice
       else if (ev.key === "Escape") headOf(id)?.focus({ preventScroll: true }); // first out of the box, then closes the card
       return;
@@ -2542,6 +2573,10 @@
     else if (!liveMode && ev.key === "a") startRound();
     else if (ev.key === "r" && id) { if (!S.open.has(id)) toggle(id, true); box(id)?.focus(); }
     else if (ev.key === "Escape" && S.map.focus) backToMap();
+    else if (ev.key === "Escape" && S.layout === "map" && S.map.helpers) {
+      const opener = [...root.querySelectorAll("[data-act=mapHelpers]")].find(el => el.dataset.id === S.map.helpers);
+      S.map.helpers = null; render(); opener?.focus();
+    }
     else if (ev.key === "Escape") { const x = id && S.open.has(id) ? id : S.lastOpen; if (!x || !S.open.has(x)) return; toggle(x, false); headOf(x)?.focus({ preventScroll: true }); headOf(x)?.scrollIntoView({ block: "nearest" }); }
     else return;
     ev.preventDefault();

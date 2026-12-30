@@ -41,8 +41,8 @@ test("39 threads land on a map with the newest answerable question readable befo
   assert.match(p.find(".map-notice").textContent, /permiso/);
   assert.match(p.find(".map-notice").textContent, /Check contrast/);
   assert.deepEqual(ids(p).sort(), [root.id, newest.id].sort());
-  assert.equal(p.find(".card"), null);
-  assert.equal(p.act("inboxAnswer"), undefined);
+  assert.ok(!p.find(".card"));
+  assert.ok(!p.act("inboxAnswer"));
   assert.ok(p.press("mapFinished"));
   assert.equal(ids(p).length, 37);
   assert.ok(p.press("mapOpen", newest.id));
@@ -80,14 +80,14 @@ test("a missing or blocked question is never replaced by a different destination
   assert.ok(p.press("mapOpen", newest.id));
   w.rows = common.filter(s => s.id !== newest.id);
   await p.poll();
-  assert.equal(p.act("inboxAnswer"), undefined);
-  assert.equal(p.find(".card"), null);
+  assert.ok(!p.act("inboxAnswer"));
+  assert.ok(!p.find(".card"));
   assert.ok(p.press("mapBack"));
   w.write = false; w.rows = [...common, { ...nested, id: "t3:other", parentId: third.id }];
   await p.poll();
   assert.deepEqual(ids(p), [newest.id, older.id]);
   assert.ok(p.press("mapOpen", newest.id));
-  assert.equal(p.act("inboxAnswer"), undefined);
+  assert.ok(!p.act("inboxAnswer"));
   assert.deepEqual(p.sent(), []);
 });
 
@@ -100,10 +100,13 @@ test("a subagent shows its actual parent, blocker and progress without becoming 
   assert.match(p.find(".agent-family").textContent, /1.*2/);
   assert.doesNotMatch(p.find(".agent-family").textContent, /Do not include|Nor this/);
   assert.ok(p.find(".agent-kids .agent-kids"));
-  assert.equal(p.act("mapOpen", nested.id), undefined);
+  assert.ok(!p.act("mapOpen", nested.id));
   assert.ok(p.press("mapOpen", root.id));
   assert.equal(p.find(".card").dataset.id, root.id);
-  assert.equal(p.act("inboxAnswer"), undefined);
+  assert.ok(!p.act("inboxAnswer"));
+  assert.ok(!p.find(".reply textarea"), "a helper permission cannot be granted by replying to the parent");
+  assert.match(p.find(".map-blocked").textContent, /Check contrast/);
+  assert.match(p.find(".map-blocked").textContent, /T3 Code/);
   assert.deepEqual(p.sent(), []);
 });
 
@@ -126,9 +129,9 @@ test("choosing a project or a folder scopes questions, notifications, helpers an
   const nav = w.state().sessions.find(s => s.id === older.id).nav;
   p.press("mapProject", nav.key);
   assert.match(p.find(".map-latest").textContent, /Book cover/);
-  assert.equal(p.find(".map-notice"), null);
+  assert.ok(!p.find(".map-notice"));
   assert.ok(p.press("layout", "agents"));
-  assert.equal(p.find(".agent-family"), null);
+  assert.ok(!p.find(".agent-family"));
   p.press("layout", "questions");
   assert.deepEqual(ids(p), [older.id]);
   assert.ok(p.press("round"));
@@ -151,14 +154,14 @@ test("the delegation picker is bounded, all suggestions stay editable and a seco
   p.press("layout", "agents"); p.press("mapBrief");
   assert.ok(p.act("mapPrepare", newest.id));
   assert.ok(ids(p).length <= 6);
-  assert.equal(p.act("mapPrepare", root.id), undefined);
+  assert.ok(!p.act("mapPrepare", root.id));
   assert.ok(p.press("mapRole", "compare"));
   assert.ok(p.press("mapPrepare", newest.id));
   assert.match(p.find(".reply textarea").value, /compare dos formas/);
   p.type(".reply textarea", "Solo comparar el titular");
   p.press("mapBack");
   p.press("mapBrief");
-  assert.equal(p.act("mapPrepare", newest.id), undefined);
+  assert.ok(!p.act("mapPrepare", newest.id));
   p.press("layout", "map");
   p.press("mapOpen", newest.id);
   assert.equal(p.find(".reply textarea").value, "Solo comparar el titular");
@@ -171,8 +174,110 @@ test("when a whole folder disappears the old selection does not silently become 
   w.rows = common.filter(s => s.id !== third.id);
   await p.poll();
   assert.deepEqual(ids(p), []);
-  assert.equal(p.find(".map-latest"), null);
+  assert.ok(!p.find(".map-latest"));
   assert.ok(p.press("clear"));
   assert.match(p.find(".map-latest").textContent, /Workshop/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("active helpers without individual threads are shown separately from past events and never counted twice", async () => {
+  const anonymous = {...root, place: {...root.place, activeHelpers: 2}, counts:{subagents:8}};
+  const {p} = await start([anonymous, {...older, counts:{subagents: 4}}]);
+  p.press("layout", "agents");
+  assert.match(p.act("layout", "agents").textContent, /2/);
+  assert.match(p.find(".agent-unnamed").textContent, /2 ayudantes/);
+  assert.match(p.find(".agent-activity").textContent, /Book cover/);
+  assert.doesNotMatch(p.find(".agent-activity").textContent, /Trabajando/);
+  const both = await start([anonymous, child, nested]);
+  both.p.press("layout", "agents");
+  assert.ok(!both.p.find(".agent-unnamed"));
+  assert.match(both.p.act("layout", "agents").textContent, /2/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("read-only and demo visitors can practise briefs and copy only on request, never triggering a send", async () => {
+  const copies = [], w = await start(common, {clipboard: async t => copies.push(t)}), {p} = w;
+  w.write = false; await p.poll();
+  p.press("layout", "agents"); p.press("mapBrief");
+  assert.ok(!p.act("mapPrepare"));
+  assert.match(p.find(".agent-sample textarea").value, /último resultado/);
+  assert.ok(p.type(".agent-sample textarea", "Consulta ficticia"));
+  p.key("Enter");
+  assert.deepEqual(copies, []);
+  p.press("mapRole", "compare");
+  assert.match(p.find(".agent-sample textarea").value, /compare dos formas/);
+  p.press("mapRole", "review");
+  assert.equal(p.find(".agent-sample textarea").value, "Consulta ficticia");
+  assert.ok(p.press("mapCopy"));
+  await settle();
+  assert.deepEqual(copies, ["Consulta ficticia"]);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("open one helper tree on the map without opening a chat or losing the selected folder", async () => {
+  const {p} = await start();
+  assert.ok(p.press("mapHelpers", root.id));
+  assert.equal(p.act("mapHelpers", root.id).getAttribute("aria-expanded"), "true");
+  assert.match(p.find(".map-leaves .agent-kids").textContent, /Resize photos.*Check contrast/);
+  assert.ok(!p.find(".card"));
+  p.key("Escape");
+  assert.ok(!p.find(".map-leaves .agent-kids"));
+  assert.equal(p.doc.activeElement.dataset.id, root.id);
+  assert.ok(p.press("mapOpen", newest.id));
+  assert.ok(p.press("hand", "done"));
+  assert.ok(!p.find(".map-focus"));
+  assert.ok(!p.find(".card"));
+  assert.ok(p.find(".map-branches"));
+  assert.doesNotMatch(p.find(".map-latest")?.textContent ?? "", /Workshop/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("the helper remains a read-only reference, including when a branch changes under the pointer", async () => {
+  const w = await start(), {p} = w;
+  assert.ok(p.press("mapHelpers", root.id));
+  const group = w.state().sessions.find(s => s.id === older.id).nav;
+  assert.ok(p.press("mapProject", group.key));
+  assert.ok(!p.find(".map-leaves .agent-kids"));
+  assert.ok(!p.act("mapOpen", child.id));
+  p.press("clear");
+  assert.equal(p.act("mapHelpers", root.id).getAttribute("aria-expanded"), "false");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a reply started inside one thread never opens the rest of the inbox behind the selected question", async () => {
+  const w = await start(), {p} = w;
+  w.write = false; await p.poll();
+  p.press("mapOpen", newest.id);
+  assert.ok(p.press("round", newest.id));
+  assert.equal(p.doc.body.querySelectorAll(".track button").length, 1);
+  assert.match(p.find(".track").textContent, /Workshop/);
+  assert.doesNotMatch(p.find(".track").textContent, /Leaflet|Book cover/);
+  p.press("leave");
+  assert.equal(p.find(".card").dataset.id, newest.id);
+  p.key("a");
+  assert.equal(p.doc.body.querySelectorAll(".track button").length, 1);
+  p.press("leave");
+  p.press("layout", "questions");
+  p.press("round");
+  assert.equal(p.doc.body.querySelectorAll(".track button").length, 3);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a local brief survives a change in available threads, and editing, Enter and cancelling never send it", async () => {
+  const checks = [];
+  const w = await start([root, child], { confirm: question => { checks.push(question); return false; } }), {p} = w;
+  p.press("layout", "agents"); p.press("mapBrief");
+  const msg = "Compara tres horarios de prueba. No reserves nada.";
+  p.type(".agent-sample textarea", msg);
+  p.key("Enter");
+  w.rows = common; await p.poll();
+  assert.equal(p.find(".agent-sample textarea")?.value, msg);
+  assert.ok(p.press("mapPrepare", newest.id));
+  assert.equal(p.find(".reply textarea").value, msg);
+  p.key("Enter");
+  await settle();
+  assert.equal(checks.length, 1);
+  assert.ok(checks[0].includes("Workshop") && checks[0].includes(msg));
+  assert.equal(p.find(".reply textarea").value, msg);
   assert.deepEqual(p.sent(), []);
 });

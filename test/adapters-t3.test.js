@@ -97,6 +97,12 @@ test("projects T3 runs, children, activity and requests from a read-only snapsho
     assert.deepEqual(parent.tasks, [{ status: "in_progress", text: "Check keys" }]);
     assert.equal(parent.compactions, 1);
     assert.deepEqual(parent.counts, { commands: 1, files: 1, searches: 0, subagents: 1 });
+    assert.equal(parent.place.activeHelpers, 1);
+    const clock = env.now;
+    env.now = () => clock() + 7 * 3_600_000;
+    const silent = await t3.list(env); // reuse the same read-only connection
+    env.now = clock;
+    assert.equal(silent.find(s => s.id === parent.id)?.place.activeHelpers, 0, "a stale heartbeat is not evidence of live work");
     assert.deepEqual(parent.edits, [{ path: "C:\\work\\demo\\src\\key.js", at: AT, added: 2, removed: 1 }]);
     assert.equal(rows.find((row) => row.nativeId === CHILD).parentId, parent.id);
     assert.equal(rows.find((row) => row.nativeId === CLOSED).closed, true);

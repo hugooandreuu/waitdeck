@@ -66,6 +66,9 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
       return {
         ...s,
         ...(nav && { nav }),
+        // A runtime counter and named children can describe the very same
+        // workers. Only surface the counter when there is no individual tree.
+        ...(!mine.length && place?.activeHelpers > 0 && { activeHelpers: place.activeHelpers }),
         coach: observed({ ...s, modelId, effort }, advice, now, mine),
         rev: revisionOf({ ...s, moment }, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
