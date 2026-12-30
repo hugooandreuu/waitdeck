@@ -19,7 +19,11 @@ Funciona con las sesiones de T3 Code, Claude Code y Codex que ya tienes. Sin com
 
 **En Windows**, con Node.js 22.15 o posterior, haz doble clic en [Start-Waitdeck.cmd](Start-Waitdeck.cmd) desde la carpeta descomprimida. En cualquier sistema puedes usar `node bin/waitdeck.js --start --port 0`. Intro abre la práctica. La opción 2 muestra tus hilos de T3 en solo lectura. Úsala solo si puedes leer todo ese perfil. El filtro por proyecto cambia la vista. Para probar con datos ficticios de varios proyectos, elige **Todos los hilos** y busca `tide-api` u `orchard-shop`. [Prueba de la beta](docs/BETA-04.md).
 
-**Para coordinar varios hilos**, abre **Todos los hilos → Equipo**. Cada pregunta te lleva a su hilo. Los ayudantes aparecen bajo quien los llamó. En `orchard-shop`, abre **Mismo archivo →** en el hilo de Codex. Comprueba quién editó `gallery.tsx` y cuándo. Puedes dejar que uno escriba y pedir al otro que revise. El borrador se queda para que lo edites.
+**Para encontrar una pregunta**, abre **Mapa**. La última pregunta aparece arriba con su proyecto, carpeta e hilo. Pulsa **Abrir hilo** para leer el mensaje original. Elige una rama para filtrar **Preguntas** y **Subagentes**. En móvil, pulsa **Solo estos hilos** si ya tienes la carpeta a la vista. **Quitar filtros** recupera los demás proyectos.
+
+**Para seguir a un subagente**, despliega los ayudantes de un hilo en el mapa o búscalos por nombre. **Subagentes** reúne a los que necesitan atención, los que trabajan y los que acabaron, con el hilo que los llamó. **Preparar encargo** permite redactar una revisión o comparar opciones. Prepararlo no inicia agentes. En solo lectura puedes editar y copiar el ejemplo.
+
+**Para revisar cambios que se pisan**, abre **Hilos → Equipo**. En `orchard-shop`, abre **Mismo archivo →** en el hilo de Codex. Comprueba quién editó `gallery.tsx` y cuándo. Puedes dejar que uno escriba y pedir al otro que revise.
 
 **Para leer un solo mensaje**, ejecuta `node bin/waitdeck.js --snapshot --port 0`. Pega únicamente un extracto propio o autorizado que hayas anonimizado. El filtro avisa de algunos datos sensibles y puede pasar otros por alto. Esta ventana trabaja en memoria, sin abrir historiales ni admitir envíos. Al recargar se pierde el borrador. [Inicio y retirada en Windows](docs/CANDIDATA-LOCAL.md).
 
@@ -151,7 +155,7 @@ El catálogo local empieza vacío. Importa un JSON v2 más reciente desde la gu�
 
 ![El mapa: proyectos, grupos e hilos en un árbol sobre negro, con cada rama del color de su estado](docs/map.png)
 
-Un extra, aparte de la ronda. Todos tus hilos abiertos en un árbol vivo: proyecto, grupo, hilo y una línea con cómo acabó cada uno. Cada rama lleva el color de su estado, naranja si espera tu permiso, melocotón si te pregunta, azul si trabaja, verde si ha terminado y no lo has visto, rojo si se quedó a medias. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
+La bandeja de T3 incluye el mapa por proyectos. Si quieres el árbol completo en su propia ventana, el mapa clásico muestra tus hilos abiertos por proyecto y grupo, con una línea sobre cómo terminó cada uno. Cada rama lleva el color de su estado, naranja si espera tu permiso, melocotón si te pregunta, azul si trabaja, verde si ha terminado y no lo has visto, rojo si se quedó a medias. Se actualiza solo, sin ningún agente en marcha y sin un modelo que lea nada.
 
 Necesita una copia en tu ordenador, del zip o de Git:
 

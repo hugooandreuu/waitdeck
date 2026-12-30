@@ -19,7 +19,11 @@ It works with the T3 Code, Claude Code and Codex sessions you already have. No p
 
 **On Windows**, with Node.js 22.15 or later, double-click [Start-Waitdeck.cmd](Start-Waitdeck.cmd) in the extracted folder. On any platform run `node bin/waitdeck.js --start --port 0`. Press Enter to practice, or choose 2 to read your T3 threads. Only use this with a profile you can read in full. Project filters only affect the view. For the larger demo choose **All threads** and search for `tide-api` or `orchard-shop`.
 
-**To coordinate several threads**, choose **All threads → Team**. Open a question in its thread or see which helper is waiting on the lead. In `orchard-shop`, choose **Same file →** on the Codex thread. Check who edited `gallery.tsx` and when. You can have one person write and another review. The draft stays yours to edit.
+**To find a question**, open **Map**. The latest question appears at the top with its project, folder and thread. Choose **Open thread** to read the original message. Pick a branch to filter **Questions** and **Subagents**. On a phone, tap **Only these threads** if the folder you want is already visible. **Clear filters** brings back the other projects.
+
+**To follow a subagent**, expand the helpers under a thread in the map or search by name. **Subagents** groups threads by who needs attention, who's working and who's finished. **Prepare a task** lets you draft a request for a review or a comparison. Preparing it never starts an agent. In read-only mode you can edit and copy the example.
+
+**To check overlapping edits**, open **Threads → Team**. In `orchard-shop`, choose **Same file →** on the Codex thread. Check who edited `gallery.tsx` and when. You can have one person write and another review.
 
 **To review just one message**, run `node bin/waitdeck.js --snapshot --port 0`. Paste only an authorized excerpt you have already redacted. The filter can miss sensitive information. This mode works in memory, with history readers and replies disabled. Reloading discards the draft. For an optional Windows copy, run `node scripts/portable.mjs install "%LOCALAPPDATA%\Waitdeck-local"` in Command Prompt from this checkout. Open `Waitdeck.cmd` for a private excerpt or `Demo.cmd` for fictional threads. Stop with Ctrl+C, then run `node scripts/portable.mjs rollback "%LOCALAPPDATA%\Waitdeck-local"` from the same checkout to remove the unmodified copy.
 
@@ -151,7 +155,7 @@ The local catalog starts empty. Import a newer v2 JSON file in the guide to see 
 
 ![The map: projects, groups and threads as a tree on black, each branch in the colour of its state](docs/map.png)
 
-An extra, apart from the round. All your open threads as a live tree: project, group, thread, and one line with how each one ended. Each branch has the colour of its state, orange if it needs your permission, peach if it asks you, blue if it is working, green if it finished and you have not seen it, red if it was cut off. It updates by itself, with no agent running and no model reading anything.
+The T3 inbox includes a project map. For a full tree in a separate window, the classic map shows your open threads by project and group, with one line about how each one ended. Each branch has the colour of its state, orange if it needs your permission, peach if it asks you, blue if it is working, green if it finished and you have not seen it, red if it was cut off. It updates by itself, with no agent running and no model reading anything.
 
 It needs a copy on your computer, from the zip or from Git:
 

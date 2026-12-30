@@ -14,13 +14,14 @@ Empieza con la demo. Después, si cuentas con permiso, `node bin/waitdeck.js --s
 
 ### De la pregunta al hilo
 
-1. Pulsa **Todos los hilos → Equipo**. Abre *Rate limits per customer* pulsando la pregunta. Contesta la primera, empieza una nota en la segunda y pulsa **Salir**. La cola te muestra dónde te quedaste. Los permisos y las fechas urgentes van primero. A igual prioridad, la ronda retoma lo que ya estabas escribiendo.
-2. En **Mapa y práctica**, sigue la flecha de una pregunta ficticia y comprueba el nombre del hilo antes de decidir. Las preguntas del mapa de demostración enlazan solo con la demo. En la bandeja local, **Equipo** funciona con los mismos datos que **Hilos**.
-3. En **Equipo**, pulsa **Mismo archivo →** bajo *Gallery: zoom on double tap*. Comprueba el archivo y la antigüedad de cada edición. Si cambia quién escribe mientras preparas la sugerencia, el texto se conserva. Revísalo y edítalo o vuelve a generarlo antes de copiarlo.
+1. Pulsa **Todos los hilos**. En **Mapa**, elige un proyecto y una carpeta. En **Preguntas** comprueba que solo quedan las de esa rama. Quita los filtros. En **Subagentes**, despliega **Preparar encargo** y elige **Comparar opciones**. Escribe una frase y vuelve al mapa. El borrador en memoria se conserva al volver a abrir el encargo.
+2. Pulsa **Hilos → Equipo**. Abre *Rate limits per customer* pulsando la pregunta. Contesta la primera, empieza una nota en la segunda y pulsa **Salir**. La cola te muestra dónde te quedaste. Los permisos y las fechas urgentes van primero. A igual prioridad, la ronda retoma lo que ya estabas escribiendo.
+3. En **Mapa y práctica**, sigue la flecha de una pregunta ficticia y comprueba el nombre del hilo antes de decidir. Las preguntas del mapa de demostración enlazan solo con la demo. En la bandeja local, **Equipo** funciona con los mismos datos que **Hilos**.
+4. En **Equipo**, pulsa **Mismo archivo →** bajo *Gallery: zoom on double tap*. Comprueba el archivo y la antigüedad de cada edición. Si cambia quién escribe mientras preparas la sugerencia, el texto se conserva. Revísalo y edítalo o vuelve a generarlo antes de copiarlo.
 
 ### Cuando un hilo desaparece
 
-En la bandeja local normal, vuelve a **Todas** y quita los filtros. **Borradores de hilos no disponibles** permite leer el texto que conserve esa pestaña para las fuentes seleccionadas. Comprueba en el hilo original si ya llegó. La recuperación no prepara un reenvío. Cerrar la pestaña puede perder el texto.
+En la bandeja local normal, quita los filtros y vuelve a **Hilos → Todas**. **Borradores de hilos no disponibles** permite leer el texto que conserve esa pestaña para las fuentes seleccionadas. Comprueba en el hilo original si ya llegó. La recuperación no prepara un reenvío. Cerrar la pestaña puede perder el texto.
 
 Si un hilo cambió, vuelve a leerlo antes de reutilizar un borrador. Una comprobación caduca a los cinco minutos. Cambiar de acción o recargar obliga a revisar otra vez. Si el primer intento aún estaba en marcha, espera a conocer su resultado antes de decidir. La práctica, el extracto privado y los enlaces en vivo tienen su propio tratamiento de los borradores.
 
@@ -34,8 +35,8 @@ Esta opción limita las fuentes a T3 Code, incluidos los modelos que uses dentro
 
 Desde la rama de la beta, con Node 22.15 o posterior, ejecuta `node bin/waitdeck.js --demo --port 0` y pulsa **Todos los hilos**. Se abre una instancia aislada en un puerto libre. La [vista previa](preview/index.html) también usa datos inventados. La demo simula las respuestas y no necesita permisos de envío.
 
-1. Comprueba las siete preguntas en cinco destinos. Hay tres preguntas de T3 Code, tres de Claude Code y una de Codex. Filtra por `tide-api`. Deben quedar cuatro preguntas en dos destinos. En *Rate limits per customer*, la opción sugerida lleva la atribución del agente y empieza sin marcar. Comprueba el destino antes de contestar.
-2. Filtra por `orchard-shop` y abre *Avisos*. Codex y T3 han editado `gallery.tsx` en los últimos 15 minutos. Elige un responsable de escritura y deja al otro la revisión. El hilo que espera permiso queda fuera del aviso. Al filtrar por Codex, la otra sesión cuenta sin revelar su título. Silenciar el aviso no detiene los hilos.
+1. Abre **Preguntas** para ver las siete preguntas en cinco destinos. Hay tres preguntas de T3 Code, tres de Claude Code y una de Codex. Filtra por `tide-api`. Deben quedar cuatro preguntas en dos destinos. En *Rate limits per customer*, la opción sugerida lleva la atribución del agente y empieza sin marcar. Comprueba el destino antes de contestar.
+2. Quita los filtros, elige **Hilos**, filtra por `orchard-shop` y abre *Avisos*. Codex y T3 han editado `gallery.tsx` en los últimos 15 minutos. Elige un responsable de escritura y deja al otro la revisión. El hilo que espera permiso queda fuera del aviso. Al filtrar por Codex, la otra sesión cuenta sin revelar su título. Silenciar el aviso no detiene los hilos.
 3. En *Gallery: keyboard navigation*, revisa la cola en pausa. La decisión correcta es comprobar el estado en T3. Waitdeck no ofrece continuar. En la aplicación local, las pestañas de una misma instancia ven los envíos confirmados en su siguiente lectura del mismo turno. Un mensaje en cola o enviado no prueba que el proveedor lo haya recibido o ejecutado. Al cambiar el turno o reiniciar el servidor, la ausencia de esa marca tampoco autoriza a repetirlo.
 
 Para comprobar el paquete sin conexión, `npm run check:031` instala la versión de la rama en un directorio temporal, arranca la demo y genera una copia independiente de los veinte casos ficticios. El nombre del comando viene de 0.3.1. No modifica el piloto. Las regresiones de pestañas, borradores, filtros y colisiones usan datos simulados.
