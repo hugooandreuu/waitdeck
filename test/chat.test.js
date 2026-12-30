@@ -413,3 +413,18 @@ test("a full window of 96 hidden rows can still page back without skipping the f
   assert.deepEqual(visible.messages.map(m=>m.text),["¿Qué hora pone?","El sábado"]);
   assert.equal(visible.before,null);
 });
+
+test("an older message becoming private in the same commit as an append never survives in the live page",async t=>{
+  const {chat,key,db,change}=await writing(t);
+  const next=await frames(t,await chat(key,null,follow));
+  const first=(await next()).page;
+  assert.equal(first.messages.length,2);
+  db.exec("BEGIN");
+  db.prepare("UPDATE "+P+"messages SET payload_json=json_set(payload_json,'$.visibility','hidden') WHERE thread_id=? AND message_id=?").run(main,"q");
+  change("El sábado a las 9");
+  db.exec("COMMIT");
+  const frame=await next();
+  assert.ok(frame.page,"a suffix would leave withdrawn content on screen");
+  assert.deepEqual(frame.page,await (await chat(key)).json());
+  assert.deepEqual(frame.page.messages.map(m=>m.text),["El sábado a las 9"]);
+});

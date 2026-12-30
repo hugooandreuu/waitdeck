@@ -1,7 +1,6 @@
 // Read the projection, never the provider's raw log. The inbox deliberately
 // groups short replies. A chat must preserve each visible message instead.
 import { createHash } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { cut, iso, modelName, requestText } from "./util.js";
 
 const P = "orchestration_v2_projection_";
@@ -89,19 +88,9 @@ function visible(row, session, key) {
 
 const cursor = (key,row) => row.n + "." + digest(key, row.n, row.message_id, row.created_at);
 
-// Only the latest visible message is live. Reconcile earlier edits on the
-// next inbox read. Null asks for a full page, undefined means no change.
-function changeAtEnd(page, message) {
-  const prior = page.messages.at(-1);
-  if (!prior || !isDeepStrictEqual({...message,text:prior.text},prior)) return null;
-  if (message.text === prior.text) return;
-  if (!prior.streaming || !message.text.startsWith(prior.text)) return null;
-  const messages = page.messages.with(-1,message);
-  if (messages.reduce((n,m)=>n+m.text.length,0) > MAX_PAGE) return null;
-  return {...page,messages};
-}
-
-export function readChatPage(db, environment, chain, key, before, previous) {
+// A single commit can append text AND withdraw an earlier message. Recheck
+// the entire bounded page before allowing the wire format to send a suffix.
+export function readChatPage(db, environment, chain, key, before) {
   const check = db.prepare("SELECT t.thread_id,t.project_id,t.created_at,t.payload_json,p.workspace_root FROM " +
     P + "threads t LEFT JOIN projection_projects p ON p.project_id=coalesce(t.project_id,json_extract(t.payload_json,'$.projectId')) " +
     "WHERE t.thread_id=? AND t.deleted_at IS NULL");
@@ -133,10 +122,6 @@ export function readChatPage(db, environment, chain, key, before, previous) {
     const data = read.get(tid,row.n);
     const message = data && visible({...row,...data},session,key);
     if (message) {
-      if (!messages.length && previous) {
-        const change = changeAtEnd(previous,message);
-        if (change !== null) return change;
-      }
       if (messages.length === SIZE || size + message.text.length > MAX_PAGE) { more = true; break; }
       messages.push(message);
       size += message.text.length;

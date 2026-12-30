@@ -28,7 +28,7 @@ export function streamChat(res, {headers, page, etag, known, read, active}) {
     if (!active()) return res.end();
     if (res.writableNeedDrain) return; // sample the newest value when the browser catches up
     try {
-      const next = read(page);
+      const next = read();
       if (next === undefined) return;
       if (next === false) return res.end();
       if (!next) return res.end(JSON.stringify({key,error:"changed"})+"\n");
