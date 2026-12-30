@@ -64,6 +64,19 @@
 .chat-show-details .chat-details { display: block; }
 .chat-details aside { display: grid; gap: 22px; grid-template-columns: minmax(0,1fr); font-size: 13px; }
 .chat-details h4 { padding-inline-start: 0; }
+.chat-verdict { color: var(--you); white-space: pre; }
+.chat-team { border-bottom: 1px solid var(--rule); padding-bottom: 16px; margin-bottom: 20px; overflow-wrap: anywhere; }
+.chat-team h3 { font: 600 16px/1.35 var(--din); margin-bottom: 12px; }
+.chat-team .trace-detail { padding: 0; }
+.chat-team .trace-step, .chat-team .trace-plan label { grid-template-columns: minmax(0,1fr); }
+.chat-team .trace-step dt { font-weight: 600; }
+.chat-team .trace-plan select { font-size: 16px; }
+.chat-team .trace-turn { gap: 1px 12px; }
+.chat-team .trace-turn small { display: block; }
+.chat-team .trace-action .guide { padding: 8px; }
+@media (min-width: 861px) {
+  .chat-show-details .chat-layout:has(.chat-team) { grid-template-columns: clamp(310px,30vw,420px) minmax(0,1fr); }
+}
 .chat-main {
   display: flex; flex-direction: column; min-height: 0; min-width: 0;
   padding-inline: var(--gutter); position: relative;
@@ -145,6 +158,7 @@
 .chat-compose .acts :is(button,a):hover { color: var(--ink); }
 .chat-compose:has(.guide) { max-height: 64%; }
 @media (max-width: 860px) {
+  .chat-verdict { display: none; }
   .chat-layout.detail { grid-template-columns: minmax(0,1fr); }
   .chat-head .chat-threads, .chat-show-threads .chat-rail { display: block; }
   .chat-rail, .chat-show-threads .chat-main, .chat-show-details .chat-main { display: none; }

@@ -199,18 +199,26 @@ globalThis.WaitdeckExplorer = (() => {
         h("span.map-state", null, h("b", null, word), ago(s.since || s.lastActivityAt)), arrow());
     }
 
-    function trail(s) {
+    function trail(s, inChat = false) {
       const t = s.trace;
       if (!t) return null;
       const W = L.trace, label = code => WaitdeckGuide.traceLabel(S.lang, code);
-      const data = { ...target(s), "data-v": t.stamp }, expanded = M.trace === s.id;
+      const data = { ...target(s), "data-v": t.stamp, "data-team":inChat ? "chat" : null };
+      const expanded = inChat || M.trace === s.id;
       const seen = new Set(), repeated = new Set();
       for (const c of s.children) {
         if (seen.has(c.title)) repeated.add(c.title);
         seen.add(c.title);
       }
-      const team = new Map(s.children.map((c,i) => [c.id, repeated.has(c.title) ? c.title + " · " + (i+1) : c.title]));
-      const who = id => id === s.id ? L.main : team.get(id) || T.unknown;
+      const team = new Map(s.children.map((c,i) => [c.id, {child:c, name:repeated.has(c.title) ? c.title + " · " + (i+1) : c.title}]));
+      const who = id => id === s.id ? L.main : team.get(id)?.name || T.unknown;
+      const member = (id, model) => {
+        const c = team.get(id)?.child, name = [who(id), modelLabel(model)].filter(Boolean).join(" · ");
+        return c && (c.chatKey || c.turns || c.linked)
+          ? button("traceMember", {...data, class:"trace-member", "data-step":id, "aria-label":L.open + " · " + name},
+            h("bdi", null, name), h("span", {"aria-hidden":"true"}, " ↗"))
+          : h("span", {dir:"auto"}, name);
+      };
       // One thread may have edited with several models. Count its work once
       // and reserve per-turn model names for the expanded evidence.
       const editors = new Set(t.writers.map(w => w.id));
@@ -218,7 +226,7 @@ globalThis.WaitdeckExplorer = (() => {
       const names = [...editors].map(id => id === s.id && models.size === 1 ? modelLabel([...models][0]) || L.main : who(id));
       const status = label(t.status);
       const action = expanded ? W.hide : W.show;
-      const summary = button("mapTrace", { ...data, class:"trace-summary", "aria-expanded":String(expanded),
+      const summary = !inChat && button("mapTrace", { ...data, class:"trace-summary", "aria-expanded":String(expanded),
         "aria-label":[action, s.title, ...names, status].join(" · ") },
         h("span.trace-summary-text", null, names.length > 0 && [
           h("span", {dir:"auto"}, names.length === 1 ? names[0] : W.implementation + " · " + names.length),
@@ -229,10 +237,10 @@ globalThis.WaitdeckExplorer = (() => {
 
       const task = s.turns.find(turn => turn.asked?.trim())?.asked || s.title;
       const question = queue.get(s.id);
-      const decision = question && current?.s.id !== s.id && nextPrompt(question).prompt;
+      const decision = !inChat && question && current?.s.id !== s.id && nextPrompt(question).prompt;
       const version = v => h("code", {title:v, "aria-label":W.version + " " + v}, v.slice(0,8));
       const line = item => h("div.trace-turn", null,
-        h("span", {dir:"auto"}, [who(item.id), modelLabel(item.model)].filter(Boolean).join(" · ")),
+        member(item.id,item.model),
         item.turn && h("small", {title:item.turn}, item.number > 0 ? W.turn + " " + item.number : T.unknown,
           item.at && " · " + ago(item.at)));
       const section = (name, children, cls) => h("div.trace-step", null,
@@ -245,7 +253,7 @@ globalThis.WaitdeckExplorer = (() => {
         !planner && t.deliveries.map((key,i) => {
           const proposed = M.leads.get(leadKey(S.data.run, key));
           return proposed && h("p.trace-lead", {k:key}, h("b", null, W.lead), " · ",
-            h("span", {dir:"auto"}, s.tasks[i].text), " → ", h("span", {dir:"auto"}, who(proposed)));
+            h("span", {dir:"auto"}, s.tasks[i].text), " → ", member(proposed));
         }),
         button("tracePlan", { ...data, class:"trace-plan-toggle", "aria-expanded":String(planner) },
           planner ? "− " : "+ ", t.deliveries.length > 1 ? W.plan : W.criterion),
@@ -423,7 +431,7 @@ globalThis.WaitdeckExplorer = (() => {
     function page() {
       if (M.focus) {
         const x = list.find(x => x.s.id === M.focus && S.open.has(M.focus));
-        if (x) return ctx.chat(x, list);
+        if (x) return ctx.chat(x, list, trail);
         return h("main.map-focus", {k: "focus:" + M.focus},
           h("div.map-return", null, button("mapBack", null, "← ", L.back)),
           h("p.map-empty", {role:"status"}, T.noMatch));

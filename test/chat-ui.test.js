@@ -557,3 +557,83 @@ test("a subagent streams into its own read-only chat and a manual return cannot 
   assert.ok(w.reads[0].signal.aborted);
   assert.deepEqual(p.sent(),[]);
 });
+
+test("the chat opens the responsible reviewer and comes back to the untouched parent draft",async()=>{
+  const w=await setup({demo:true}), {p}=w;
+  const t=w.state().sessions.find(s=>s.id===main).trace;
+  p.press("mapOpen",main);
+  p.type(".reply textarea","Only the parent should see this");
+  assert.match(p.act("chatDetails").textContent,/Team/);
+  assert.ok(p.press("chatDetails"));
+  const body=p.find(".chat-details .trace-detail");
+  assert.ok(body);
+  assert.ok(body.textContent.includes(t.version.slice(0,8)));
+  assert.ok(body.textContent.includes(t.reviews[0].version.slice(0,8)));
+  assert.ok(p.press("traceMember"));
+  assert.equal(p.find(".card").dataset.id,kid);
+  assert.match(p.find(".chat-scroll").textContent,/cancelled sheet/);
+  assert.ok(!p.find(".reply")&&!p.act("traceBrief")&&!p.act("chatDetails"));
+  p.press("chatParent");
+  assert.equal(p.find(".reply textarea").value,"Only the parent should see this");
+  assert.deepEqual(p.calls,[]);
+});
+
+test("in-chat review has its own draft and the same version as the map, never the private plan or the reply",async()=>{
+  const w=await setup({demo:true}), {p}=w;
+  p.press("mapOpen",main);
+  p.type(".reply textarea","My reply");
+  p.press("chatDetails");
+  assert.ok(p.press("tracePlan"));
+  p.type("[data-act=traceCriterion]","Private acceptance criterion");
+  p.press("tracePlan");
+  assert.ok(p.press("traceBrief"));
+  const text=p.find(".trace-action textarea").value;
+  assert.match(text,/WD1-/);
+  assert.doesNotMatch(text,/Private acceptance criterion|My reply/);
+  assert.equal(p.find(".chat-compose .guide"),null);
+  assert.equal(p.find(".reply textarea").value,"My reply");
+  assert.ok(p.press("guide"));
+  assert.ok(!p.find(".trace-action .guide"));
+  assert.ok(p.find(".chat-compose .guide"));
+  assert.equal(p.act("traceBrief").getAttribute("aria-expanded"),"false");
+  assert.equal(p.find(".reply textarea").value,"My reply");
+  p.press("mapBack");
+  p.press("mapTrace",main);
+  assert.match(p.find(".trace-detail").textContent,/Private acceptance criterion/);
+  p.press("traceBrief");
+  assert.equal(p.find(".trace-action textarea").value,text);
+  assert.deepEqual(p.calls,[]);
+});
+
+test("read-only team links use the member ID, refuse a changed assignment and never enter an unrelated conversation",async()=>{
+  const w=await setup({readOnly:true}),{p}=w;
+  w.rows.push({...w.rows.find(s=>s.id===kid),id:"t3:twin",nativeId:"twin",reports:[]});
+  await p.poll();
+  p.press("mapOpen",main);await settle();
+  p.press("chatDetails");
+  const link=p.act("traceMember");
+  assert.ok(link);
+  assert.equal(link.dataset.step,kid);
+  assert.equal(p.find(".reply textarea"),null);
+  assert.equal(p.act("workerFor"),undefined);
+  w.rows=w.rows.filter(s=>s.id!==kid);
+  await p.poll();
+  link.click();await settle();
+  assert.equal(p.find(".card").dataset.id,main);
+  assert.ok(!p.act("traceMember"));
+  assert.ok(w.reads.every(r=>r.key===id("checkout")));
+  w.run="other";await p.poll();
+  assert.ok(!p.act("traceBrief")&&!p.find(".trace-detail"));
+  assert.deepEqual(p.sent(),[]);
+});
+
+test("a partial turn and an older page cannot hand off a review from a newer team",async()=>{
+  const {p}=await setup({source:(k,h)=>thread(k,h["X-Waitdeck-Before"]?[message("old","old text")]:[writing("Pending")],"before")});
+  p.press("mapOpen",main);await settle();
+  p.press("chatDetails");
+  assert.ok(p.find(".trace-detail"));
+  assert.ok(!p.press("traceBrief"));
+  p.press("chatOlder");await settle();
+  assert.ok(!p.find(".trace-detail")&&!p.act("traceMember")&&!p.act("traceBrief"));
+  assert.deepEqual(p.sent(),[]);
+});

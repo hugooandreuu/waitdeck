@@ -330,11 +330,17 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
       peers(s,list).filter(item=>item.s.id!==s.id).map(row));
   }
 
-  function view(x,list,T) {
+  function hasTeam() {
+    return !child && !current?.failed && current?.data && !current.history.length &&
+      (!current.key || current.loaded === current.rev) && !!current.subject.trace;
+  }
+
+  function view(x,list,T,trail) {
     showing = true;
     const {s} = x, L = T.chat;
     const subject = child ? s.children.find(c => c.id === child && !c.linked && (c.chatKey || c.turns)) : s;
     const p = pageFor(s,subject), past = p.history.length > 0;
+    const team = hasTeam(), status = team && WaitdeckGuide.traceLabel(S.lang,s.trace.status);
     const label = subject?.title || T.unknown;
     const subtitle = [WaitdeckExplorer.path(s), child && s.title, child ? T.readOnly : appName(s.harness),
       subject?.model, !p.key && subject && !S.data.demo && L.recent].filter(Boolean).join(" · ");
@@ -350,10 +356,14 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
             h("p",{title:subtitle},subtitle)),
           button("chatThreads",{class:"chat-threads","aria-expanded":String(panel==="threads")},T.inbox.threads),
           !child && toApp(s,"chat-link"),
-          !child && button("chatDetails",{"aria-expanded":String(panel==="details")},L.details)),
+          !child && button("chatDetails",{"aria-expanded":String(panel==="details"),"aria-controls":"chat-details"},
+            team ? [T.team,h("span.chat-verdict",null," · ",status)] : L.details)),
         h("div.detail.chat-layout",null,
           rail(x,list,T),
-          !child && h("div.chat-details",null,toApp(s,"chat-mobile-link"),details(x)),
+          !child && h("div.chat-details",{id:"chat-details"},
+            team && panel==="details" && h("section.chat-team",{k:"team"},
+              h("h3",null,status),trail(s,true)),
+            toApp(s,"chat-mobile-link"),details(x)),
           h("div.chat-main",null,
             h("div.chat-scroll",{k:"scroll",tabindex:"0",role:"region","aria-label":L.title},
               p.data ? h("div.chat-body",{k:"chat-body","data-writing":typing && "true"}) :
@@ -367,6 +377,8 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
   }
 
   return {choose, canAct, matchesLast, repeats, canAnswer: () => matchesLast() && current.follow,
+    teamOpen:id => panel==="details" && hasTeam() && current.subject.id===id,
+    canReview:() => canAct() && !current.data.messages.at(-1)?.streaming,
     view, sync, move, jump, peers, pause, begin(){showing = false;},
     get child(){return child;}, get panel(){return panel;},
     toggle(name) {panel = panel === name ? "" : name; render();}};

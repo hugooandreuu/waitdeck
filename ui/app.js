@@ -2241,7 +2241,7 @@
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
         canTrace, traceGuide: activeGuide?.trace ? activeGuide.id : null,
         workerMode:workerMode(), workerReceipt, canLaunch,
-        attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, chat: (x,list) => chat.view(x,list,T), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
+        attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, chat: (x,list,trail) => chat.view(x,list,T,trail), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
       });
       const parts = [demoBar, unsaved(), trouble(), map ? map.head : (v.all.length > 0 || filtered()) && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;
@@ -2630,7 +2630,7 @@
   function guideButton(s) {
     if (!s?.coach || s.closed || turnNotice(s)) return null;
     return button("guide", { class: "guide-trigger", disabled: !guideSnapshot(s.id), "data-id": s.id,
-      "aria-controls": S.round ? "suggestion" : `guide-${s.id}`, "aria-expanded": String(activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide);
+      "aria-controls": S.round ? "suggestion" : `guide-${s.id}`, "aria-expanded": String(!activeGuide?.trace && activeGuide?.id === s.id) }, WaitdeckGuide.words(S.lang).guide);
   }
   // Evidence stays in the panel. As in the inbox warning, omit paths and count filtered editors anonymously.
   function guideEditors(s) {
@@ -2657,20 +2657,23 @@
     if (files.length > lines.length) lines.push("+" + (files.length - lines.length));
     return lines;
   }
+  const traceOpen = id => S.map.focus ? S.map.focus === id && chat.teamOpen(id) : S.map.trace === id;
   function traceTarget(d) {
-    if (!["map","agents"].includes(S.layout) || S.round || S.map.focus || S.problem ||
+    if (!inExplorer() || S.round || worker || S.problem ||
+      (S.map.focus ? d.team !== "chat" || !traceOpen(d.id) : d.team || !["map","agents"].includes(S.layout)) ||
       (S.data.run ?? "") !== (d.run ?? "")) return null;
     const s = view().near.find(x => x.s.id === d.id)?.s;
     return s?.trace && s.rev === d.rev && s.trace.stamp === d.v ? s : null;
   }
   function canTrace(s) {
-    return s?.trace && s.coach && !s.coach.input && !s.coach.permission && !s.coach.blocked &&
+    return s?.trace && (!S.map.focus || (S.map.focus === s.id && chat.canReview())) &&
+      s.coach && !s.coach.input && !s.coach.permission && !s.coach.blocked &&
       !s.closed && !turnNotice(s) && !S.sending.has(s.id) && !doubtOf(s.id) && !S.problem;
   }
   function guideSnapshot(id, trace = false) {
     const s = sessionOf(id), { R, e, ask } = here();
     if (!s?.coach || turnNotice(s) || S.problem || s.closed || S.sending.has(id) || doubtOf(id) || (R && (R.busy || e?.id !== id || changed(e)))) return null;
-    if (trace && (R || S.map.trace !== id || !canTrace(s))) return null;
+    if (trace && (R || !traceOpen(id) || !canTrace(s))) return null;
     const muted = s.coach.collisions.filter(isMuted);
     const question = trace ? ["trace", S.data.run, s.trace.stamp, s.launch?.key, s.coach.writers, ...s.coach.collisions] : R ? ["round", ask?.id ?? null] : null;
     return { id, question, title: s.title, rev: s.rev, stateLabel: T.childState[s.state]?.(ago(s.since)),
@@ -2678,7 +2681,9 @@
       peers: guideEditors(s), coach: s.coach };
   }
   function openGuide(id, trigger, trace = false) {
-    const host = trigger.closest(".q, .card")?.querySelector('[data-k="guide-slot"]') ?? trigger.nextElementSibling;
+    // The conversation can have a review brief and a separate reply composer.
+    const host = trace ? trigger.nextElementSibling :
+      trigger.closest(".chat-compose, .q, .card")?.querySelector('[data-k="guide-slot"]') ?? trigger.nextElementSibling;
     if (activeGuide) {
       const same = activeGuide.host === host;
       activeGuide.close(same);
@@ -2923,18 +2928,26 @@
     },
     mapMore: () => { S.map.limit += 10; render(); },
     mapTrace: d => {
-      if (!traceTarget(d)) return;
+      if (S.map.focus || !traceTarget(d)) return;
       S.map.trace = S.map.trace === d.id ? null : d.id;
       S.map.plan = null;
       render();
     },
+    traceMember: d => {
+      const s = traceTarget(d);
+      if (!s || !traceOpen(d.id)) return;
+      const c = s.children.find(x => x.id === d.step);
+      if (!c) return;
+      if (c.linked) openWorker({id:c.id,v:s.id,run:d.run});
+      else switchChat({id:s.id,rev:s.rev,run:d.run,v:c.id},"child");
+    },
     tracePlan: d => {
-      if (!traceTarget(d) || S.map.trace !== d.id) return;
+      if (!traceTarget(d) || !traceOpen(d.id)) return;
       S.map.plan = S.map.plan === d.id ? null : d.id;
       render();
     },
     traceBrief: (d, ev) => {
-      if (S.map.trace !== d.id || !canTrace(traceTarget(d))) return;
+      if (!traceOpen(d.id) || !canTrace(traceTarget(d))) return;
       openGuide(d.id, ev.target.closest("button"), true);
     },
     mapHelpers: d => {
@@ -3090,13 +3103,13 @@
     else if (act === "mapSample") { S.map.samples[ev.target.dataset.v] = ev.target.value; S.map.copied = null; render(); }
     else if (act === "traceCriterion") {
       const s = traceTarget(ev.target.dataset);
-      if (S.map.trace !== id || S.map.plan !== id || !s?.trace.task) return;
+      if (!traceOpen(id) || S.map.plan !== id || !s?.trace.task) return;
       const key = WaitdeckExplorer.leadKey(S.data.run, s.trace.task), text = ev.target.value.slice(0,500);
       if (text) S.map.criteria.set(key, text); else S.map.criteria.delete(key);
     }
     else if (act === "traceLead") {
       const d = ev.target.dataset, s = traceTarget(d), value = ev.target.value;
-      if (S.map.trace !== id || S.map.plan !== id || !s?.trace.deliveries.includes(d.step) ||
+      if (!traceOpen(id) || S.map.plan !== id || !s?.trace.deliveries.includes(d.step) ||
         (value && !WaitdeckExplorer.leads(s).some(c => c.id === value))) return;
       const key = WaitdeckExplorer.leadKey(S.data.run, d.step);
       if (value) S.map.leads.set(key, value); else S.map.leads.delete(key);

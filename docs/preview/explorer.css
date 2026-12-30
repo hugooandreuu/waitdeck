@@ -88,6 +88,10 @@
 .trace-step dt { color: var(--soft); font-weight: 500; }
 .trace-step dd { margin: 0; min-width: 0; }
 .trace-turn { justify-content: space-between; flex-wrap: wrap; row-gap: 2px; margin-bottom: 4px; }
+.trace-member { text-align: start; color: var(--ink); overflow-wrap: anywhere; min-height: 28px; }
+.trace-member span { color: var(--you); }
+.trace-member:hover bdi, .trace-member:focus-visible bdi { text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .trace-member { min-height: 44px; } }
 .trace-detail p, .trace-hold, .trace-version, .trace-turn small { color: var(--soft); font-size: 13px; }
 .trace-detail p { margin: 7px 0 0; }
 .trace-result + .trace-result { margin-top: 8px; }
