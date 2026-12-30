@@ -99,7 +99,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     if (seen !== undefined && seen !== run) return [409, { error: "changed" }];
     if (attempt === undefined) return sendAlone(body);
     if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
-    const known = tries.get(attempt), mark = digest(JSON.stringify([id, text])).toString("base64");
+    const known = tries.get(attempt), mark = digest(JSON.stringify([id, text, body.requireIdle === true])).toString("base64");
     if (known) {
       if (known.mark !== mark) return [409, { error: "attempt_reused" }];
       if (known.rev !== rev) return [409, { error: "changed" }];
@@ -182,10 +182,10 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   }
 
   /** One session as it is on the disk right now, without waiting for the other tools or trusting anything read before. */
-  async function look(session) {
+  async function look(session, requireIdle = false) {
     if (demo) return demo.sessions(env.now()).find((s) => s.id === session.id);
     const adapter = adapters.find((a) => a.id === session.harness);
-    if (adapter.read) return within(adapter.read(env, session.nativeId), LOOK_MS);
+    if (adapter.read) return within(adapter.read(env, session.nativeId, { requireIdle }), LOOK_MS);
     return (await within(adapter.list(env), LOOK_MS)).find((s) => s.id === session.id);
   }
 
@@ -259,9 +259,19 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     const shown = (cache ?? await read()).sessions.find((s) => s.id === id) ?? (await read()).sessions.find((s) => s.id === id);
     if (!shown) return [404, { error: "unknown_session" }];
     let session;
-    try { session = await look(shown); }
+    // This optional restriction can only narrow an otherwise authorized T3
+    // send. Never infer delegation from words in an ordinary conversation.
+    const idle = body.requireIdle === true;
+    if (idle && (demo || shown.harness !== "t3" || !body.attempt || !rev || body.run !== run))
+      return [409, { error: "changed", detail: "not_sent" }];
+    try { session = await look(shown, idle); }
     catch { return [200, { result: "failed", detail: "send_failed" }]; } // nothing has gone out without that last look
     if (!session) return [404, { error: "unknown_session" }];
+    if (idle && (session.id !== id || session.parentId || session.closed || session.state !== "done" ||
+      session.queued || session.place?.activeHelpers || session.reply !== "now")) {
+      if (cache) cache.at = -Infinity;
+      return [409, { error: "changed", detail: "not_sent" }];
+    }
     if (signal?.aborted) return [409, { error: "changed", detail: "not_sent" }];
     if (rev !== undefined && rev !== revisionOf(session, Boolean(demo))) { if (cache) cache.at = -Infinity; return [409, { error: "changed", detail: "not_sent" }]; } // the page gets a new reading next
     if (session.reply === "none") return [200, { result: "unsupported", detail: null }];

@@ -88,7 +88,9 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
     version, run, demo, repliesEnabled, adapters,
     generatedAt: new Date(now).toISOString(),
     sessions: tops.map(({ edits, moment, place, modelId, effort, ...s }) => {
-      const mine = (helpers.get(s.id) ?? []).filter((c) => !(c.closed && BLOCKED.has(c.state))); // a closed one waits for nobody
+      // Closed workers can retain a running or blocked turn. Keep history,
+      // never let a stale worker look live or request permission.
+      const mine = (helpers.get(s.id) ?? []).filter(c => !c.closed || c.state === "done" || c.state === "error");
       // The runtime counter has no join key. Report only activity the named
       // workers cannot explain. Historical children never consume a live slot.
       const namedActive = mine.filter(c => !c.closed && (c.state === "working" || BLOCKED.has(c.state))).length;
@@ -111,6 +113,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
         children: mine.map(({ id, title, state, model, since, parentId, tasks }) => ({
           id, title, state, model, since,
           ...(family.has(parentId) && { parentId }),
+          ...(parentId !== s.id && !family.has(parentId) && { indirect: true }),
           ...(tasks?.length && { progress: { done: tasks.filter(t => t.status === "completed").length, total: tasks.length } }),
         })),
       };

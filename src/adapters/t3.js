@@ -265,7 +265,7 @@ function cardOf(cards, runs, q, tid) {
 // A child may have asked after the page last refreshed, without a change to
 // the parent turn. Read only lineage and status metadata in the same snapshot
 // as the final check. No child messages, titles or request contents.
-function helperWaiting(db, q, root) {
+function helperWaiting(db, q, root, requireIdle) {
   const children = new Map();
   const links = db.prepare("SELECT thread_id, archived_at, " +
     "json_extract(payload_json, '$.lineage.parentThreadId') parent, json_extract(payload_json, '$.archivedAt') archivedAt, " +
@@ -283,6 +283,13 @@ function helperWaiting(db, q, root) {
     family.add(id);
     if (isClosed(row.archived_at, row)) continue;
     if (q.pending.get(id)) return true;
+    // A user asking for another helper expects the family to be idle. An
+    // ordinary reply still follows T3's usual queue rules.
+    if (requireIdle) {
+      const runs = q.runs.all(id);
+      const last = runs.findLast(r => r.status !== "rolled_back");
+      if (ACTIVE.has(last?.status) || runs.some(r => r.status === "queued") || q.activeSubs.get(id).n) return true;
+    }
     const cards = q.cards.all(id);
     if (cards.length && cardOf(cards, q.runs.all(id), q, id)) return true;
   }
@@ -373,7 +380,7 @@ export default {
     }
   },
   /** One thread as it is on the disk now, with nothing remembered from before. null if it is not there. */
-  async read(env, nativeId) {
+  async read(env, nativeId, { requireIdle = false } = {}) {
     const file = dbPath(env);
     if (!existsSync(file)) return null;
     let db;
@@ -386,7 +393,7 @@ export default {
       if (isSide(p)) return null;
       const { project, name } = projectOf(row, p, new Map(q.projects.all().map((r) => [r.project_id, r])));
       const current = readThread(row, p, project, name, statusOf(row, q, env.now(), serverGone(file)), q, environmentId(file), Boolean(executable(env)));
-      if (current.reply !== "none" && helperWaiting(db, q, nativeId)) current.reply = "none";
+      if (current.reply !== "none" && helperWaiting(db, q, nativeId, requireIdle)) current.reply = "none";
       return current;
     } catch (error) {
       throw asAdapterError(error);

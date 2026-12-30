@@ -269,6 +269,124 @@ test("prior and nested helpers are not a new direct child and hiding the notice 
   assert.equal(p.sent().length, 1);
 });
 
+async function prepareTask(reply, answers = () => true, extra = []) {
+  const w = await start([newest, ...extra], {confirm: answers}, reply), {p} = w;
+  p.press("layout", "agents"); p.press("mapBrief");
+  assert.ok(p.press("mapPrepare", newest.id));
+  assert.ok(p.find(".reply textarea"));
+  return w;
+}
+
+test("cut and paste keeps the helper confirmation, even when the empty input event fires", async () => {
+  const prompts = [], {p} = await prepareTask(undefined, value => { prompts.push(value); return false; });
+  const original = p.find(".reply textarea").value;
+  p.type(".reply textarea", "");
+  p.type(".reply textarea", original);
+  p.submit(".reply"); await settle();
+  assert.deepEqual(p.sent(), []);
+  assert.equal(prompts.length, 1);
+  assert.ok(prompts[0].includes(original));
+});
+
+test("cutting the request cannot quietly rebase the draft on a different question", async () => {
+  const prompts = [], w = await prepareTask(undefined, value => !!prompts.push(value)), {p} = w;
+  const original = p.find(".reply textarea").value;
+  p.type(".reply textarea", "");
+  w.rows[0] = {...newest, lastText:"¿Cambio la tipografía?"};
+  await p.poll();
+  p.type(".reply textarea", original);
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 0);
+  assert.deepEqual(prompts, []);
+  assert.ok(p.find(".review-note"));
+});
+
+test("a missing receipt after reload cannot turn into a second send", async () => {
+  const session = storage();
+  const {p} = await start([newest], {session, confirm: () => true}, {status:200});
+  p.press("layout","agents"); p.press("mapBrief"); p.press("mapPrepare",newest.id);
+  p.submit(".reply"); await settle();
+  const [first] = p.sent();
+  const {p:q} = await start([newest], {session}, {status:404, json:{error:"unknown_attempt"}});
+  q.press("mapOpen", newest.id);
+  assert.equal(q.find(".reply .send").textContent, "Comprobar envío");
+  q.submit(".reply"); await settle();
+  q.submit(".reply"); await settle();
+  assert.deepEqual(q.sent(), []);
+  assert.deepEqual(q.calls.filter(([url]) => url === "api/receipt"), [["api/receipt", {
+    id:first.id, attempt:first.attempt, rev:first.rev, run:first.run,
+  }]]);
+  assert.ok(!q.find(".reply .send"));
+  assert.equal(q.find(".reply textarea").value, first.text);
+});
+
+test("new helper requests recheck the family and target at submit even if the parent's revision is unchanged", async () => {
+  for (const change of ["child", "count", "queue", "orphan"]) {
+    const prompts = [], w = await prepareTask(undefined, value => !!prompts.push(value)), {p} = w;
+    const before = w.state().sessions[0].rev;
+    if (change === "child") w.rows.push({ ...child, parentId:newest.id });
+    if (change === "count") w.rows[0] = {...newest, place:{ ...newest.place, activeHelpers:1 }};
+    if (change === "queue") w.rows[0] = {...newest, queued:true};
+    if (change === "orphan") w.rows[0] = {...newest, parentId:"t3:missing"};
+    await p.poll();
+    assert.equal(w.state().sessions[0].rev, before);
+    assert.ok(p.find(".reply textarea").value.includes("delegate_task"));
+    // Simulate pressing Enter or a submit event from the previous render.
+    p.submit(".reply"); await settle();
+    assert.equal(p.sent().length, 0, change);
+    assert.deepEqual(prompts, []);
+    assert.ok(p.find(".reply .send").hasAttribute("disabled"));
+  }
+});
+
+test("an older request notice does not remain alongside a new unknown delivery", async () => {
+  const reply = {json: {result:"delivered"}}, w = await prepareTask(reply), {p} = w;
+  p.submit(".reply"); await settle();
+  assert.ok(p.find(".agent-receipt"));
+  w.rows[0] = {...newest, lastText:"¿Cambio el tamaño de letra?"}; await p.poll();
+  p.type(".reply textarea","Voy a revisarlo.");
+  delete reply.json;
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 2);
+  assert.ok(!p.find(".agent-receipt"));
+  assert.match(p.find(".card").textContent, /comprueba|sabe|confirmar/i);
+});
+
+test("checking an unknown delegation only reads the original receipt, including after a child appears", async () => {
+  const reply = {status:200}, w = await prepareTask(reply), {p} = w;
+  p.submit(".reply"); await settle();
+  const [first] = p.sent();
+  assert.equal(first.requireIdle, true);
+  w.rows.push({ ...child, parentId:newest.id }); await p.poll();
+  reply.json = {result:"delivered"};
+  p.submit(".reply"); await settle();
+  assert.equal(p.sent().length, 1);
+  assert.deepEqual(p.calls.filter(([url]) => url === "api/receipt"), [["api/receipt", {
+    id:first.id, attempt:first.attempt, rev:first.rev, run:first.run,
+  }]]);
+  assert.ok(!p.find(".agent-receipt"));
+  assert.match(p.find(".detail").textContent, /Resize photos/);
+});
+
+test("a closed worker with stale activity stays out of the team and its child cannot acknowledge a direct request", async () => {
+  const stale = {...child, closed:true, parentId:newest.id};
+  const w = await prepareTask(), {p} = w;
+  p.submit(".reply"); await settle();
+  w.rows = [{...newest, place:{ ...newest.place, activeHelpers:1 }}, stale];
+  await p.poll();
+  p.press("layout","agents");
+  assert.ok(!p.find(".agent-worker"));
+  assert.ok(p.find(".agent-unnamed"));
+  assert.match(p.act("layout","agents").textContent, /1/);
+  assert.ok(p.find(".agent-receipt"));
+  w.rows[1] = { ...stale, state:"waiting_permission" };
+  w.rows.push({...nested, state:"working"});
+  await p.poll();
+  assert.ok(p.find(".agent-receipt"), "a grandchild cannot become a direct child");
+  assert.match(p.find(".agent-worker").textContent,/Check contrast/);
+  assert.equal(p.sent().length, 1);
+});
+
 test("when a whole folder disappears the old selection does not silently become another recipient", async () => {
   const w = await start(), {p} = w;
   p.press("mapFolder", w.state().sessions.find(s => s.id === third.id).nav.folderKey);

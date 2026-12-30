@@ -535,6 +535,44 @@ test("a helper that asks after the page refresh blocks even simultaneous submiss
   assert.equal(calls[0][2].input, "Yes");
 });
 
+test("a T3 delegation rechecks idle descendants in the last SQLite snapshot before invoking the CLI", async t => {
+  const {env, db, insert, run, thread, read, calls} = nightly(t);
+  run("parent", 1, "completed");
+  const deck = createWaitdeck({env, adapters:[t3], allowReplies:true});
+  const {origin} = new URL(await deck.listen(0));
+  t.after(() => deck.server.close());
+  const headers = {origin, Authorization: "Bearer " + deck.token, "content-type":"application/json"};
+  const shown = await (await fetch(origin + "/api/state", {headers})).json();
+  const s = shown.sessions[0];
+  const text = "Use delegate_task once to review this poster.";
+  const submit = (attempt = crypto.randomUUID(), requireIdle = true) => fetch(origin + "/api/send", {method:"POST", headers,
+    body: JSON.stringify({id:s.id, rev:s.rev, run:shown.run, text, attempt, requireIdle})});
+  const link = parentThreadId => ({lineage:{relationshipToParent:"subagent",parentThreadId}});
+  thread(CHILD, link(ROOT)); run("first",1,"completed",{},CHILD);
+  thread("nested", link(CHILD)); run("second",1,"running",{},"nested");
+  assert.equal((await read()).reply, "now", "normal replies keep their policy");
+  const blocked = async () => {
+    const response = await submit();
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).detail, "not_sent");
+    assert.equal(calls.length, 0);
+  };
+  await blocked();
+  db.exec("UPDATE " + P + "runs SET status='queued' WHERE run_id='second'");
+  await blocked();
+  db.exec("UPDATE " + P + "runs SET status='completed' WHERE run_id='second'");
+  insert(P+"subagents", CHILD, "running", END);
+  await blocked();
+  db.exec("UPDATE " + P + "subagents SET status='completed'");
+  const attempt = crypto.randomUUID();
+  const pair = await Promise.all([submit(attempt),submit(attempt)]);
+  for (const res of pair) assert.equal((await res.json()).result,"delivered");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2].input, text);
+  assert.equal((await submit(attempt,false)).status,409);
+  assert.equal(calls.length, 1);
+});
+
 test("only requests in the active helper tree count, including pending sign-in and secret cards", async t => {
   const {db, insert, run, thread, read, calls} = nightly(t);
   run("parent", 1, "completed");

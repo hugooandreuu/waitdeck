@@ -37,6 +37,8 @@ En **Subagentes → Preparar encargo** puedes probar y copiar los ejemplos sin e
 
 Waitdeck envía exactamente el texto visible al hilo principal. La plantilla pide al agente que use `delegate_task` una vez. Si quitas esa instrucción, el botón vuelve a decir **Enviar**. La petición de solo lectura forma parte del texto. Revisa los permisos en T3.
 
+Justo antes de pedir la delegación, Waitdeck vuelve a comprobar si el hilo y sus subagentes están libres. Si detecta trabajo en curso, conserva tu borrador. T3 aún podría recibir otro trabajo después de esa comprobación. Si se pierde la respuesta del servidor, **Comprobar envío** solo consulta el recibo del intento anterior. Si falta, comprueba el historial de T3 antes de decidir qué hacer.
+
 El aviso de entrega queda en esta pestaña hasta que se vea otro hijo directo, lo ocultes o recargues. Un hijo nuevo puede proceder de otro encargo. Comprueba el título y el resultado en el hilo principal. Una actividad sin nombre indica que T3 informa de trabajo adicional, sin identificar qué encargo es. Ante una cola o entrega incierta, comprueba el hilo original antes de volver a enviar.
 
 En [T3 Code 0.1.16](https://github.com/pingdotgg/t3code/blob/v0.1.16/docs/user/outside-agents.md), la herramienta de [delegación](https://github.com/pingdotgg/t3code/blob/v0.1.16/docs/user/subagents.md) requiere un agente dentro de T3. Waitdeck nunca inicia por su cuenta una conversación independiente para simular ese vínculo.

@@ -772,8 +772,8 @@
     if (!canReply(s) && !(native(s) && (text || busy || note))) return h("div.where", { k: "no" },
       h("p", null, doubt ? unknown(s) : s.reply && s.reply !== "none" ? disabledHint(s) : cliHint(s) || T.answerThere(app)),
       text && h("textarea", { readonly: true, "aria-label": T.draft, value: text }));
-    const ask = asksForHelper(s, text);
-    const hint = note ? note.text : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
+    const ask = asksForHelper(s, text), unavailable = !doubt && ask && !idleParent(s);
+    const hint = note ? note.text : unavailable ? T.explorer.noneReady : doubt ? unknown(s) : !canReply(s) ? cliHint(s) || T.answerThere(app) : text.length >= MAX_REPLY ? T.tooLong : BLOCKED.has(s.state) && s.state === "waiting_permission" ? T.permissionElsewhere(app) : s.queued ? T.queuedUnsent : cliHint(s);
     return h("form.reply", { "data-act": "send", "data-id": s.id, k: "reply" },
       !doubt && own && S.draftRevs[s.id] !== sigOf(s) && h("p.review-note", { k: "older", role: "status" }, T.round.older),
       h("textarea", { k: text === own ? "own" : `try:${t.n}`, "data-act": "draft", "data-id": s.id, rows: "2", maxlength: String(MAX_REPLY), "aria-label": `${T.reply}: ${s.title}`, placeholder: s.reply === "queued" || s.state === "working" ? T.replyQueued : T.replyNow, readonly: busy || !!doubt, value: text }),
@@ -781,8 +781,8 @@
         !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), needsCheck(s) ? heldCopy(s) : button("cardAbsent", { "data-id": s.id }, T.round.absent)],
         terminalButton(s, !text.trim()),
-        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || !text.trim() }, busy ? T.sending : doubt ? T.round.askAgain : ask ? T.explorer.ask : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)),
-      S.review.has(s.id) && !doubt && !busy && h("p.review-note", { role: "status" }, ask ? T.explorer.beforeAsk : T.review.draft));
+        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || unavailable || !text.trim() }, busy ? T.sending : doubt ? (t.requireIdle ? T.stopClient.check : T.round.askAgain) : ask ? T.explorer.ask : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)),
+      S.review.has(s.id) && !!text && !unavailable && !doubt && !busy && h("p.review-note", { role: "status" }, ask ? T.explorer.beforeAsk : T.review.draft));
   }
 
   // What was written in a round about questions that are no longer asked: without a round to show it, it is here.
@@ -1332,10 +1332,11 @@
   // The questions of a card, loose, with the way into the round from that session.
   // Only an open parent, with a single unambiguous question and no other work
   // in progress. Never reuse a previous draft, attempt, or retry permission.
-  const canPrepare = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
+  const idleParent = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
     s.harness === "t3" && !s.parentId && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
     !s.activeHelpers && !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
-    !s.closed && !s.queued && s.reply === "now" && canReply(s) && !S.attempts[s.id] &&
+    !s.closed && !s.queued && s.reply === "now" && canReply(s);
+  const canPrepare = s => idleParent(s) && !S.attempts[s.id] &&
     !S.absent.has(s.id) && !S.sending.has(s.id) && !S.drafts.get(s.id) && !handled(s) && !pendingWriting(S.said[s.id]);
   const inboxReady = s => canPrepare(s) && S.open.has(s.id);
   function pendingWriting(rec) {
@@ -2013,9 +2014,16 @@
     // What was changed after it went out did not go with it.
     if (rec?.sig === t.rev && ownText({ id, sig: rec.sig, all: arr(rec.asks), asks: arr(rec.asks).filter((q) => !rec.a[q.id]?.used), lang: rec.lang }) === t.text) { rec.how = how; keepSaid(); }
   }
-  function setDraft(id, text) {
-    if (!text) { delete S.draftRevs[id]; S.guided.delete(id); S.review.delete(id); }
-    else if (!S.drafts.get(id)) S.draftRevs[id] = sigOf(sessionOf(id) ?? {});
+  function setDraft(id, text, editing = false) {
+    if (!text) {
+      // Cutting before pasting is still editing the same review. Clearing
+      // the box after delivery, on the other hand, ends that review.
+      if (!editing || !S.review.has(id)) {
+        delete S.draftRevs[id]; S.guided.delete(id); S.review.delete(id);
+      }
+    } else if (!S.drafts.get(id)) {
+      S.draftRevs[id] ??= sigOf(sessionOf(id) ?? {});
+    }
     text ? S.drafts.set(id, text) : S.drafts.delete(id);
     keepDrafts();
   }
@@ -2098,8 +2106,8 @@
   // it is in doubt, and only a clear one takes the doubt away. `rev` = the moment of the session it answers, and it stays the
   // same however many times it is asked. A try that cannot be noted down does not go out: a reload would forget it.
   // -> "sent" | "queued" | "token" | "forbidden" | "changed" | "unknown" | "unsupported" | "unkept" | "failed"
-  async function post(id, text, rev, round) {
-    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round, cli: native(sessionOf(id)), over: S.absent.get(id) }, before = t.doubt;
+  async function post(id, text, rev, round, requireIdle) {
+    const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round, requireIdle, cli: native(sessionOf(id)), over: S.absent.get(id) }, before = t.doubt;
     const settle = (doubt) => { if (!doubt) return forgetAttempt(id), true; t.doubt = doubt; return temp.keep("attempts", S.attempts); };
     if (!settle(before ?? "retry")) {
       if (before) t.doubt = before; else delete S.attempts[id];
@@ -2110,8 +2118,12 @@
     try {
       const headers = { "Content-Type": "application/json", Authorization: `Bearer ${S.token ?? ""}` };
       if (t.cli) headers.Prefer = "respond-async";
-      const body = JSON.stringify({ id, text: t.text, attempt: t.n, rev: t.rev, run: t.run ?? undefined, over: t.over });
-      let r = await fetch("api/send", { method: "POST", headers, body, signal: AbortSignal.timeout(60_000) });
+      // A lost response to a delegation may only be looked up, never sent a second time.
+      const check = t.requireIdle && before;
+      const body = JSON.stringify({ id, attempt: t.n, rev: t.rev, run: t.run ?? undefined,
+        ...(!check && { text: t.text, over: t.over, requireIdle: t.requireIdle }) });
+      let r = await fetch(check ? "api/receipt" : "api/send", { method: "POST", headers, body, signal: AbortSignal.timeout(60_000) });
+      if (check && !r.ok && r.status !== 409) { settle("check"); return "unknown"; }
       if (t.cli && r.status === 202) {
         await r.json();
         r = await receipt(id, t);
@@ -2156,18 +2168,20 @@
     }
     const note = (t, bad) => S.notes.set(id, { text: t, bad, mark: mark(s), t: Date.now() });
     if (demoMode()) { note(T.sendDemo); return render(); }
+    const request = !t && asksForHelper(s, text);
+    if (request && !idleParent(s)) return;
     const rev = quick?.rev ?? t?.rev ?? sigOf(s);
     if (!t && (quick ? rev !== sigOf(s) : !reviewedDraft(s, "send"))) return;
     if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), WaitdeckExplorer.path(s, true), "", text].join("\n"))) return;
     if (!checkResume(s)) return;
-    const request = asksForHelper(s, text) && { run: S.data.run, before: new Set(s.children.map(c => c.id)) };
+    const baseline = request && { run: S.data.run, before: new Set(s.children.map(c => c.id)) };
+    S.requests.delete(id);
     S.sending.add(id); S.notes.delete(id); render();
-    const got = await post(id, text, rev), ok = got === "sent" || got === "queued";
+    const got = await post(id, text, rev, undefined, request || undefined), ok = got === "sent" || got === "queued";
     S.sending.delete(id);
     if (ok) {
       // Receipt for the message only. Never count it as a helper or use it to authorize a retry.
-      if (request && got === "sent") S.requests.set(id, request);
-      else S.requests.delete(id);
+      if (baseline && got === "sent") S.requests.set(id, baseline);
       arrivedFromCard(id, t ?? { text, rev }, got);
       note(got === "queued" ? T.queuedOk(cut(text, 90)) : T.sent(cut(text, 90)));
     } else note(got === "unknown" ? unknown(s) : sendTrouble(got, appName(s.harness)), true);
@@ -2570,7 +2584,7 @@
     if (act === "lessonText" && inLesson()) { first.edit(ev.target.value); render(); }
     else if (act === "mapSample") { S.map.samples[ev.target.dataset.v] = ev.target.value; S.map.copied = null; render(); }
     else if (act === "search") setFilter({ q: ev.target.value });
-    else if (act === "draft") { setDraft(id, ev.target.value); if (!S.sending.has(id)) S.notes.delete(id); render(); }
+    else if (act === "draft") { setDraft(id, ev.target.value, true); if (!S.sending.has(id)) S.notes.delete(id); render(); }
     else if (act === "answer") {
       const { R, e, ask } = here(), a = answerOf(e, ask);
       reopenCopy(e);
@@ -2667,7 +2681,7 @@
     if (first && data.demo) fromSampleMap();
     for (const [id, req] of S.requests) {
       const s = sessionOf(id);
-      if (!s || s.closed || req.run !== data.run || s.children.some(c => !c.parentId && !req.before.has(c.id))) S.requests.delete(id);
+      if (!s || s.closed || req.run !== data.run || s.children.some(c => !c.parentId && !c.indirect && !req.before.has(c.id))) S.requests.delete(id);
     }
     if (S.terminalDraft && S.terminalDraft.key !== data.terminalKey) delete S.terminalDraft;
     if (first && !demoMode()) for (const [id, t] of Object.entries(S.attempts)) {
