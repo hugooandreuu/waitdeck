@@ -30,15 +30,47 @@ function rootOf(session, byId) {
   return top;
 }
 
+/** One spelling for a folder, to compare it. Only the opaque key reaches the map. */
+function folderKey(cwd) {
+  if (!cwd || typeof cwd !== "string") return "";
+  const path = cwd.replaceAll("\\", "/").replace(/(?<=.)\/+$/, "");
+  return /^(?:[a-z]:|\/\/)/i.test(path) ? path.toLowerCase() : path;
+}
+
+/**
+ * Where a session of Claude Code or Codex goes: with the T3 Code project that works in that very folder, if there is only one.
+ * Otherwise on its own, under the name of the folder: two folders with the same name are not taken for one.
+ */
+export function projectFinder(sessions, identify = s => s.place?.projectId) {
+  const known = new Map();
+  for (const s of sessions) {
+    const key = folderKey(s.cwd), id = identify(s);
+    if (!key || !id) continue;
+    if (!known.has(key)) known.set(key, new Map());
+    known.get(key).set(id, s.place.projectName ?? s.project);
+  }
+  return (s) => {
+    const key = folderKey(s.cwd), there = known.get(key);
+    if (there?.size === 1) return [...there][0];
+    return [`dir:${createHash("sha256").update(key).digest("base64url").slice(0, 16)}`, key ? s.project : ""];
+  };
+}
+
 // Labels for the explorer only. Account, run and environment fields stay off the page.
 const branchKey = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("base64url").slice(0, 20);
-function navigation(place, fallback) {
+const projectKey = s => s.place?.projectId && branchKey(s.place.environmentId, s.place.projectId);
+function navigation(s, elsewhere) {
+  const {place, project: fallback} = s;
+  if (!place && (s.harness === "claude" || s.harness === "codex") && s.cwd) {
+    const [key, project] = elsewhere(s);
+    return {project, key, folder:"", folderKey:""};
+  }
   const project = typeof place?.projectName === "string" && place.projectName.trim();
   const folder = typeof place?.groupName === "string" && place.groupName.trim() || "";
-  if (!project && !folder) return null;
-  const key = branchKey(place.environmentId, place.projectId || project || fallback);
+  if (!project && !folder && !place?.projectId && !place?.groupId) return null;
+  const key = projectKey(s) || branchKey(place.environmentId, folderKey(s.cwd), project || fallback);
   return { project: project || (folder ? "" : fallback), key, folder,
-    folderKey: folder ? branchKey(key, place.groupId || folder) : "" };
+    folderKey: place.groupId || folder ? branchKey(key, place.groupId || folder) : "" };
 }
 
 export function buildState({ sessions, adapters, version, run = null, demo, repliesEnabled, now }) {
@@ -51,14 +83,14 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
     if (root === s || rootOf(root, byId) !== root) tops.push(s);
     else helpers.set(root.id, [...(helpers.get(root.id) ?? []), s]);
   }
-  const advice = readAdvice(sessions, now);
+  const advice = readAdvice(sessions, now), elsewhere = projectFinder(sessions, projectKey);
   return {
     version, run, demo, repliesEnabled, adapters,
     generatedAt: new Date(now).toISOString(),
     sessions: tops.map(({ edits, moment, place, modelId, effort, ...s }) => {
       const mine = (helpers.get(s.id) ?? []).filter((c) => !(c.closed && BLOCKED.has(c.state))); // a closed one waits for nobody
       const family = new Set(mine.map(c => c.id));
-      const nav = navigation(place, s.project);
+      const nav = navigation({ ...s, place }, elsewhere);
       // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
       const stuck = waitingOn(s, mine);
       const own = readUrgency({ ...s, edits }, now);

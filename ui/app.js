@@ -336,7 +336,7 @@
       return { s, r, b: answered ? "answered" : b, answered, resume };
     }).sort(byUrgency);
     const candidates = all.filter(({ s }) => inScope(s));
-    const groups = S.map.scope && WaitdeckExplorer.projects(all, candidates, T);
+    const groups = S.map.scope && WaitdeckExplorer.projects(candidates, T);
     const selected = groups && WaitdeckExplorer.scope(groups, S.map);
     const near = selected?.items ?? candidates;
     const shown = near.filter((x) => S.filter === "all" || x.b === S.filter || (S.filter === "done" && x.b === "closed") || S.kept.has(x.s.id));
@@ -969,7 +969,7 @@
   // The language to answer in. A long answer reaches the page cut to its start, which may be all code: its questions were read whole.
   const spokenIn = (s) => langOf(s.lastText) ?? langOf(arr(s.asks).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]).join("\n"));
   function strip({ s, r }) {
-    return { id: s.id, sig: sigOf(s), asks: openAsks(s), all: s.all ?? s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: s.project, branch: s.branch, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
+    return { id: s.id, sig: sigOf(s), asks: openAsks(s), all: s.all ?? s.asks, text: s.lastText, lang: spokenIn(s), title: s.title, project: WaitdeckExplorer.path(s), branch: s.branch, harness: s.harness, reply: s.reply, openUrl: s.openUrl, due: r.due, since: s.since, how: null };
   }
   const liveOf = (e) => view().near.find((x) => x.s.id === e.id);
   // null | "gone" | "working" | "new" | "moved"
@@ -1862,7 +1862,7 @@
       const demoBar = demoMode() && h("p.demo", { k: "demo" }, T.demo,
         lessonAvailable() && button("lesson", { class: "lesson-start", "data-v": "start" }, T.firstTask.name),
         (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
-      if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.nav) ? "map" : "list";
+      if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.harness === "t3" && x.s.nav) ? "map" : "list";
       const map = (v.all.length || S.map.focus || filtered()) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
         attention, canPrepare, helperStatus, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY,
@@ -2134,7 +2134,7 @@
     if (demoMode()) { note(T.sendDemo); return render(); }
     const rev = quick?.rev ?? t?.rev ?? sigOf(s);
     if (!t && (quick ? rev !== sigOf(s) : !reviewedDraft(s, "send"))) return;
-    if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), s.title, "", text].join("\n"))) return;
+    if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), WaitdeckExplorer.path(s, true), "", text].join("\n"))) return;
     if (!checkResume(s)) return;
     S.sending.add(id); S.notes.delete(id); render();
     const got = await post(id, text, rev), ok = got === "sent" || got === "queued";

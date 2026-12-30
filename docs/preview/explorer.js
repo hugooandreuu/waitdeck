@@ -9,25 +9,20 @@ globalThis.WaitdeckExplorer = (() => {
   const recent = x => Date.parse(x.r.since ?? x.s.since ?? x.s.lastActivityAt) || 0;
   const newest = (a, b) => recent(b) - recent(a);
   const numberOf = list => list.reduce((n, x) => n + x.s.asks.length, 0);
-  const path = (s, title = false) => [s.project, s.nav?.folder, title && s.title].filter(Boolean).join(" / ");
+  const path = (s, title = false) => [s.nav?.project ?? s.project, s.nav?.folder, title && s.title].filter(Boolean).join(" / ");
   const statusCount = list => list.filter(x => x.b === "waiting").length;
   const helpers = s => s.children.length || s.activeHelpers || 0;
   const countKids = list => list.reduce((n, x) => n + helpers(x.s), 0);
 
-  // Group by identity, not display name. A CLI knows only a directory name;
-  // associate it with a named project only if there is exactly one match.
-  function projects(all, list, T) {
-    const names = new Map(), groups = new Map();
-    for (const {s} of all) if (s.nav?.key && s.project) {
-      if (!names.has(s.project)) names.set(s.project, new Set());
-      names.get(s.project).add(s.nav.key);
-    }
+  // The server compares paths before any view filters. Labels alone cannot
+  // associate a local CLI session with a T3 project.
+  function projects(list, T) {
+    const groups = new Map();
     for (const x of list) {
-      const s = x.s, ids = names.get(s.project);
-      const key = s.nav?.key || (ids?.size === 1 ? ids.values().next().value : "local:" + s.project);
+      const s = x.s, key = s.nav?.key || "local:" + s.project;
       if (!groups.has(key)) groups.set(key, { key, name: s.project || T.noProject, items: [], folders: new Map() });
       const project = groups.get(key), folder = s.nav?.folderKey || "";
-      if (!project.folders.has(folder)) project.folders.set(folder, { key: folder, name: s.nav?.folder || T.explorer.loose, items: [] });
+      if (!project.folders.has(folder)) project.folders.set(folder, { key: folder, name: s.nav?.folder || (folder ? T.unknown : T.explorer.loose), items: [] });
       project.folders.get(folder).items.push(x);
       project.items.push(x);
     }
@@ -133,7 +128,7 @@ globalThis.WaitdeckExplorer = (() => {
     }
 
     function tree() {
-      const groups = v.groups || projects(v.all, list, T);
+      const groups = v.groups || projects(list, T);
       // First visit follows the latest question. Polling should never jerk a
       // person back to another folder while they are reading this one.
       const pick = (groups, key) => groups.find(g => g.key === key)
@@ -276,5 +271,5 @@ globalThis.WaitdeckExplorer = (() => {
     host.replaceChildren(svg);
   }
 
-  return { draw, scope, projects, connect, has: layout => layouts.has(layout) };
+  return { draw, scope, projects, connect, path, has: layout => layouts.has(layout) };
 })();

@@ -1,12 +1,11 @@
 // Turns the open threads into the small object the map draws: project, group, thread, and one line for each.
 // Only that line and the title leave the conversations: the line is a short piece of the last message, copied as it is.
-import { createHash } from "node:crypto";
 import { UUID } from "../adapters/util.js";
 import { readAsks } from "../core/asks.js";
 import { withoutCode } from "../core/urgency.js";
 import { observed, waitingOn } from "../core/observed.js";
 import { readAdvice } from "../core/advice.js";
-import { revisionOf } from "../state.js";
+import { projectFinder, revisionOf } from "../state.js";
 
 export const SCHEMA = 1;
 const HOUR = 3_600_000;
@@ -110,32 +109,6 @@ const RANK = ["permission", "input", "asks", "quota", "cut", "unseen", "queueHel
 function link(environmentId, threadId) {
   const part = (id) => encodeURIComponent(id).replace(/[.!~*'()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return environmentId ? `https://app.t3.codes/threads/${part(environmentId)}/${part(threadId)}` : null;
-}
-
-/** One spelling for a folder, to compare it. It never leaves this file. */
-function folderKey(cwd) {
-  if (!cwd) return "";
-  const path = cwd.replaceAll("\\", "/").replace(/(?<=.)\/+$/, "");
-  return /^(?:[a-z]:|\/\/)/i.test(path) ? path.toLowerCase() : path;
-}
-
-/**
- * Where a session of Claude Code or Codex goes: with the T3 Code project that works in that very folder, if there is only one.
- * Otherwise on its own, under the name of the folder: two folders with the same name are not taken for one.
- */
-function projectFinder(sessions) {
-  const known = new Map();
-  for (const s of sessions) {
-    const key = folderKey(s.cwd), id = s.place?.projectId;
-    if (!key || !id) continue;
-    if (!known.has(key)) known.set(key, new Map());
-    known.get(key).set(id, s.place.projectName ?? s.project);
-  }
-  return (s) => {
-    const key = folderKey(s.cwd), there = known.get(key);
-    if (there?.size === 1) return [...there][0];
-    return [`dir:${createHash("sha256").update(key).digest("base64url").slice(0, 16)}`, key ? s.project : ""];
-  };
 }
 
 export function buildMap({ sessions, now, names = {}, error = null, canResume = false }) {

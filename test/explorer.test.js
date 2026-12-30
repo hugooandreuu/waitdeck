@@ -374,3 +374,54 @@ test("after answering a focused thread the summary cannot restart it to answer o
   assert.ok(!p.act("round"));
   assert.deepEqual(p.sent(), []);
 });
+
+test("the inbox uses the same exact, unambiguous directory rule as the standalone map", async () => {
+  const place = {...newest, cwd:"D:\\Alpha\\Studio"};
+  const cli = (name, cwd, project = "Studio") => ({
+    ...third, harness:"codex", id:"codex:"+name, nativeId:name, title:name, place:undefined, project, cwd, reply:"none",
+  });
+  const same = cli("same","d:/alpha/studio/","studio-cli"), other = cli("other","D:/Beta/Studio"), another = cli("another","/site/Studio");
+  const w = await start([place, same, other, another]), {p} = w;
+  const nav = () => w.state().sessions.map(s => s.nav);
+  const [a,b,c,d] = nav();
+  assert.equal(b?.key, a.key);
+  assert.equal(b.project, "Studio");
+  assert.equal(new Set([a.key,c.key,d.key]).size, 3);
+  assert.doesNotMatch(JSON.stringify(nav()), /alpha|beta|site/i);
+  assert.equal(p.doc.body.querySelectorAll("button[data-act=mapProject]").length, 3);
+  p.press("mapProject", a.key);
+  p.press("layout","questions");
+  assert.deepEqual(ids(p), [place.id,same.id]);
+  w.rows.push({...older, cwd:place.cwd});
+  await p.poll();
+  assert.deepEqual(ids(p), [place.id]);
+  const [aa,bb,,,ee] = nav();
+  assert.notEqual(bb.key,aa.key);
+  assert.notEqual(bb.key,ee.key);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("identically titled destinations show their folders in the round and guided confirmation", async () => {
+  const approved = [], {p} = await start([newest, {...third,title:newest.title}], { confirm: question => { approved.push(question); return false; } });
+  p.press("layout","questions"); p.press("round");
+  assert.match(p.find(".who-sub").textContent, /Studio \/ Shows/);
+  assert.match(p.find(".track").textContent, /Studio \/ Books/);
+  p.press("leave"); p.press("layout", "agents"); p.press("mapBrief");
+  p.press("mapPrepare", newest.id);
+  p.key("Enter");
+  await settle();
+  assert.match(approved[0], /Studio \/ Shows \/ Workshop/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("unnamed T3 groups keep distinct identities, separate from threads without a folder", async () => {
+  const group = (s, id) => ({...s, place: {...s.place, groupName: null, groupId:id}});
+  const w = await start([group(newest,"secret-a"), group(third,"secret-b"), group(root,null)]), {p} = w;
+  const [a,b,c] = w.state().sessions.map(s => s.nav);
+  assert.equal(new Set([a.folderKey,b.folderKey,c.folderKey]).size, 3);
+  assert.doesNotMatch(JSON.stringify([a,b,c]), /secret-/);
+  assert.equal(p.doc.body.querySelectorAll("button[data-act=mapFolder]").length, 3);
+  p.press("mapFolder",b.folderKey);
+  assert.deepEqual(ids(p), [third.id]);
+  assert.deepEqual(p.sent(), []);
+});
