@@ -27,8 +27,15 @@ test("the downloaded practice uses a real file for home and startup, not a direc
     };
     vm.runInNewContext(read("docs/preview/nav.js"), world);
     const home = protocol === "file:" ? "../index.html" : "../";
-    assert.deepEqual(links, [home, "index.html", "map.html", home + "#start"]);
+    assert.deepEqual(links, [home, "index.html", "map.html",
+      ...(protocol === "https:" ? ["../connect/index.html"] : []), home + "#start"]);
   }
+});
+
+test("the public site links directly to the separate browser client without a pairing token", () => {
+  assert.ok(read("docs/index.html").includes('<a href="connect/index.html" data-web>'+en.web.connect+'</a>'));
+  assert.match(read("docs/site.js"),/\.web\.connect/);
+  assert.ok(existsSync(new URL("../docs/connect/index.html",import.meta.url)));
 });
 
 test("the first command opens the choice of profiles and practice instead of reading all chats", () => {

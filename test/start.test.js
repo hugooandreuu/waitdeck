@@ -79,6 +79,21 @@ test("each explicit permission starts only the chosen local source", async t => 
   for (const s of [claude, codex]) assert.ok(!s.sessions.length && s.repliesEnabled);
 });
 
+if (process.platform === "win32") test("opening just the launcher inside a zip explains extraction before invoking Node", async t => {
+  const f = isolated(t);
+  const { copyFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const folder = f.mkdir("Waitdeck (copy) & 1.zip.tmp");
+  copyFileSync(new URL("../Start-Waitdeck.cmd", import.meta.url), join(folder,"Start-Waitdeck.cmd"));
+  const r = spawnSync(process.env.ComSpec, ["/D", "/C", "Start-Waitdeck.cmd"],
+    { windowsHide: true, cwd: folder, env: f.env, input: "\r\n", encoding:"utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /Extract all/);
+  assert.match(r.stdout, /Extraer todo/);
+  assert.doesNotMatch(r.stdout+r.stderr, /MODULE_NOT_FOUND|Cannot find module/);
+});
+
 if (process.platform === "win32") test("the Windows launcher ignores arguments, finds Node on PATH and exits on 0", async t => {
   const f = isolated(t);
   const file = new URL("../Start-Waitdeck.cmd", import.meta.url);

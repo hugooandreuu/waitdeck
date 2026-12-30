@@ -1,6 +1,19 @@
 # Security
 
-Waitdeck reads the conversations you have with your coding agents, so it is built to keep them on your computer.
+## Waitdeck Web
+
+The static browser client under `docs/connect/` uses T3's [pairing flow](https://t3.codes/docs/remote-access) and [environment protocol](https://github.com/pingdotgg/t3code/blob/6cb74ac95b9c29376ae74e82d936e865f3854882/packages/contracts/src/orchestrationV2.ts). It needs a running, compatible T3. It does not start a Waitdeck server or open local databases.
+
+- Use a trusted site or build a self-contained file from a reviewed checkout with `node scripts/web.mjs Waitdeck-Web.html`. The website serves the client scripts and translations. Anyone able to change those scripts could access the pairing link and chats. Keep the link private. Never put it in a ticket, URL shared with others or message.
+- Pairing is manual. Check the destination before connecting. Supported destinations are loopback with an explicit port and HTTPS on supported T3 or Tailscale subdomains. A private IPv4 HTTP link can be used on the same machine only after confirming the displayed substitution with loopback. There is no network scan or relay. Browsers can [require permission for local network access](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access). Keep T3 network sharing off unless you need it.
+- The client requests `orchestration:read` and only requests `orchestration:operate` when you opt in. These permissions apply to the **environment**, including projects outside the current view. The client lists thread summaries, loads recent history on selection and follows an active reply over a dedicated read stream where supported. T3 can include tool data in that response. The page renders conversation text without executing markup or fetching attachments.
+- Replies use T3's existing project, model and permissions. Operate access is broader than sending a message. The client restricts replies to eligible main threads and never answers approval requests. It rechecks access and the target before submitting. Other clients can still change a thread between that check and the command. A confirmation means T3 returned the exact user message in the thread. Execution may be queued.
+- Pairing material, chat text and drafts are held in memory. IndexedDB stores an opaque digest per attempted turn and a random claim identifier. This guard is scoped to the current browser storage, separate from the CLI. Keep storage intact after an uncertain send. Verify it in T3, especially when using different profiles, devices or clients. No automatic resend occurs.
+- Disconnecting clears the page. It does not stop work already started or revoke a T3 session. Revoke **Waitdeck Web** in **Settings → Sharing & access** in T3. The web client has no account, automatic reconnection after reload or analytics.
+
+## Local command-line app
+
+The local app reads the conversations you have with your coding agents on your computer.
 
 - Waitdeck listens on `127.0.0.1` only. It has no telemetry or update check. Agent programs can contact their providers using their existing accounts, settings and quota.
 - **Starting a T3 thread** requires `--t3-only --allow-replies --allow-subagents` or menu choice 6 with `OK`. The browser can then start work under the configured T3 profile, project permissions and quota. Protect the local URL and browser session. Editing a prompt to request read-only behavior cannot enforce permissions. Verify T3’s defaults first, including its worktree policy. Waitdeck never changes those settings. A message to a parent agent can also ask it to delegate under the normal reply permission.
