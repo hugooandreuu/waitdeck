@@ -76,7 +76,7 @@ globalThis.WaitdeckExplorer = (() => {
 
   // This screen has no reply form. Preparing it, reviewing it and starting
   // a thread are distinct actions. It never writes to the clipboard.
-  function workerPage({job, T, h, button, valid, issue, linked, canUse, native}) {
+  function workerPage({job, T, h, button, fold, valid, issue, linked, canUse, native}) {
     const w = T.worker, s = job.from, result = job.result;
     const confirming = !!job.confirmation, busy = !!job.busy;
     const close = button("workerClose", {class:"worker-back",disabled:job.busy === "start"},
@@ -86,13 +86,23 @@ globalThis.WaitdeckExplorer = (() => {
       h("span",{dir:"auto"},[x.path,x.branch,x.model,x.ambiguous && x.id].filter(Boolean).join(" · ")));
     const pane = (...parts) => h("main.worker-pane",{k:"worker", "aria-labelledby":"workerTitle"},
       h("div.worker-bar",null,close,h("span",null,job.demo ? T.firstTask.badge : "T3 Code")), parts);
-    if (!s) return pane(heading(w.pick),
-      !job.options.length ? h("p", {role:"status"},w.empty) : h("div.worker-picker",null,
-        job.options.map(x => button("workerPick",{k:x.id,"data-id":x.id,disabled:!canUse(x)},name(x),
-          h("span",{"aria-hidden":"true"},"→")))));
+    if (!s) {
+      const words = fold(job.query).split(/\s+/).filter(Boolean);
+      const choices = !words.length ? job.options : job.options.filter(x => {
+        const label = fold([x.title,x.path,x.branch,x.model,x.ambiguous && x.id].filter(Boolean).join(" "));
+        return words.every(w => label.includes(w));
+      });
+      return pane(heading(w.pick),
+        job.options.length>6 && h("input.worker-filter",{type:"search","data-act":"workerFilter",
+          placeholder:T.search,"aria-label":T.search,value:job.query ?? "",autocomplete:"off",spellcheck:"false"}),
+        !choices.length ? h("p", {role:"status"},job.options.length ? T.noMatch : w.empty) : h("div.worker-picker",null,
+          choices.map(x => button("workerPick",{k:x.id,"data-id":x.id,disabled:!canUse(x)},name(x),
+            h("span",{"aria-hidden":"true"},"→")))));
+    }
     const scope = h("div.worker-location",null,name(s),s.root && h("div.worker-root",null,w.root," · ",h("code",{dir:"ltr"},s.root)));
-    if (result) return pane(heading(linked ? w.linked : w[result]),scope,
-      job.confirmation.tag && h("code.worker-tag",null,job.confirmation.tag),linked,
+    const outcome = result==="done" && Date.now()-job.confirmation.shown > 15000 ? "check" : result;
+    if (outcome) return pane(heading(linked ? w.linked : w[outcome]),scope,
+      outcome !== "stale" && job.confirmation.tag && h("code.worker-tag",null,job.confirmation.tag),linked,
       h("div.worker-actions",null,button("workerClose",{class:"send"},T.explorer.agents)));
     const stale = !valid || job.stale;
     const warning = stale ? w.stale : issue;

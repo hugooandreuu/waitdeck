@@ -199,3 +199,42 @@ test("context stays private by default and the user can add the visible result w
   assert.deepEqual(copies,[]);
   assert.deepEqual(calls,[]);
 });
+
+test("a server refusal shows a stale destination, not a reference for a nonexistent task",async()=>{
+  const {p,calls}=await open({answer(){return {status:409,json:{error:"changed"}}}});
+  choose(p);await preview(p);
+  p.wait(600);p.press("workerStart");await settle();
+  assert.match(p.text(),/confirmación ha caducado/);
+  assert.ok(!p.text().includes(tag));
+  assert.equal(calls.length,2);
+  assert.ok(!p.act("workerStart"));
+});
+
+test("more than six candidates can be filtered inside the picker without saving the search",async()=>{
+  const {p,view,s,local,session}=await open();
+  for(let i=0;i<8;i++)view.sessions.push({...s,id:"t3:test-"+i,title:"Diseño Álamo "+i});
+  await p.poll();
+  p.press("layout","agents");p.press("workerNew");
+  p.type("[data-act=workerFilter]","alamo 3");
+  assert.equal(p.doc.body.querySelectorAll("[data-act=workerPick]").length,1);
+  assert.ok(p.press("workerPick","t3:test-3"));
+  assert.match(p.text(),/Álamo 3/);
+  p.key("Escape");
+  for(const store of [local,session]) for(const value of store.map.values()) assert.ok(!value.includes("alamo 3"));
+});
+
+test("the native alternative sends only the edited request to the original parent after explicit submission",async()=>{
+  const {p,calls,view}=await open();
+  choose(p);
+  p.type(editor,task);p.press("workerNative");
+  const field="[data-act=draft]";
+  const edited=p.find(field).value+"\nOnly read the file.";
+  p.type(field,edited);
+  assert.deepEqual(calls,[]);
+  p.submit("form.reply");await settle();
+  assert.deepEqual(calls.map(c=>c.path),["api/send"]);
+  assert.equal(calls[0].body.id,parent);
+  assert.equal(calls[0].body.run,view.run);
+  assert.equal(calls[0].body.text,edited);
+  assert.equal(calls[0].body.requireIdle,true);
+});

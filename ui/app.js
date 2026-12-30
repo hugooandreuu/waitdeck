@@ -356,7 +356,9 @@
   const button = (act, props, ...kids) => h("button", { type: "button", "data-act": act, ...props }, ...kids);
   const toApp = (s, cls = "") => { const u = appUrl(s.openUrl); return u && h("a", { href: u, target: /^http/.test(u) ? "_blank" : null, rel: "noopener noreferrer", class: cls }, T.openIn(appName(s.harness))); };
 
-  const mode = () => !demoMode() && S.data?.repliesEnabled === false && h("span.mode", null, T.readOnly);
+  const mode = () => !demoMode() && (S.data?.subagentsEnabled
+    ? h("span.mode", {title:T.worker.risk}, T.worker.menu)
+    : S.data?.repliesEnabled === false && h("span.mode", null, T.readOnly));
   // Older exports can mix bare project labels with CLI directory hashes.
   // Their label-only filter remains local to this page and is never restored.
   const keyedProjects = () => S.map.scope || S.data.sessions.every(s => s?.nav?.key) ||
@@ -1488,7 +1490,7 @@
     const linked = !j.demo && j.result && receipt?.status === "linked" && receipt.tag === j.confirmation.tag &&
       button("workerOpen",{"data-id":receipt.id,"data-v":s.id,"data-run":S.data.run,class:"worker-open"},T.explorer.open," →");
     if (j.from && !j.result && !j.busy && !sameWorker(j.from)) j.stale = true;
-    return WaitdeckExplorer.workerPage({job:j,T,h,button,canUse:sameWorker,linked,issue:workerIssue(j),valid:!j.confirmation ||
+    return WaitdeckExplorer.workerPage({job:j,T,h,button,fold,canUse:sameWorker,linked,issue:workerIssue(j),valid:!j.confirmation ||
       Date.now()-j.confirmation.at < 90_000,native:!j.demo && !!s && canPrepare(s)});
   }
   function showWorker(edit = false) {
@@ -1534,6 +1536,7 @@
     const r = await fetch("api/subagent/"+step,{method:"POST",
       headers:{Authorization:"Bearer "+S.token,"Content-Type":"application/json"},
       body:JSON.stringify(body),signal:AbortSignal.timeout(step==="prepare" ? 35000 : 95000)});
+    if (step === "start" && r.status === 409) return {result:"stale"};
     if (!r.ok) throw Error();
     return r.json();
   }
@@ -1568,7 +1571,7 @@
   async function launchWorker() {
     const j = worker, c = j?.confirmation;
     if (!c || !goodTask(j) || j.nativeOnly || Date.now()-c.shown < 400) return;
-    if (Date.now()-c.at >= 90_000) { j.stale=true; return render(); }
+    if (Date.now()-c.at >= 90_000) return render();
     j.busy="start";
     render();
     if (j.demo) j.result="simulated";
@@ -1577,6 +1580,7 @@
       try {
         const res = await workerPost("start",{run:j.run,ticket:c.ticket});
         if (res.result==="created" && res.tag===c.tag) j.result="done";
+        else if (res.result==="stale") j.result="stale";
       } catch { /* No fallback, parent message or retry after uncertainty. */ }
     }
     j.busy=null;
@@ -2951,7 +2955,10 @@
   document.addEventListener("submit", (ev) => { ev.preventDefault(); if (privateCopy) reviewSnapshot(); else send(ev.target.dataset.id); });
   document.addEventListener("input", (ev) => {
     const { act, id } = ev.target.dataset;
-    if (act === "workerText" && worker?.from && !worker.busy && !worker.confirmation) {
+    if (act === "workerFilter" && worker && !worker.from) {
+      worker.query=ev.target.value; render();
+    }
+    else if (act === "workerText" && worker?.from && !worker.busy && !worker.confirmation) {
       worker.text=ev.target.value; render();
     }
     else if (act === "lessonText" && inLesson()) { first.edit(ev.target.value); render(); }

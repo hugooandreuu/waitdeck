@@ -258,6 +258,8 @@
 .map-caption .worker-new:hover { background:var(--strip); }
 .worker-pane { max-width:760px; margin:auto; overflow-wrap:anywhere; padding-block:14px; }
 .worker-bar { justify-content:space-between; color:var(--soft); border-bottom:1px solid var(--rule); }
+.worker-filter { width:100%; min-height:44px; margin-bottom:12px; padding:6px 12px; font-size:16px; background:var(--strip); border:1px solid var(--rule); border-radius:6px; }
+.worker-filter::placeholder { color:var(--soft); }
 .worker-pane h1 { margin:22px 0 16px; font-size:clamp(21px,3vw,26px); line-height:1.28; font-weight:620; letter-spacing:-.02em; }
 #workerTitle:focus { outline:none; }
 .worker-picker button { display:flex; width:100%; align-items:center; gap:12px; text-align:start; justify-content:space-between; padding:14px 12px; border-bottom:1px solid var(--rule); }
