@@ -33,18 +33,21 @@ function quotaAt(windows, now) {
 }
 
 function fileEdits(changes, cwd, at) {
-  if (!at || !changes || typeof changes !== "object") return [];
-  const records = Array.isArray(changes) ? changes.map((item) => [item?.path, item]) : Object.entries(changes);
+  const records = Array.isArray(changes) ? changes.map((item) => [item?.path, item]) :
+    changes && typeof changes === "object" ? Object.entries(changes) : [];
+  // Keep incomplete records in the version log only. Otherwise a second
+  // edit with a missing path or timestamp leaves an old review current.
+  if (!records.length) return [{ path: null, at, body: null }];
   const edits = [];
   for (const [file, change] of records) {
     const path = editPath(change?.move_path || file, cwd);
-    if (!path) continue;
     const text = change?.content; // without it the size is not known, which is not the same as zero
     const lines = typeof text === "string" ? (text ? text.replace(/\r?\n$/, "").split("\n").length : 0) : null;
     const kind = typeof change?.type === "string" ? change.type.toLowerCase() : "";
     const counts = kind === "add" ? { added: lines, removed: 0 } : kind === "delete" ?
       { added: 0, removed: lines } : lineChanges(change?.unified_diff ?? change?.diff);
-    const body = typeof text === "string" || typeof (change?.unified_diff ?? change?.diff) === "string"
+    const diff = change?.unified_diff ?? change?.diff;
+    const body = typeof text === "string" || (typeof diff === "string" && diff.trim())
       ? JSON.stringify([file, change]) : null;
     edits.push({ path, at, ...counts, body });
   }
@@ -53,12 +56,13 @@ function fileEdits(changes, cwd, at) {
 
 function parseLog(head, tail, partial) {
   const data = { turns: [], firstRequest: "", lastText: "", compactions: 0, quota: null };
-  let turn, pending, talked = false;
+  let turn, pending, referenceText, talked = false;
   const open = (id, asked, startedAt, partial = false) => {
     turn = { id, asked: cut(asked, 1500), ref: globalThis.WaitdeckCoach.reference(asked), partial, startedAt,
       endedAt: null, state: "working", answer: "", commands: 0, searches: 0, subagents: 0, edits: [],
       questions: new Set(), failure: null };
     data.turns.push(turn);
+    referenceText = turn.ref ? asked : null;
     if (!partial) data.lastText = ""; // what was said before does not answer this request
     if (data.turns.length > 12) data.turns.shift();
   };
@@ -101,7 +105,7 @@ function parseLog(head, tail, partial) {
       }
       if (event === "token_count") data.quota = quotaWindows(p.rate_limits) ?? data.quota;
       if (historyOnly) continue;
-      if (turn && (row.type === "turn_context" || row.type === "token_usage_record")) {
+      if (turn?.state === "working" && (row.type === "turn_context" || row.type === "token_usage_record")) {
         turn.modelId = p.turn_id && p.turn_id !== turn.id ? null : p.model;
       }
 
@@ -111,7 +115,8 @@ function parseLog(head, tail, partial) {
           turn.endedAt = startedAt;
           turn.state = "cut";
         }
-        open(p.turn_id, pending ?? "", startedAt);
+        open(p.turn_id, pending?.text ?? "", startedAt);
+        if (pending?.id && pending.id !== turn.id) turn.ref = null;
         pending = null;
         data.activity = { code: "starting", detail: null };
         continue;
@@ -124,9 +129,11 @@ function parseLog(head, tail, partial) {
           if (!turn.asked) {
             turn.asked = cut(asked, 1500);
             turn.ref = globalThis.WaitdeckCoach.reference(asked);
-          }
+            referenceText = turn.ref ? asked : null;
+          } else if (turn.ref && referenceText !== asked) turn.ref = null;
+          if (p.turn_id && p.turn_id !== turn.id) turn.ref = null;
         } else {
-          pending = cut(asked, 20001);
+          pending = { id: p.turn_id, text: cut(asked, 20001) };
         }
       }
       if (DONE.has(event)) {
@@ -135,6 +142,9 @@ function parseLog(head, tail, partial) {
         const answer = cut(p.last_agent_message, MAX_ANSWER);
         if (answer && (!finished || finished === turn)) data.lastText = answer;
         if (finished) {
+          // A visible answer may be commentary or belong to an adjacent
+          // turn. Only an explicit, matching completion can be a report.
+          if (finished.state !== "working" || finished.id !== p.turn_id || !answer) finished.ref = null;
           finished.endedAt = iso(p.completed_at) ?? at;
           if (p.error) finished.failure = failureReason(p.error);
           finished.state = event === "turn_aborted" || p.error || finished.failure ? "cut" : "done";
@@ -228,13 +238,13 @@ function fromLog(log, titles, now) {
     lastText: data.lastText, closed: Boolean(title?.archived) || (!working && now - mtimeMs > STALE),
     turns: shownTurns(data.turns, { at: lastActivityAt }),
     activity: working ? data.activity ?? { code: "starting", detail: null } : null,
-    counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
+    counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.filter(e => e.path && e.at).map(e => e.path)).size,
       searches: latest?.searches ?? 0, subagents: latest?.subagents ?? 0 },
     reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
     editLog: data.turns.flatMap(t => t.edits.map(e => ({ ...e.log, number: numberOf(t) }))),
     reports: data.turns.filter(t => t.state === "done" && !t.partial && t.ref)
       .map(t => report(t.id, t.modelId, t.ref, t.answer, t.startedAt, t.endedAt, numberOf(t))).filter(Boolean),
-    edits: data.turns.flatMap(t => t.edits.map(({ modelId, log, ...edit }) => edit)),
+    edits: data.turns.flatMap(t => t.edits.filter(e => e.path && e.at).map(({ modelId, log, ...edit }) => edit)),
     compactions: data.compactions, quota: quotaAt(data.quota, now),
   });
 }

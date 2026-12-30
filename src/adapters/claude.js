@@ -141,9 +141,9 @@ function parseLog(head, tail, partial) {
         let activity = { code: "tool", detail: cleanToolName(name) };
         if (EDIT_TOOLS.has(name)) {
           const path = editPath(input?.file_path, data.cwd);
-          if (turn && path && at) {
-            const body = typeof input.content === "string" || typeof input.new_string === "string" ||
-              (Array.isArray(input.edits) && input.edits.length) ? JSON.stringify(input) : null;
+          if (turn) {
+            const body = typeof input?.content === "string" || typeof input?.new_string === "string" ||
+              (Array.isArray(input?.edits) && input.edits.length) ? JSON.stringify(input) : null;
             turn.edits.push({ id: block.id, modelId: message.model, path, at, added: null, removed: null,
               log: change(turn.id, message.model, path, body, at) });
           }
@@ -235,13 +235,13 @@ function sessionFromLog(nativeId, file, log, live, now) {
     stateReason: state === "error" ? data.failure.reason : null, model: data.model ?? null, modelId: data.modelId, lastText: data.lastText,
     turns: shownTurns(data.turns, { asked: data.lastPrompt, at: lastActivityAt }),
     activity: state === "working" ? data.activity ?? { code: "starting", detail: null } : null,
-    counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
+    counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.filter(e => e.path && e.at).map(e => e.path)).size,
       searches: latest?.searches ?? 0, subagents: Math.max(latest?.subagents ?? 0, childIds.size) },
     reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
     editLog: data.turns.flatMap((t, i) => t.edits.map(e => ({
       ...e.log, number: i + (data.turns[0].partial ? 0 : 1), patch: t.applied.has(e.id) ? e.log.patch : null,
     }))),
-    edits: data.turns.flatMap((turn) => turn.edits.map(({ path, at, added, removed }) => ({ path, at, added, removed }))),
+    edits: data.turns.flatMap(turn => turn.edits.filter(e => e.path && e.at).map(({ path, at, added, removed }) => ({ path, at, added, removed }))),
     compactions: data.compactions, closed: !live && now - log.mtimeMs > STALE,
   });
 }

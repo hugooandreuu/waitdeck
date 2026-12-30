@@ -115,6 +115,18 @@ test("Claude edit evidence is private and a failed tool cannot supply a version"
   assert.equal((await readOne(t,edit("fixture-one"))).editLog[0].patch,null);
 });
 
+test("Claude never drops a second applied edit from the version when its path is missing", async t => {
+  const entry = line(user("Change the banner", {uuid:"user-turn"})) + line(assistant([
+    { type:"tool_use", id:"a", name:"Edit", input:{file_path:"banner.js",old_string:"A",new_string:"B"} },
+    { type:"tool_use", id:"b", name:"Write", input:{content:"omitted"} },
+  ], "tool_use")) + line(user(["a","b"].map(tool_use_id=>({type:"tool_result",tool_use_id,content:"Result"})))) + say("Done.");
+  const s = await readOne(t,entry);
+  assert.equal(s.edits.length,1);
+  assert.equal(s.counts.files,1);
+  assert.equal(s.editLog.length,2);
+  assert.equal(s.editLog[1].patch,null);
+});
+
 test("Claude attributes changes to the editing messages, ignoring failed edits and later replies", async (t) => {
   const edit = (model, id) => line(assistant([], "tool_use", { message: { model, stop_reason: "tool_use",
     content: [{ type: "tool_use", name: "Edit", id, input: { file_path: "/work/demo/banner.js" } }] } }));

@@ -47,6 +47,39 @@ function database(env) {
   return { db, insert, folder };
 }
 
+test("T3 reports need a matching, ordered request and answer, even when only the messages change", async t => {
+  const env = fixture(t), { db, insert } = database(env);
+  const marker = "WD1-"+"a".repeat(20)+"."+"b".repeat(20);
+  const request = text => JSON.stringify({text, createdBy:"user"});
+  const mid = "2026-03-10T12:02:00.000Z";
+  const late = "2026-03-10T12:04:00.000Z";
+  try {
+    insert("projection_projects","demo","Demo","C:\\work\\demo");
+    insert(P+"threads",CHILD,"demo","Review",AT,END,null,null,
+      JSON.stringify({lineage:{relationshipToParent:"subagent",parentThreadId:ROOT}}));
+    insert(P+"runs",CHILD,"look",1,"completed",AT,END,JSON.stringify({userMessageId:"ask"}));
+    insert(P+"messages",CHILD,"ask","look","user",AT,request("Read this."));
+    insert(P+"messages",CHILD,"answer","look","assistant",mid,JSON.stringify({text:marker+" OK\nChecked synthetic-evidence."}));
+    const read = async () => (await t3.list(env))[0].reports.length;
+    assert.equal(await read(),0);
+    db.prepare("UPDATE "+P+"messages SET payload_json=? WHERE message_id='ask'").run(request(marker));
+    assert.equal(await read(),1,"a first request can arrive after the thread timestamp");
+    insert(P+"messages",CHILD,"more","look","user",late,request("Actually, please wait."));
+    assert.equal(await read(),0,"the user corrected the request");
+    db.exec("DELETE FROM "+P+"messages WHERE message_id='more'");
+    db.prepare("UPDATE "+P+"messages SET created_at=? WHERE message_id='ask'").run(late);
+    assert.equal(await read(),0,"the response predates the request");
+    db.prepare("UPDATE "+P+"messages SET created_at=? WHERE message_id='ask'").run(AT);
+    assert.equal(await read(),1);
+    db.prepare("UPDATE "+P+"messages SET created_at=? WHERE message_id='answer'").run("2026-03-10T14:00:00.000Z");
+    assert.equal(await read(),0,"the response is outside the completed run");
+  } finally {
+    db.exec("DROP TABLE projection_projects");
+    await t3.list(env).catch(() => {});
+    db.close();
+  }
+});
+
 test("T3 invalidates cached reports on same-size edits even without a new thread time, and keeps diffs private", async t => {
   const env = fixture(t), { db, insert } = database(env);
   try {

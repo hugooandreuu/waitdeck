@@ -112,6 +112,53 @@ test("Codex links a complete child report to the editing turn but rejects a cut 
   }
 });
 
+test("Codex never relabels a finished report with the next selection", async t => {
+  const ref = "WD1-"+"a".repeat(20)+"."+"b".repeat(20);
+  const review = meta("child")+event("task_started",{turn_id:"B"})+event("user_message",{message:ref})+
+    line("turn_context",{model:"gpt-6.2-sol"})+
+    event("task_complete",{turn_id:"B",last_agent_message:ref+" OK\nChecked the example."},END)+
+    line("turn_context",{model:"claude-sonnet-5-6"},END);
+  const [s] = await readAll(t,{review});
+  assert.equal(s.reports[0].model,"gpt-6.2-sol");
+});
+
+test("Codex only credits a final report with the right turn, never a draft or an overtaken request", async t => {
+  const ref = "WD1-"+"a".repeat(20)+"."+"b".repeat(20);
+  const message = ref+" OK\nChecked the example.";
+  const start = event("task_started",{turn_id:"B"});
+  const ask = event("user_message",{message:ref,turn_id:"B"});
+  const final = event("task_complete",{turn_id:"B",last_agent_message:message},END);
+  const bare = event("task_complete",{turn_id:"B"},END);
+  const prior = event("user_message",{message:ref,turn_id:"A"});
+  const fixtures = {
+    fine:start+ask+final,
+    prior:prior+start+final,
+    crossed:start+prior+final,
+    summary:start+ask+event("agent_message",{turn_id:"A",phase:"final_answer",message})+bare,
+    draft:start+ask+event("agent_message",{turn_id:"B",phase:"commentary",message})+bare,
+    changed:start+ask+event("user_message",{message:"Stop and wait.",turn_id:"B"})+final,
+    changedTail:start+["A","B"].map(ch=>event("user_message",{message:ref+"\n"+"x".repeat(1800)+ch})).join("")+final,
+    repeated:start+ask+event("user_message",{message:ref})+final,
+    noId:start+ask+event("task_complete",{last_agent_message:message},END),
+    cut:start+ask+event("turn_aborted",{turn_id:"B"})+final,
+  };
+  const sessions = await readAll(t,Object.fromEntries(Object.entries(fixtures).map(([id,input])=>[id,meta(id)+input])));
+  assert.deepEqual(sessions.filter(s=>s.reports.length).map(s=>s.nativeId).sort(),["fine","repeated"]);
+  assert.equal(sessions.find(s=>s.nativeId==="draft").lastText,message);
+});
+
+test("Codex incomplete change records invalidate the version without inventing file rows", async t => {
+  const good = {type:"add",path:"a.js",content:"one"};
+  const edit = (changes,at=AT) => event("item_completed",{turn_id:"A",item:{type:"FileChange",status:"completed",changes}},at);
+  const files = {path:edit([{type:"add",content:"two"}]),time:edit([good],null),empty:edit([]),
+    missing:edit(undefined),blank:edit([{path:"b.js",type:"update",diff:""}])};
+  const found = await readAll(t,Object.fromEntries(Object.entries(files).map(([id,extra]) => [id,meta(id)+
+    event("task_started",{turn_id:"A"})+prompt+edit([good])+extra+event("task_complete",{turn_id:"A"},END)])));
+  assert.equal(found.length,5);
+  assert.deepEqual(found.filter(s=>trace(s).version).map(s=>s.nativeId),[]);
+  for (const s of found) assert.equal(s.edits.length,s.nativeId==="blank"?2:1);
+});
+
 const BIG = 2 * 1024 * 1024 + 200 * 1024;
 
 test("Codex uses the actual patch and requires an unambiguous turn", async t => {

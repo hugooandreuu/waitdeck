@@ -89,6 +89,8 @@ function statements(db) {
     messages: db.prepare("SELECT message_id, run_id, role, created_at, json_extract(payload_json, '$.createdBy') author, " +
       "substr(json_extract(payload_json, '$.text'), 1, 20001) text FROM " + P + "messages WHERE thread_id = ? ORDER BY created_at"),
     whole: db.prepare("SELECT json_extract(payload_json, '$.text') text FROM " + P + "messages WHERE thread_id = ? AND message_id = ?"),
+    reference: db.prepare("SELECT 1 FROM " + P + "messages WHERE thread_id = ? AND role = 'user' " +
+      "AND instr(substr(json_extract(payload_json, '$.text'), 1, 20001), 'WD1-') LIMIT 1"),
     thread: db.prepare("SELECT thread_id, project_id, title, created_at, updated_at, archived_at, payload_json FROM " +
       P + "threads WHERE thread_id = ? AND deleted_at IS NULL"),
     activeSubs: db.prepare("SELECT count(*) n, min(started_at) since FROM " + P +
@@ -136,10 +138,10 @@ function currentSignals(latest, signals) {
 const patchBody = item => item.status && item.status !== "completed" ? null : item.diff;
 
 // SQLite changed but the thread time may not have moved. Recheck just the
-// visible edits, including late arrivals. Re-read explicit review requests
-// in full so a withdrawn or corrected verdict cannot stay in the cache.
+// visible edits, including late arrivals. A helper can gain its first review
+// reference, retract it or correct the verdict without touching the thread.
 function unchangedEvidence(old, q, tid) {
-  if (old.review) return false;
+  if (old.value.parentId && (old.review || q.reference.get(tid))) return false;
   const { cwd, editLog } = old.value;
   let i = 0;
   for (const item of q.patches.iterate(tid, old.visible)) {
@@ -153,13 +155,16 @@ function unchangedEvidence(old, q, tid) {
 
 function readThread(row, p, project, group, { runs, signals, waiting, activeSubs, silent, gone }, queries, environment, canReply, memo = {}) {
   const tid = row.thread_id;
-  const messages = new Map(), answers = new Map();
+  const messages = new Map(), answers = new Map(), requestsByRun = new Map();
   const undone = new Set(runs.filter((entry) => entry.status === "rolled_back").map((entry) => entry.run_id));
   const said = [];
   let lastMessageAt = null;
   for (const message of queries.messages.iterate(tid)) {
     if (undone.has(message.run_id)) continue;
-    if (message.role === "user") messages.set(message.message_id, message);
+    if (message.role === "user") {
+      messages.set(message.message_id, message);
+      if (message.run_id) requestsByRun.set(message.run_id, requestsByRun.has(message.run_id) ? null : message.message_id);
+    }
     if (message.role === "assistant" && message.text) {
       said.push(message);
       lastMessageAt = iso(message.created_at);
@@ -221,8 +226,14 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     if (!request?.text?.includes("WD1-")) continue;
     memo.review = true;
     if (request.run_id && request.run_id !== r.run_id) continue;
-    const result = report(r.run_id, model, request.text, answers.get(r.run_id)?.text,
-      iso(r.requested_at), iso(r.completed_at), numberOf(r.run_id));
+    // A second instruction (even a late correction) makes the reference
+    // ambiguous. Keep the transcript, but never award a verdict for it.
+    if (requestsByRun.has(r.run_id) && requestsByRun.get(r.run_id) !== r.message_id) continue;
+    const answer = answers.get(r.run_id);
+    const asked = iso(request.created_at), saidAt = iso(answer?.created_at);
+    const start = iso(r.requested_at), end = iso(r.completed_at);
+    if (!asked || !saidAt || saidAt <= asked || saidAt < start || saidAt > end) continue;
+    const result = report(r.run_id, model, request.text, answer.text, start, end, numberOf(r.run_id));
     if (result) reports.push(result);
   }
   let latestItem, failure, compactions = 0;
