@@ -421,6 +421,21 @@ test("a closed worker with stale activity stays out of the team and its child ca
   assert.equal(p.sent().length, 1);
 });
 
+test("the threads view still has direct links to questions and subagents in the map's order", async () => {
+  const {p} = await start();
+  const order = selector => p.doc.body.querySelectorAll(selector).filter(el => el.dataset.act === "layout").map(el => el.dataset.v);
+  const initial = order(".map-nav button");
+  assert.deepEqual(initial,["map","questions","agents","list"]);
+  p.press("layout","list");
+  assert.deepEqual(order(".layouts button").slice(0,4),initial);
+  assert.ok(p.press("layout","agents"));
+  assert.ok(p.find(".agent-family"));
+  p.press("layout","list");
+  assert.ok(p.press("layout","questions"));
+  assert.ok(p.find(".map-inbox"));
+  assert.deepEqual(p.sent(),[]);
+});
+
 test("when a whole folder disappears the old selection does not silently become another recipient", async () => {
   const w = await start(), {p} = w;
   p.press("mapFolder", w.state().sessions.find(s => s.id === third.id).nav.folderKey);
@@ -588,6 +603,20 @@ test("a folder limits cross-thread file notices even in a card and in the classi
   check();
   p.press("clear");
   assert.ok(p.act("reveal", third.id));
+  assert.deepEqual(p.sent(), []);
+});
+
+test("narrow thread lists can show the actual question in place of a generic label, never over a deadline or permission", async () => {
+  const {p} = await start([newest, {...third, lastText:"¿Confirmas la entrega para mañana?"}, root, child, nested]);
+  p.press("layout","list");
+  const cards = p.doc.body.querySelectorAll(".card");
+  const summary = s => cards.find(el => el.dataset.id === s.id).querySelector(".summary");
+  assert.match(summary(newest).textContent, /¿Añado la hora de cierre al cartel/);
+  assert.ok(summary(newest).matches(".show-question"));
+  assert.match(summary(third).querySelector(".why").textContent, /mañana/i);
+  assert.ok(!summary(third).matches(".show-question"));
+  assert.match(summary(root).querySelector(".why").textContent, /permiso/i);
+  assert.ok(!summary(root).matches(".show-question"));
   assert.deepEqual(p.sent(), []);
 });
 

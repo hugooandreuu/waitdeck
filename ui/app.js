@@ -616,6 +616,8 @@
     const compact = S.layout !== "activity";
     const why = b === "waiting" ? reason(r, s) : w ? turnNotice(s) ?? act : b === "unknown" ? turnNotice(s) ?? T.reason.unknown : "";
     const preview = open || team ? "" : compact && said && s.asks.length && !r.blocked && b === "waiting" ? nextPrompt(s).prompt : said;
+    // On a narrow list replace only the generic label. Keep dates, permissions and delivery warnings.
+    const showQuestion = preview && s.asks.length && !r.blocked && why === T.reason.question;
     const meta = [slim && s.project, appName(s.harness), s.model, b === "waiting" && s.asks.length > 1 && T.round.asks(s.asks.length)];
     if (!open && !slim && !compact) meta.push(...facts(s));
     return h("article.card", { k: s.id, "data-id": s.id, class: `${b} ${b === "waiting" ? `l${r.level}` : ""} ${open ? "open" : ""} ${slim ? "slim" : ""}`, "aria-labelledby": id },
@@ -623,7 +625,7 @@
         h("div.stub", null, h("p", null, h("b", null, n), " ", h("span", null, u)), h("em", null, word)),
         h("div.what", null,
           h("h3", null, button("toggle", { id, title: s.title, "data-id": s.id, "aria-expanded": String(open), "data-card": "1" }, s.title)),
-          (why || preview) && h("div.summary", null, why && h("p.why", null, why), preview && h("p.said", null, preview)),
+          (why || preview) && h("div.summary", { class: showQuestion ? "show-question" : "" }, why && h("p.why", null, why), preview && h("p.said", {dir:"auto"}, preview)),
           w && !compact && !open && steps(s),
           h("p.meta", null, meta.filter(Boolean).map((f) => h("span", null, f)),
             S.sending.has(s.id) ? h("span", null, T.sending) : dealt && h("span", null, T.round.how[dealt]), draft && h("span.draft", null, T.draft))),
@@ -890,7 +892,9 @@
         Q.length ? invitation(v, Q, ahead) : [ahead?.kind !== "block" && priority(ahead), sign(v)], adviceBlock(notices)),
       h("div.board", { k: "board" },
         h("div.layouts", { role: "group", "aria-label": T.inbox.view },
-          layout("map", T.explorer.map), layout("list", T.inbox.threads), layout("team", T.team), layout("activity", T.inbox.activity),
+          h("div.layout-main", null, layout("map", T.explorer.map), layout("questions", T.explorer.questions),
+            layout("agents", T.explorer.agents), layout("list", T.inbox.threads)),
+          layout("team", T.team), layout("activity", T.inbox.activity),
           notices.live.length > 0 && button("showAdvice", { class: "only-wide", "aria-controls": "adv" }, T.advice, " · ", notices.live.length),
           (notices.live.length || notices.muted.length) > 0 && button("notesOpen", { class: "only-narrow fold", "aria-controls": "adv", "aria-expanded": String(S.notesOpen) }, T.advice, " · ", notices.live.length)),
         h("main.deck", { k: "deck", class: timeline ? "activity" : team ? "threads team" : "threads", style: { "--grid": grid(span) } },
