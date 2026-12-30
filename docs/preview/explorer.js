@@ -97,6 +97,7 @@ globalThis.WaitdeckExplorer = (() => {
 
     function row({s, r, b, answered}, { full = false, brief = false } = {}) {
       const q = queue.get(s.id), n = q?.asks.length, item = full && !brief && q && nextPrompt(q).prompt;
+      const excerpt = !full && q && current?.s.id !== s.id && nextPrompt(q).prompt;
       const match = full && words.length && s.children.find(c => {
         const who = fold([c.title, c.model].join(" "));
         return words.some(w => who.includes(w));
@@ -109,7 +110,11 @@ globalThis.WaitdeckExplorer = (() => {
         S.drafts.get(s.id)?.trim() && T.draft].filter(Boolean);
       return button(brief ? "mapPrepare" : "mapOpen", { k: s.id, class: "map-thread", ...target(s), "data-state": b,
         "data-v": brief ? M.role : null, disabled: brief && (!briefText().trim() || briefText().length > limit) },
-        h("span.map-title", null, h("b", null, item || s.title), h("span", null, meta.join(" · ")),
+        h("span.map-title", null,
+          excerpt ? [
+            h("span.map-subject", null, h("b", null, s.title), h("span", null, meta.join(" · "))),
+            h("span.map-excerpt", {dir:"auto"}, excerpt),
+          ] : [h("b", null, item || s.title), h("span", null, meta.join(" · "))],
           !!match && h("span.map-match", null, "↳ ", match.title, " · ", helperStatus(match))),
         h("span.map-state", null, h("b", null, word), ago(s.since || s.lastActivityAt)), arrow());
     }

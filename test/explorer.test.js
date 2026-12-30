@@ -51,6 +51,23 @@ test("39 threads land on a map with the newest answerable question readable befo
   assert.deepEqual(p.sent(), []);
 });
 
+test("the selected branch shows open questions beside their own titles without repeating the lead or hidden replies", async () => {
+  const second = thread("invite", "Studio", "Shows", "Invitation", "¿Dónde pongo la hora del taller?", 5);
+  const done = thread("sent", "Studio", "Shows", "Already sent", "Should I send the poster?", 10, {turnReceipt:"delivered"});
+  const w = await start([...common, second, done]), {p} = w;
+  assert.equal(p.doc.body.querySelectorAll(".map-excerpt").length, 1);
+  const row = p.find(".map-excerpt").closest("button");
+  assert.equal(row.dataset.id, second.id);
+  assert.match(row.textContent, /Invitation/);
+  assert.match(row.textContent, /Model invite/);
+  assert.equal(p.find(".map-excerpt").textContent, second.lastText);
+  assert.doesNotMatch(p.find(".map-branches").textContent, /hora de cierre|send the poster|new design/);
+  w.rows = w.rows.map(s => s.id === second.id ? {...s, queued:true} : s);
+  await p.poll();
+  assert.ok(!p.find(".map-excerpt"));
+  assert.deepEqual(p.sent(), []);
+});
+
 test("project and folder selection never mixes names, stays put on refresh and keeps a note on return", async () => {
   const w = await start(), { p } = w;
   const [book, project, leaf] = [older, newest, third].map(s => w.state().sessions.find(t => t.id === s.id).nav);
