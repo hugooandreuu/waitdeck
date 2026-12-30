@@ -195,6 +195,40 @@ test("active helpers without individual threads are shown separately from past e
   assert.deepEqual(p.sent(), []);
 });
 
+test("a finished child cannot hide new activity from the same parent", async () => {
+  const active = { ...root, place: { ...root.place, activeHelpers: 1 } };
+  const past = { ...child, state: "done", lastText: "Ready." };
+  const w = await start([active, past]), {p} = w;
+  assert.equal(w.state().sessions[0].activeHelpers, 1);
+  assert.match(p.act("mapHelpers", root.id).textContent, /2 ayudantes/);
+  p.press("mapHelpers", root.id);
+  assert.match(p.find(".agent-unnamed").textContent, /1 ayudante/);
+  assert.match(p.find(".agent-worker").textContent, /Resize photos/);
+  p.press("layout", "agents");
+  assert.match(p.find(".agent-group h3").textContent, /Trabajando/i);
+  assert.match(p.find(".agent-unnamed").textContent, /1 ayudante/);
+  assert.ok(p.press("mapOpen", root.id));
+  assert.match(p.find(".detail").textContent, /1 ayudante/);
+  assert.match(p.find(".detail").textContent, /Resize photos/);
+  w.rows = [active, child]; await p.poll();
+  p.press("mapBack");
+  assert.ok(!p.find(".agent-unnamed"));
+  assert.match(p.act("layout", "agents").textContent, /1/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("only the unaccounted portion of the runtime count is shown beside named helpers", async () => {
+  const active = { ...root, place: { ...root.place, activeHelpers: 3 } };
+  const w = await start([active, child, nested]), {p} = w;
+  assert.equal(w.state().sessions[0].activeHelpers, 1);
+  p.press("layout", "agents");
+  assert.match(p.act("layout", "agents").textContent, /3/);
+  assert.match(p.find(".agent-unnamed").textContent, /1 ayudante/);
+  assert.match(p.find(".agent-family").textContent, /Check contrast/);
+  assert.ok(!p.act("mapPrepare", root.id));
+  assert.deepEqual(p.sent(), []);
+});
+
 test("read-only and demo visitors can practise briefs and copy only on request, never triggering a send", async () => {
   const copies = [], w = await start(common, {clipboard: async t => copies.push(t)}), {p} = w;
   w.write = false; await p.poll();

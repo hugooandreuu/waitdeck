@@ -574,6 +574,7 @@
   }
 
   const helperStatus = c => [c.model, (T.childState[c.state] ?? T.childState.unknown)(ago(c.since))].filter(Boolean).join(", ");
+  const unnamedHelpers = s => h("p.agent-unnamed", null, T.subagents(s.activeHelpers), " · ", T.explorer.unnamed);
   const sharedFile = s => s.coach?.collisions?.some(key => !isMuted(key));
   // The team view uses only the inbox snapshot. A helper has no independent reply target.
   function relations({ s, r }, team) {
@@ -591,6 +592,7 @@
         ? h("p.team-file", null, label)
         : button("teamConflict", { ...target, k: "file", class: "team-file" }, label, h("i", { "aria-hidden": "true" }, "→")));
     }
+    if (s.activeHelpers) list.push(unnamedHelpers(s));
     const kids = [...s.children].sort((a, b) => Number(BLOCKED.has(b.state)) - Number(BLOCKED.has(a.state)));
     if (kids.length) list.push(h("ul", { "aria-label": T.helpers }, kids.slice(0, 4).map(c =>
       h("li", { k: c.id, class: BLOCKED.has(c.state) ? "blocked" : "" }, h("b", null, c.title), h("span", null, helperStatus(c)))),
@@ -648,7 +650,9 @@
       h("aside", null,
         mine.length > 0 && h("section.advice.in", { k: "adv" }, h("ul", null, mine.map((a) => adviceRow(a, true)))),
         s.tasks.length > 0 && h("section", { k: "tasks" }, h("h4", null, T.tasks(done, s.tasks.length)), h("ul.tasks", null, s.tasks.map((t) => h("li", { class: t.status }, h("i", { "aria-hidden": "true" }), h("span", null, t.text, h("span.sr", null, `, ${T.task[t.status] ?? ""}`)))))),
-        s.children.length > 0 && h("section", { k: "kids" }, h("h4", null, T.helpers), h("ul.plain", null, s.children.map((c) => h("li", null, h("b", null, c.title), h("span", null, helperStatus(c)))))),
+        (s.children.length > 0 || s.activeHelpers > 0) && h("section", { k: "kids" }, h("h4", null, T.helpers),
+          s.activeHelpers > 0 && unnamedHelpers(s),
+          s.children.length > 0 && h("ul.plain", null, s.children.map((c) => h("li", null, h("b", null, c.title), h("span", null, helperStatus(c)))))),
         so.length > 0 && h("section", { k: "so" }, h("h4", null, T.soFar), h("p", null, cap(so.join(", ")))),
         (s.cwd || s.branch) && h("section", { k: "where" }, h("h4", null, T.where), h("p.path", null, s.cwd, s.cwd && s.branch && ", ", s.branch && T.branch(s.branch))),
         quota && h("section", { k: "quota" }, h("h4", null, T.quota), h("p", null, quota))),
@@ -1865,7 +1869,7 @@
       if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.harness === "t3" && x.s.nav) ? "map" : "list";
       const map = (v.all.length || S.map.focus || filtered()) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
-        attention, canPrepare, helperStatus, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
+        attention, canPrepare, helperStatus, unnamedHelpers, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
       });
       const parts = [demoBar, unsaved(), trouble(), map ? map.head : (v.all.length > 0 || filtered()) && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;

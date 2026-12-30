@@ -11,7 +11,7 @@ globalThis.WaitdeckExplorer = (() => {
   const numberOf = list => list.reduce((n, x) => n + x.s.asks.length, 0);
   const path = (s, title = false) => [s.nav?.project ?? s.project, s.nav?.folder, title && s.title].filter(Boolean).join(" / ");
   const statusCount = list => list.filter(x => x.b === "waiting").length;
-  const helpers = s => s.children.length || s.activeHelpers || 0;
+  const helpers = s => s.children.length + (s.activeHelpers || 0);
   const countKids = list => list.reduce((n, x) => n + helpers(x.s), 0);
 
   // The server compares paths before any view filters. Labels alone cannot
@@ -56,7 +56,7 @@ globalThis.WaitdeckExplorer = (() => {
 
   function draw(v, ctx) {
     const {S, T, h, button, appName, mode, languages, pending, turnNotice, nextPrompt, reason, ago,
-      attention, canPrepare, helperStatus, card, roundLabel, uncertain, briefText, limit, fold} = ctx;
+      attention, canPrepare, helperStatus, unnamedHelpers, card, roundLabel, uncertain, briefText, limit, fold} = ctx;
     const L = T.explorer, M = S.map, list = v.near;
     const questions = pending(v).sort(newest);
     const current = questions[0], queue = new Map(questions.map(x => [x.s.id, x.s]));
@@ -176,7 +176,6 @@ globalThis.WaitdeckExplorer = (() => {
     }
 
     function workersOf(s) {
-      if (s.activeHelpers) return h("p.agent-unnamed", null, T.subagents(s.activeHelpers), " · ", L.unnamed);
       const children = new Map(), ids = new Set(s.children.map(c => c.id));
       for (const c of [...s.children].sort(order)) {
         const parent = ids.has(c.parentId) ? c.parentId : s.id;
@@ -190,7 +189,7 @@ globalThis.WaitdeckExplorer = (() => {
             h("b", null, c.title || T.unknown),
             h("span", null, helperStatus(c), c.progress && " · " + T.steps(c.progress.done, c.progress.total))),
           kids(c.id, depth + 1))));
-      return kids(s.id);
+      return [s.activeHelpers > 0 && unnamedHelpers(s), kids(s.id)];
     }
 
     function family({s}) {

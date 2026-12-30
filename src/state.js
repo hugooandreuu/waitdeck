@@ -89,6 +89,10 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
     generatedAt: new Date(now).toISOString(),
     sessions: tops.map(({ edits, moment, place, modelId, effort, ...s }) => {
       const mine = (helpers.get(s.id) ?? []).filter((c) => !(c.closed && BLOCKED.has(c.state))); // a closed one waits for nobody
+      // The runtime counter has no join key. Report only activity the named
+      // workers cannot explain. Historical children never consume a live slot.
+      const namedActive = mine.filter(c => !c.closed && (c.state === "working" || BLOCKED.has(c.state))).length;
+      const activeHelpers = (place?.activeHelpers ?? 0) - namedActive;
       const family = new Set(mine.map(c => c.id));
       const nav = navigation({ ...s, place }, elsewhere);
       // A helper that is stuck on a permission stops its parent too, and nobody would see it otherwise.
@@ -98,9 +102,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
       return {
         ...s,
         ...(nav && { nav }),
-        // A runtime counter and named children can describe the very same
-        // workers. Only surface the counter when there is no individual tree.
-        ...(!mine.length && place?.activeHelpers > 0 && { activeHelpers: place.activeHelpers }),
+        ...(activeHelpers > 0 && { activeHelpers }),
         coach: observed({ ...s, modelId, effort }, advice, now, mine),
         rev: revisionOf({ ...s, moment }, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
