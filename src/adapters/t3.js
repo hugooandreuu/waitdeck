@@ -108,6 +108,9 @@ function statements(db) {
     signals: db.prepare("SELECT type, run_id FROM " + P + "turn_items WHERE thread_id = ? AND " +
       "((type = 'run_interrupt_request' AND status = 'completed') OR (type = 'user_message' AND status = 'pending' " +
       "AND json_extract(payload_json, '$.inputIntent') IN ('steer','promoted_queued_to_steer')))"),
+    patches: db.prepare("SELECT run_id, updated_at, status, json_extract(payload_json, '$.fileName') path, " +
+      "json_extract(payload_json, '$.diffStr') diff FROM " + P + "turn_items WHERE thread_id = ? AND " +
+      "type = 'file_change' AND run_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at"),
     items: db.prepare("SELECT type, run_id, updated_at, status, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.fileName') END path, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.diffStr') END diff, " +
@@ -130,7 +133,25 @@ function currentSignals(latest, signals) {
   return { stopped, pendingSteer: !stopped && has("user_message") };
 }
 
-function readThread(row, p, project, group, { runs, signals, waiting, activeSubs, silent, gone }, queries, environment, canReply) {
+const patchBody = item => item.status && item.status !== "completed" ? null : item.diff;
+
+// SQLite changed but the thread time may not have moved. Recheck just the
+// visible edits, including late arrivals. Re-read explicit review requests
+// in full so a withdrawn or corrected verdict cannot stay in the cache.
+function unchangedEvidence(old, q, tid) {
+  if (old.review) return false;
+  const { cwd, editLog } = old.value;
+  let i = 0;
+  for (const item of q.patches.iterate(tid, old.visible)) {
+    const before = editLog[i++];
+    if (!before) return false;
+    const after = change(item.run_id, null, editPath(item.path, cwd), patchBody(item), iso(item.updated_at));
+    if (before.turn !== after.turn || before.at !== after.at || before.patch !== after.patch) return false;
+  }
+  return i === editLog.length;
+}
+
+function readThread(row, p, project, group, { runs, signals, waiting, activeSubs, silent, gone }, queries, environment, canReply, memo = {}) {
   const tid = row.thread_id;
   const messages = new Map(), answers = new Map();
   const undone = new Set(runs.filter((entry) => entry.status === "rolled_back").map((entry) => entry.run_id));
@@ -189,14 +210,19 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
   const counts = { commands: 0, files: 0, searches: 0, subagents: 0 };
   const files = new Set(), edits = [], writers = new Set();
   const editLog = [], reports = [], models = new Map();
+  memo.visible = JSON.stringify([...runTurns].filter(([, turn]) => recent.has(turn)).map(([id]) => id));
+  const numberOf = id => recentTurns.indexOf(runTurns.get(id)) + 1;
   for (const r of runs) {
     if (!recent.has(runTurns.get(r.run_id))) continue;
     const model = r.selected != null && r.selected !== r.instance ? null : r.model;
     models.set(r.run_id, model);
     if (r.status !== "completed") continue;
     const request = messages.get(r.message_id);
-    if (!request?.text?.startsWith("WD1-") || (request.run_id && request.run_id !== r.run_id)) continue;
-    const result = report(r.run_id, model, request.text, answers.get(r.run_id)?.text, iso(r.requested_at), iso(r.completed_at));
+    if (!request?.text?.includes("WD1-")) continue;
+    memo.review = true;
+    if (request.run_id && request.run_id !== r.run_id) continue;
+    const result = report(r.run_id, model, request.text, answers.get(r.run_id)?.text,
+      iso(r.requested_at), iso(r.completed_at), numberOf(r.run_id));
     if (result) reports.push(result);
   }
   let latestItem, failure, compactions = 0;
@@ -218,8 +244,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     if (item.type === "file_change" && recent.has(runTurns.get(item.run_id))) {
       writers.add(item.run_id); // missing file metadata is not evidence that the author did not edit
       const path = editPath(item.path, cwd), at = iso(item.updated_at);
-      const patch = item.status && item.status !== "completed" ? null : item.diff;
-      editLog.push(change(item.run_id, models.get(item.run_id), path, patch, at));
+      editLog.push(change(item.run_id, models.get(item.run_id), path, patchBody(item), at, numberOf(item.run_id)));
       if (path && at) edits.push({ path, at, ...lineChanges(item.diff) });
     }
   }
@@ -376,12 +401,12 @@ export default {
           if (!groups.has(key)) groups.set(key, name);
           const group = groups.get(key), tid = row.thread_id;
           const status = statusOf(row, q, now, gone);
-          // T3 Code moves updated_at with every message and step, so an unchanged thread is not read again.
           const print = JSON.stringify([row, group, project?.workspace_root, status, environment, canReply]);
           const old = cached.threads.get(tid);
-          const value = old?.print === print ? old.value : readThread(row, p, project, group, status, q, environment, canReply);
-          threads.set(tid, { print, value });
-          sessions.push(value);
+          const entry = old?.print === print && unchangedEvidence(old, q, tid) ? old : { print };
+          entry.value ??= readThread(row, p, project, group, status, q, environment, canReply, entry);
+          threads.set(tid, entry);
+          sessions.push(entry.value);
         } catch (error) {
           if (error.code === "ERR_SQLITE_ERROR" && !/malformed JSON/i.test(error.message)) throw error;
           broken ??= error; // one thread that cannot be understood does not hide the others

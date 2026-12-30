@@ -13,15 +13,15 @@ export function demoWorkspace(now = Date.now()) {
   // The reviewer saw the first patch. A later change still needs a check.
   const find = id => sessions.find(s => s.nativeId === id);
   const pay = find("checkout"), reviewer = find("checkout-review"), [file] = pay.edits;
-  pay.editLog = [change("pay-a", pay.modelId, file.path, "+payWithWallet()", pay.turns[0].endedAt)];
+  pay.editLog = [change("pay-a", pay.modelId, file.path, "+payWithWallet()", pay.turns[0].endedAt, 1)];
   const { task, version } = trace(pay);
   const tag = "WD1-" + task + "." + version;
   const [look] = reviewer.turns;
   reviewer.reports = [report("check-a", "gpt-6.2-sol", tag + "\n" + look.asked,
-    tag + " CHANGES\n" + look.answer, look.startedAt, look.endedAt)];
-  pay.editLog.push(change("pay-b", pay.modelId, file.path, "+checkCancelledSheet()", file.at));
+    tag + " CHANGES\n" + look.answer, look.startedAt, look.endedAt, 1)];
+  pay.editLog.push(change("pay-b", pay.modelId, file.path, "+checkCancelledSheet()", file.at, 2));
   const backfill = find("backfill");
-  backfill.editLog = [change("migration", "claude-sonnet-5-6", "backfill.sql", "+ON CONFLICT DO NOTHING", backfill.since)];
+  backfill.editLog = [change("migration", "claude-sonnet-5-6", "backfill.sql", "+ON CONFLICT DO NOTHING", backfill.since, 1)];
   backfill.hasEdits = true;
   return sessions;
 }
@@ -55,7 +55,7 @@ export function demoSessions(now = Date.now()) {
     }),
     s("t3", "orchard-shop", "Review of the Apple Pay change", {
       nativeId: "checkout-review", parentId: "t3:checkout", model: "Sol 6.2",
-      turns: [t("Review the Apple Pay diff with fresh eyes", 1.9 * H, 1.65 * H, "No blocking issues. One missing test for a cancelled sheet.")],
+      turns: [t("Review the Apple Pay diff with fresh eyes", 1.9 * H, 1.8 * H, "No blocking issues. One missing test for a cancelled sheet.")],
     }),
     s("claude", "orchard-shop", "Product page loads slowly", {
       nativeId: "slow-page", model: "Sonnet 5.6", state: "waiting_permission", since: at(12 * MIN), lastActivityAt: at(12 * MIN),

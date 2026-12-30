@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import codex from "../src/adapters/codex.js";
 import { requestText } from "../src/adapters/util.js";
+import { trace } from "../src/core/trace.js";
 
 const AT = "2026-03-10T12:00:00.000Z";
 const END = "2026-03-10T12:05:00.000Z";
@@ -92,6 +93,25 @@ async function readAll(t, files, now = Date.parse(END)) {
   return codex.list({ home, now: () => now });
 }
 const output = (size) => line("response_item", { type: "function_call_output", call_id: "x", output: "z".repeat(size) });
+test("Codex links a complete child report to the editing turn but rejects a cut or ambiguous request", async t => {
+  const parent = meta("writer") + event("task_started",{turn_id:"one"}) + prompt +
+    line("turn_context",{model:"gpt-6.3-astra"}) +
+    event("item_completed",{turn_id:"one",item:{type:"FileChange",changes:{"a.js":{type:"add",content:"hello"}}}}) +
+    event("task_complete",{turn_id:"one",last_agent_message:"Done."});
+  const [a] = await readAll(t,{parent});
+  const {task,version} = trace(a), ref = "WD1-"+task+"."+version;
+  const child = (request,finish) => line("session_meta",{id:"reader",cwd:"/work/demo",
+    source:{subagent:{thread_spawn:{parent_thread_id:"writer"}}}}) +
+    event("task_started",{turn_id:"look"}) + event("user_message",{message:request}) +
+    line("turn_context",{model:"gpt-6.2-sol"}) +
+    event(finish,{turn_id:"look",last_agent_message:ref+" OK\nVerified the example."},END);
+  for (const [q,finish,expected] of [["Check the attached change.\n\n"+ref,"task_complete","ok"],
+    [ref, "turn_aborted","unknown"], [ref+"\n"+"x".repeat(1550)+"\n"+ref,"task_complete","unknown"]]) {
+    const [look] = await readAll(t,{child:child(q,finish)});
+    assert.equal(trace(a,[look]).status,expected);
+  }
+});
+
 const BIG = 2 * 1024 * 1024 + 200 * 1024;
 
 test("Codex uses the actual patch and requires an unambiguous turn", async t => {

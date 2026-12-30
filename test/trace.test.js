@@ -69,6 +69,8 @@ test("titles, same user on a new model, other tasks, missing content and unrelat
 test("a report needs an exact pair on one completed turn, with evidence, in chronological order", () => {
   const {task,version} = trace(a), tag = "WD1-" + task + "." + version;
   const answer = tag + " OK\nI ran the payment tests.";
+  assert.equal(report("turn","x","Review this.\r\n"+tag+"\r\n",answer,at(-30),at(-20)).result,"ok");
+  assert.equal(report("turn","x",tag+"\nUnrelated text\n"+tag,answer,at(-30),at(-20)),null);
   for (const [q,r] of [[tag,"OK"], ["",answer], ["Quote " + tag,answer], [tag,tag + " OK"], [tag,tag + " OK\nListo"],
     [tag,answer.slice(0,5) + "other" + answer.slice(10)], [tag,"Quoted\n" + answer], [tag,tag + " DONE\nI ran the payment tests."]]) {
     assert.equal(report("turn", "x", q, r, at(-30), at(-20)), null);
@@ -91,6 +93,27 @@ test("nested edits participate once and helper order never changes the version",
   assert.equal(trace(a,[{ ...child, parentId: grand.id },grand]).version,null);
 });
 
+test("a reviewer who delegated the implementation cannot review that subtree", () => {
+  const parent = reviewer();
+  const writer = thread("writer", { parentId: parent.id, editLog: [edit("B")] });
+  const { task, version } = trace(a, [parent, writer]);
+  const tag = "WD1-" + task + "." + version;
+  parent.reports = [report("review", "gpt-6.2-sol", tag, tag + " OK\nI checked the fix.", at(-50), at(-20))];
+  assert.equal(trace(a, [writer, parent]).reviews.length, 0);
+  const external = { ...parent, id: "separate" };
+  assert.deepEqual(trace(a, [parent, external, writer]).reviews.map(r => r.id), ["separate"]);
+});
+
+test("incomplete or ambiguous review instructions cannot confirm the current version", () => {
+  const {task,version} = trace(a), tag = "WD1-" + task + "." + version;
+  const response = tag + " OK\nI checked the fix.";
+  for (const q of [tag + "\n" + "x".repeat(20000), tag + "\n\n> " + tag]) {
+    assert.equal(report("look", "model", q, response, at(-40), at(-10)), null);
+  }
+  assert.equal(report("look", "model", tag, 25, at(-40), at(-10)), null);
+  assert.equal(report("look", "model", tag, response, at(-40), at(-10), 3).number, 3);
+});
+
 test("map and inbox report the same outcome, raw adapter records stay private", () => {
   const sessions = [a,reviewer()];
   const state = buildState({sessions,now}), inbox = state.sessions[0];
@@ -107,6 +130,8 @@ test("the sample remains stable while the demo shifts its clock", () => {
   const sample = n => buildState({sessions:demoWorkspace(n),now:n,demo:true}).sessions;
   const old = sample(now).find(s=>s.id==="t3:checkout").trace;
   assert.equal(old.status,"previous");
+  assert.deepEqual(old.writers.map(w=>w.number),[1,2]);
+  assert.equal(old.reviews[0].number,1);
   assert.notEqual(old.reviews[0].version,old.version);
   assert.equal(old.version,sample(now+15000).find(s=>s.id==="t3:checkout").trace.version);
   assert.ok(sample(now).find(s=>s.id==="t3:sessions").trace.deliveries.length>1);

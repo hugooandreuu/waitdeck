@@ -55,7 +55,8 @@ function parseLog(head, tail, partial) {
   const data = { turns: [], firstRequest: "", lastText: "", compactions: 0, quota: null };
   let turn, pending, talked = false;
   const open = (id, asked, startedAt, partial = false) => {
-    turn = { id, asked, partial, startedAt, endedAt: null, state: "working", answer: "", commands: 0, searches: 0, subagents: 0, edits: [],
+    turn = { id, asked: cut(asked, 1500), ref: globalThis.WaitdeckCoach.reference(asked), partial, startedAt,
+      endedAt: null, state: "working", answer: "", commands: 0, searches: 0, subagents: 0, edits: [],
       questions: new Set(), failure: null };
     data.turns.push(turn);
     if (!partial) data.lastText = ""; // what was said before does not answer this request
@@ -119,11 +120,13 @@ function parseLog(head, tail, partial) {
         (row.type === "response_item" && (WORK.has(p.type) || (message && p.role === "assistant")))))
         open(p.turn_id, "", at, true); // it began before the part that is read
       if (asked) {
-        const prompt = cut(asked, 1500);
         if (turn?.state === "working") {
-          if (!turn.asked) turn.asked = prompt;
+          if (!turn.asked) {
+            turn.asked = cut(asked, 1500);
+            turn.ref = globalThis.WaitdeckCoach.reference(asked);
+          }
         } else {
-          pending = prompt;
+          pending = cut(asked, 20001);
         }
       }
       if (DONE.has(event)) {
@@ -213,6 +216,7 @@ function fromLog(log, titles, now) {
   const working = !asking && latest?.state === "working" && now - mtimeMs < 10 * 60_000;
   const lastActivityAt = data.lastAt ?? new Date(mtimeMs).toISOString();
   const parent = meta.parent;
+  const numberOf = t => data.turns.indexOf(t) + (data.turns[0].partial ? 0 : 1);
   return session("codex", meta.id, {
     title: cut(title?.title || data.firstRequest || "Untitled", 160), cwd: data.cwd, branch: meta.branch ?? null,
     createdAt: iso(meta.timestamp) ?? data.turns[0]?.startedAt ?? lastActivityAt, lastActivityAt,
@@ -227,9 +231,9 @@ function fromLog(log, titles, now) {
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: latest?.subagents ?? 0 },
     reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
-    editLog: data.turns.flatMap(t => t.edits.map(e => e.log)),
-    reports: data.turns.filter(t => t.state === "done" && !t.partial && t.asked?.startsWith("WD1-"))
-      .map(t => report(t.id, t.modelId, t.asked, t.answer, t.startedAt, t.endedAt)).filter(Boolean),
+    editLog: data.turns.flatMap(t => t.edits.map(e => ({ ...e.log, number: numberOf(t) }))),
+    reports: data.turns.filter(t => t.state === "done" && !t.partial && t.ref)
+      .map(t => report(t.id, t.modelId, t.ref, t.answer, t.startedAt, t.endedAt, numberOf(t))).filter(Boolean),
     edits: data.turns.flatMap(t => t.edits.map(({ modelId, log, ...edit }) => edit)),
     compactions: data.compactions, quota: quotaAt(data.quota, now),
   });

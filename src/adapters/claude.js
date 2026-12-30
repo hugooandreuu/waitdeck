@@ -36,7 +36,8 @@ function parseLog(head, tail, partial) {
   const data = { turns: [], firstRequest: "", compactions: 0, lastText: "", sideAgents: new Set() };
   let turn, answerId, known = false, talked = false;
   const open = (asked, at, partial = false) => {
-    turn = { asked, partial, startedAt: at, state: "working", endedAt: null, answer: "", edits: [], commands: 0, searches: 0, subagents: 0 };
+    turn = { asked, partial, startedAt: at, state: "working", endedAt: null, answer: "", edits: [], applied: new Set(),
+      commands: 0, searches: 0, subagents: 0 };
     data.turns.push(turn);
     if (data.turns.length > 12) data.turns.shift();
   };
@@ -114,8 +115,9 @@ function parseLog(head, tail, partial) {
           const errors = new Set(blocks.filter((block) => block?.type === "tool_result" && block.is_error)
             .map((block) => block.tool_use_id));
           if (errors.size) turn.edits = turn.edits.filter((edit) => !errors.has(edit.id));
-          const done = new Set(blocks.filter(b => b?.type === "tool_result" && !b.is_error && b.tool_use_id).map(b => b.tool_use_id));
-          if (done.size) for (const edit of turn.edits) if (done.has(edit.id)) edit.applied = true;
+          for (const b of blocks) {
+            if (b?.type === "tool_result" && !b.is_error && b.tool_use_id) turn.applied.add(b.tool_use_id);
+          }
         }
       }
       if (row.type !== "assistant") continue;
@@ -236,7 +238,9 @@ function sessionFromLog(nativeId, file, log, live, now) {
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: Math.max(latest?.subagents ?? 0, childIds.size) },
     reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
-    editLog: data.turns.flatMap(t => t.edits.map(e => e.applied ? e.log : { ...e.log, patch: null })),
+    editLog: data.turns.flatMap((t, i) => t.edits.map(e => ({
+      ...e.log, number: i + (data.turns[0].partial ? 0 : 1), patch: t.applied.has(e.id) ? e.log.patch : null,
+    }))),
     edits: data.turns.flatMap((turn) => turn.edits.map(({ path, at, added, removed }) => ({ path, at, added, removed }))),
     compactions: data.compactions, closed: !live && now - log.mtimeMs > STALE,
   });
