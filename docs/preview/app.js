@@ -356,12 +356,20 @@
   const toApp = (s, cls = "") => { const u = appUrl(s.openUrl); return u && h("a", { href: u, target: /^http/.test(u) ? "_blank" : null, rel: "noopener noreferrer", class: cls }, T.openIn(appName(s.harness))); };
 
   const mode = () => !demoMode() && S.data?.repliesEnabled === false && h("span.mode", null, T.readOnly);
+  // Older exports can mix bare project labels with CLI directory hashes.
+  // Their label-only filter remains local to this page and is never restored.
+  const keyedProjects = () => S.map.scope || S.data.sessions.every(s => s?.nav?.key) ||
+    S.data.sessions.some(s => s?.harness === "t3" && s.nav?.key);
   function header(v) {
     const n = (b) => v.near.filter((x) => x.b === b).length;
     const tabs = [["waiting", n("waiting"), T.fWaiting], ["working", n("working"), T.fWorking], ["done", n("done"), T.fDone], ["all", v.near.filter((x) => x.b !== "closed").length, T.fAll]];
     const select = (act, label, any, list, value) => h("select", { "data-act": act, "aria-label": label, value, k: act }, h("option", { value: "" }, any), list.map(([id, name]) => h("option", { value: id }, name)));
     // What is chosen stays in its list even when its last session is gone, or there would be no way back to the rest.
-    const projects = [...new Set([...v.all.map((x) => x.s.project), S.project])].filter(Boolean).sort(), agents = [...new Set([...v.all.map((x) => x.s.harness), S.agent])].filter(Boolean);
+    const agents = [...new Set([...v.all.map((x) => x.s.harness), S.agent])].filter(Boolean);
+    const selected = S.map.scope ? S.map.project : S.project;
+    const projects = keyedProjects() ? WaitdeckExplorer.projects(v.all, T).map(g => [g.key, g.name])
+      : [...new Set(v.all.map(x => x.s.project))].filter(Boolean).sort().map(p => [p, p]);
+    if (selected && !projects.some(([id]) => id === selected)) projects.push([selected, S.project || T.noMatch]);
     return h("header.top", { k: "top" },
       h("h1", null, T.appTitle, " ", mode()),
       h("div.tabs", { role: "group", "aria-label": T.filterBy }, tabs.map(([id, c, label]) =>
@@ -370,7 +378,7 @@
         WaitdeckGuide.words(S.lang).filter, filtered() && " •"),
       h("div.find", { class: S.filters ? "expanded" : "" },
         h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search, "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }),
-        (projects.length > 1 || S.project) && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
+        (projects.length > 1 || selected) && select("project", T.project, T.allProjects, projects, selected),
         (agents.length > 1 || S.agent) && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
         languages()),
       filtered() && h("div.scope", { k: "scope" },
@@ -381,10 +389,91 @@
   let first = null, exploring = false;
   const lessonAvailable = () => !memoryOnly && !!S.data?.demo && !!S.data.firstSteps && !S.round;
   const inLesson = () => lessonAvailable() && !exploring;
+  // One location per tab. Keep only the explicit scope, never the branch the
+  // map picked to illustrate the latest question. No thread, free text or action.
+  let navigationDirty = false, savedLocation = null, navigationPause = null;
+  const knownView = layout => WaitdeckExplorer.has(layout) || ["list", "team", "activity"].includes(layout);
+  const knownFilters = (agent, filter) => ["", "t3", "claude", "codex"].includes(agent) && ["all", "working", "waiting", "done"].includes(filter);
+  const branchId = k => typeof k === "string" && /^[\w-]{20}$/.test(k);
+  const projectId = k => branchId(k) || (typeof k === "string" && /^dir:[\w-]{16}$/.test(k));
+  function navigationContext() {
+    const { run, repliesEnabled, terminalEnabled, startOnYes, firstSteps } = S.data;
+    const instance = demo ? "preview" : (typeof run === "string" && /^[\w-]{12}$/.test(run) ? run : null);
+    // Compare with the current server. None of these flags are assigned back to it.
+    return instance && instance + "." + [demoMode(), firstSteps, repliesEnabled, terminalEnabled, startOnYes].map(v => +!!v).join("");
+  }
+  function saveLocation(value) {
+    if (savedLocation === value) return;
+    if (!temp.set("navigation", value)) {
+      // A full store must not bring back the previous project on reload.
+      temp.set("navigation", "!");
+      savedLocation = null;
+    } else savedLocation = value;
+  }
+  function rememberNavigation() {
+    if (!navigationDirty || memoryOnly || S.problem || navigationPause) return;
+    // Polls must not silently transfer a preference to a new server or mode.
+    navigationDirty = false;
+    const context = navigationContext();
+    if (!context) return;
+    const {scope, project, folder} = S.map;
+    const key = scope ? project : null;
+    const group = scope === "folder" ? folder : null;
+    if (S.project || !knownView(S.layout) || !knownFilters(S.agent, S.filter) ||
+        (scope && !projectId(key)) || (scope === "folder" && group !== "" && !branchId(group))) return saveLocation("!");
+    saveLocation(JSON.stringify([context, S.layout, key, group, S.agent, S.filter, !!S.q.trim()]));
+  }
+  function validScope(project, folder, agent) {
+    if (project === null && !agent) return folder === null;
+    if (project === null && folder !== null) return false;
+    if (project !== null && !projectId(project)) return false;
+    if (folder !== null && folder !== "" && !branchId(folder)) return false;
+    const names = new Set(), folders = new Set();
+    let found = false;
+    for (const s of S.data.sessions) {
+      if (!s || (project !== null && s.nav?.key !== project)) continue;
+      if (project !== null) names.add(s.nav.project);
+      if (folder !== null) {
+        if (s.nav.folderKey !== folder) continue;
+        folders.add(s.nav.folder);
+      }
+      if (!agent || agent === s.harness) found = true;
+    }
+    return found && names.size <= 1 && folders.size <= 1;
+  }
+  function checkNavigation(initial) {
+    if (initial) savedLocation = temp.get("navigation");
+    const raw = savedLocation;
+    if (!raw || (!initial && (raw === "!" || S.round || navigationPause === "stale"))) return;
+    let record;
+    try { record = JSON.parse(raw); } catch { /* a stale marker or damaged value */ }
+    const [context, layout, project, folder, agent, filter, search] = Array.isArray(record) ? record : [];
+    if (!context || context !== navigationContext() || record.length !== 7 ||
+        !knownView(layout) || !knownFilters(agent, filter) ||
+        typeof search !== "boolean" || !validScope(project, folder, agent)) {
+      navigationPause = "stale";
+      activeGuide?.close(false);
+      return saveLocation("!");
+    }
+    if (!initial) return;
+    exploring = true;
+    Object.assign(S, {layout, agent, filter});
+    Object.assign(S.map, {project, folder, history:null, scope: project === null ? null : folder === null ? "project" : "folder"});
+    if (search) navigationPause = "search";
+  }
+  function navigationNotice() {
+    const search = navigationPause === "search", L = T.explorer;
+    return h("main.navigation-reset", { k:"navigation-reset" },
+      h("h1", null, T.appTitle, " ", mode()),
+      search && h("strong", null, view().label || T.allProjects),
+      h("p", {role:"status"}, search ? L.searchOmitted : L.scopeLost),
+      button("navReset", { class:"map-action", disabled:!!S.problem }, search ? L.continueView : T.allProjects));
+  }
+
   function fromSampleMap() {
     if (!lessonAvailable()) return;
     const hash = location.hash;
-    if (hash === "#inbox") exploring = true;
+    if (hash === "#inbox") exploring = navigationDirty = true;
     else {
       const id = new URLSearchParams(hash.slice(1)).get("question");
       if (!id || hash !== "#question=" + encodeURIComponent(id) ||
@@ -394,12 +483,15 @@
     }
     // Keep the map in browser history. Reloading cannot repeat the navigation.
     try { history.replaceState(null, "", location.pathname + location.search); } catch { /* local file */ }
+    return hash !== "#inbox";
   }
   function lessonAction(value) {
     if (!lessonAvailable()) return;
     if (value === "all" || value === "start") {
       activeGuide?.close(false);
       exploring = value === "all";
+      navigationDirty = exploring;
+      if (!exploring) saveLocation("");
       render();
       root.querySelector(exploring ? ".lesson-start" : "#lesson-focus")?.focus({ preventScroll: true });
       scrollTo(0, 0);
@@ -1879,6 +1971,10 @@
     if (privateCopy && S.data) page.append(h("div.snapshot-bar", { k: "private" },
       h("span.mode", null, T.readOnly), h("p", null, T.snapshot.notice), languages(), button("forgetSnapshot", {}, T.snapshot.close)));
     if (!S.data) page.append(trouble() ?? (privateCopy ? snapshotForm() : message("loading", T.loading)));
+    else if (navigationPause) {
+      page.append(...[trouble(), navigationNotice()].filter(Boolean));
+      document.title = T.appTitle;
+    }
     else if (inLesson()) {
       first ??= WaitdeckFirst({ h, button, languages });
       page.append(first.draw(T));
@@ -1903,6 +1999,7 @@
         lessonAvailable() && button("lesson", { class: "lesson-start", "data-v": "start" }, T.firstTask.name),
         (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
       if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.harness === "t3" && x.s.nav) ? "map" : "list";
+      rememberNavigation();
       const map = (v.all.length || S.map.focus || filtered()) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
         attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
@@ -1955,8 +2052,9 @@
     (source ?? root.querySelector(".map-nav [aria-pressed=true]"))?.focus();
   }
   function selectBranch(key, value) {
+    navigationDirty = true;
     if (key === "project") { S.map.folder = null; S.map.expanded.delete("mapFolder"); }
-    Object.assign(S.map, { [key]: value, scope: key, history: false, helpers: null, limit: 6, briefs: 5 });
+    Object.assign(S.map, { [key]: value, scope: key, history: null, helpers: null, limit: 6, briefs: 5 });
     render();
   }
   function mapOpen(d, prepare) {
@@ -1983,9 +2081,10 @@
     headOf(id)?.focus({ preventScroll: true });
     cardEl(id)?.scrollIntoView({ block: "start", behavior: glide() });
   }
-  function setFilter(patch) {
+  function setFilter(patch, key = null) {
+    navigationDirty = true;
     exitMapCard();
-    if ("project" in patch) Object.assign(S.map, {scope: null, project: null, folder: null, history: false, limit: 6, expanded:new Set()});
+    if ("project" in patch) Object.assign(S.map, {scope: key ? "project" : null, project: key, folder: null, history: null, helpers: null, limit: 6, expanded:new Set()});
     S.fullQueue = false; Object.assign(S, patch); S.folded.clear(); S.kept.clear(); render();
   }
   function step(d) {
@@ -2444,6 +2543,7 @@
     },
     barOpen: () => { S.barOpen = !S.barOpen; render(); },
     layout: d => {
+      navigationDirty = true;
       exitMapCard();
       S.layout = d.v;
       if (inExplorer()) S.filter = "all";
@@ -2451,8 +2551,29 @@
       render();
       if (inExplorer()) root.querySelector(".map-nav [aria-pressed=true]")?.focus({preventScroll:true});
     },
+    navReset: () => {
+      if (!navigationPause || S.problem) return;
+      const stale = navigationPause === "stale";
+      navigationPause = null;
+      if (stale) {
+        S.layout = "map";
+        S.open.clear(); S.lastOpen = null; S.map.prepare = false;
+        exploring = true;
+        saveLocation("");
+        ACT.clear();
+      } else {
+        navigationDirty = true;
+        render();
+      }
+      root.querySelector(".map-nav [aria-pressed=true], .tabs [aria-pressed=true]")?.focus({preventScroll:true});
+    },
     mapProject: d => selectBranch("project", d.v),
-    mapFolder: d => selectBranch("folder", d.v),
+    mapWhole: d => { if (d.id === S.map.project) selectBranch("project", d.id); },
+    mapFolder: d => {
+      if (d.id && d.id !== S.map.project) return;
+      if (d.v === "*") ACT.mapWhole(d);
+      else selectBranch("folder", d.v);
+    },
     mapExpand: d => {
       if (!S.map.expanded.delete(d.v)) S.map.expanded.add(d.v);
       render();
@@ -2472,7 +2593,7 @@
       S.map.helpers = S.map.helpers === d.id ? null : d.id;
       render();
     },
-    mapFinished: () => { S.map.history = !S.map.history; render(); },
+    mapFinished: d => { S.map.history = d.v === "expand"; render(); },
     mapOpen: d => mapOpen(d, false),
     mapBack: backToMap,
     hideRequest: d => { S.requests.delete(d.id); render(); },
@@ -2615,12 +2736,15 @@
       rec.base = baseOf(e); rec.text = ev.target.value;
       R.hint = ""; keepSaid(); render();
     }
-    else if (act === "mapFolder" || act === "mapProject") ACT[act]({v: ev.target.value});
+    else if (act === "mapFolder" || act === "mapProject") ACT[act]({id, v: ev.target.value});
+    else if (act === "project" && keyedProjects()) {
+      setFilter({ project:"" }, ev.target.value || null);
+    }
     else if (act === "project" || act === "agent") setFilter({ [act]: ev.target.value });
     else if (act === "lang") { store.set("lang", ev.target.value); speak(ev.target.value); }
   });
   document.addEventListener("keydown", (ev) => {
-    if (inLesson()) return;
+    if (navigationPause || inLesson()) return;
     if ((privateCopy && !S.data) || ev.target.nodeName === "SELECT") return;
     if (ev.target.closest?.(".guide")) return;
     if (ev.key === "Escape" && !composing(ev) && !ev.repeat) {
@@ -2695,7 +2819,7 @@
     const first = !S.data;
     S.data = data; S.readAt = Date.now();
     if (liveMode) return syncLive(first);
-    if (first && data.demo) fromSampleMap();
+    if (!memoryOnly && !(first && data.demo && fromSampleMap())) checkNavigation(first);
     for (const [id, req] of S.requests) {
       const s = sessionOf(id);
       if (!s || s.closed || req.run !== data.run || s.children.some(c => !c.parentId && !c.indirect && !req.before.has(c.id))) S.requests.delete(id);

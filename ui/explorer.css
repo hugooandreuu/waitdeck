@@ -91,6 +91,10 @@
 .map-return { padding: 7px 0; gap: 18px; }
 .map-return button { flex-shrink: 0; }
 .map-empty { color: var(--soft); padding: 24px 0; }
+.navigation-reset { max-width: 46ch; margin: clamp(32px, 12vh, 128px) auto; overflow-wrap: anywhere; }
+.navigation-reset h1 { font-size: 20px; font-weight: 650; }
+.navigation-reset strong { display: block; margin-top: 20px; }
+.navigation-reset p { margin: 14px 0 20px; color: var(--soft); line-height: 1.5; }
 .map-inbox, .agents { max-width: 1080px; margin: 0 auto; padding: 22px 0; }
 .map-inbox .map-thread, .agent-picker .map-thread, .agent-family { border-top: 1px solid var(--rule); border-radius: 0; padding-block: 14px; }
 .map-inbox .map-notice { margin-bottom: 12px; }

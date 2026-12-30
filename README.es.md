@@ -19,7 +19,9 @@ Funciona con las sesiones de T3 Code, Claude Code y Codex que ya tienes. Sin com
 
 **En Windows**, con Node.js 22.15 o posterior, haz doble clic en [Start-Waitdeck.cmd](Start-Waitdeck.cmd) desde la carpeta descomprimida. En cualquier sistema puedes usar `node bin/waitdeck.js --start --port 0`. Intro abre la práctica. La opción 2 muestra tus hilos de T3 en solo lectura. Úsala solo si puedes leer todo ese perfil. El filtro por proyecto cambia la vista. Para probar con datos ficticios de varios proyectos, elige **Todos los hilos** y busca `tide-api` u `orchard-shop`. [Prueba de la beta](docs/BETA-04.md).
 
-**Para encontrar una pregunta**, abre **Mapa**. La última pregunta aparece arriba con su proyecto, carpeta e hilo. Pulsa **Abrir hilo** para leer el mensaje original. Elige una rama para filtrar **Preguntas** y **Subagentes**. En móvil, pulsa **Solo estos hilos** si ya tienes la carpeta a la vista. **Quitar filtros** recupera los demás proyectos.
+**Para encontrar una pregunta**, abre **Mapa**. Elige un proyecto y verás sus hilos de todas las carpetas. Elige una carpeta para acotar también **Preguntas** y **Subagentes**. **Abrir hilo** muestra el mensaje original. Para volver al proyecto, pulsa **Todo el proyecto** o elige **Todas** en el selector de carpetas del móvil. **Quitar filtros** recupera los demás proyectos.
+
+Al recargar, la pestaña recupera la vista, el proyecto y la carpeta que elegiste. No abre un hilo ni reanuda una ronda. Si cambia el acceso o no puede identificar la selección, te pide volver a elegir. Las búsquedas no se guardan y la página te avisa antes de quitar ese filtro.
 
 **Para seguir a un subagente**, despliega los ayudantes de un hilo en el mapa o búscalos por nombre. **Subagentes** reúne a los que necesitan atención, los que trabajan y los que acabaron, con el hilo que los llamó. **Preparar encargo** permite redactar una revisión o comparar opciones. Prepararlo no inicia agentes. En solo lectura puedes editar y copiar el ejemplo.
 

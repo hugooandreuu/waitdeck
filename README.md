@@ -19,7 +19,9 @@ It works with the T3 Code, Claude Code and Codex sessions you already have. No p
 
 **On Windows**, with Node.js 22.15 or later, double-click [Start-Waitdeck.cmd](Start-Waitdeck.cmd) in the extracted folder. On any platform run `node bin/waitdeck.js --start --port 0`. Press Enter to practice, or choose 2 to read your T3 threads. Only use this with a profile you can read in full. Project filters only affect the view. For the larger demo choose **All threads** and search for `tide-api` or `orchard-shop`.
 
-**To find a question**, open **Map**. The latest question appears at the top with its project, folder and thread. Choose **Open thread** to read the original message. Pick a branch to filter **Questions** and **Subagents**. On a phone, tap **Only these threads** if the folder you want is already visible. **Clear filters** brings back the other projects.
+**To find a question**, open **Map**. Pick a project to see threads across its folders. Pick a folder to narrow **Questions** and **Subagents** too. Use **Open thread** to read the original message. To return to the project, choose **Whole project** or select **All** under **Folders** on a phone. **Clear filters** brings back the other projects.
+
+Reloading keeps the view, project and folder you chose in that tab. It never opens a thread or resumes a round. If access changes or the selection cannot be identified, the page asks you to choose again. Search terms are discarded, and the page asks before showing results without that filter.
 
 **To follow a subagent**, expand the helpers under a thread in the map or search by name. **Subagents** groups threads by who needs attention, who's working and who's finished. **Prepare a task** lets you draft a request for a review or a comparison. Preparing it never starts an agent. In read-only mode you can edit and copy the example.
 

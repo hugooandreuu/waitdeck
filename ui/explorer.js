@@ -95,7 +95,7 @@ globalThis.WaitdeckExplorer = (() => {
         h("b", null, label), h("span", null, [path(s, true), worker?.title, ...(peers ?? [])].filter(Boolean).join(" · ")), arrow());
     }
 
-    function row({s, r, b, answered}, { full = false, brief = false } = {}) {
+    function row({s, r, b, answered}, { full = false, brief = false, folderName } = {}) {
       const q = queue.get(s.id), n = q?.asks.length, item = full && !brief && q && nextPrompt(q).prompt;
       const excerpt = !full && q && current?.s.id !== s.id && nextPrompt(q).prompt;
       const match = full && words.length && s.children.find(c => {
@@ -106,7 +106,7 @@ globalThis.WaitdeckExplorer = (() => {
       const word = answered ? T.round.how[answered] : turnNotice(s) || (r.blocked ? request :
         b === "working" ? T.working : b === "waiting" ? (n ? T.round.asks(n) : reason(r, s)) :
         b === "unknown" ? T.unknown : b === "closed" ? T.closedTitle : T.finished);
-      const meta = [full && path(s, !!item), appName(s.harness), s.model, full && helpers(s) > 0 && T.subagents(helpers(s)),
+      const meta = [folderName, full && path(s, !!item), appName(s.harness), s.model, full && helpers(s) > 0 && T.subagents(helpers(s)),
         S.drafts.get(s.id)?.trim() && T.draft].filter(Boolean);
       return button(brief ? "mapPrepare" : "mapOpen", { k: s.id, class: "map-thread", ...target(s), "data-state": b,
         "data-v": brief ? M.role : null, disabled: brief && (!briefText().trim() || briefText().length > limit) },
@@ -119,29 +119,33 @@ globalThis.WaitdeckExplorer = (() => {
         h("span.map-state", null, h("b", null, word), ago(s.since || s.lastActivityAt)), arrow());
     }
 
-    function leaf(x) {
+    function leaf(x, folderName) {
       const s = x.s, n = helpers(s), expanded = n > 0 && M.helpers === s.id;
       return h("div.map-node", {k:s.id},
-        h("div.map-node-head", null, row(x), n > 0 && button("mapHelpers", {
+        h("div.map-node-head", null, row(x, {folderName}), n > 0 && button("mapHelpers", {
           ...target(s), "aria-label":[s.title, T.subagents(n)].join(" · "), "aria-expanded":String(expanded),
         }, h("span.chevron", {"aria-hidden":"true"}), T.subagents(n))),
         expanded && workersOf(s));
     }
 
-    function branch(groups, selected, title, action) {
+    function branch(groups, selected, title, action, whole) {
       const short = groups.length > 8 && !M.expanded.has(action);
       const shown = short ? groups.slice(0, 8) : groups;
-      if (!shown.includes(selected)) shown[shown.length - 1] = selected;
+      if (selected && !shown.includes(selected)) shown[shown.length - 1] = selected;
+      // The project-wide option is not a folder. An empty key already means loose threads.
+      const all = whole && button("mapWhole", {k:"whole", "data-id":whole.key, "aria-pressed":String(!selected)},
+        h("span", null, L.wholeProject), h("span.map-total", null, T.destinations(whole.items.length)));
       return h("section.map-branch", {k: action, "aria-label": title}, h("h2", null, title, h("span", null, groups.length)),
-        h("div.map-tree", null, shown.map(g => {
+        h("div.map-tree", null, all, shown.map(g => {
           const n = g.waiting;
-          return button(action, {k: g.key || "loose", "data-v": g.key, "aria-pressed": String(g === selected)},
+          return button(action, {k: g.key || "loose", "data-id":whole?.key, "data-v": g.key, "aria-pressed": String(g === selected)},
             h("span", null, g.name), h("span.map-total", null,
               n > 0 ? h("span.pending", {title:T.projectCount(n, 0)}, n, "/", g.items.length, " ", L.pending.toLocaleLowerCase(S.lang))
                 : T.destinations(g.items.length)));
         }), groups.length > 8 && button("mapExpand", {class:"map-more", "data-v":action, "aria-expanded":String(!short)},
           short ? L.more + " · " + (groups.length - shown.length) : T.lessAdvice)),
-        h("select", {k: "pick", "data-act": action, "aria-label": title, value: selected.key},
+        h("select", {k: "pick", "data-act": action, "data-id":whole?.key, "aria-label": title, value: selected?.key ?? "*"},
+          whole && h("option", {value:"*"}, L.allFolders),
           groups.map(g => h("option", {value: g.key}, g.name))));
     }
 
@@ -153,30 +157,35 @@ globalThis.WaitdeckExplorer = (() => {
         ?? groups.find(g => g.items.some(x => x.s.id === current?.s.id))
         ?? groups.find(g => g.items.includes(list[0])) ?? groups[0];
       const project = pick(groups, M.project);
-      const folder = pick(project.folders, M.project === project.key ? M.folder : null);
-      M.project = project.key; M.folder = folder.key;
-      const nested = project.folders.length > 1 || !!folder.key;
+      const whole = M.scope === "project" && project.folders.length > 1;
+      const folder = whole ? null : pick(project.folders, M.project === project.key ? M.folder : null);
+      M.project = project.key; M.folder = folder?.key ?? null;
+      const nested = project.folders.length > 1 || !!folder?.key;
+      const items = (folder ?? project).items;
+      const labels = whole && new Map(project.folders.map(g => [g.key, g.name]));
+      const thread = x => leaf(x, labels && labels.get(x.s.nav?.folderKey || ""));
       const history = [], active = [];
-      for (const x of folder.items) {
+      for (const x of items) {
         const past = ["done", "answered", "closed"].includes(x.b) && !uncertain(x.s) && !S.drafts.get(x.s.id)?.trim();
         (past ? history : active).push(x);
       }
       active.sort((a, b) => Number(!!b.r.blocked) - Number(!!a.r.blocked) || newest(a, b));
       history.sort(newest);
-      const expanded = M.history || !active.length;
+      // A small explicit selection fits in one view. Keep the archive collapsible.
+      const expanded = !active.length || (M.history ?? (!!M.scope && items.length <= 6));
       const shown = !active.length && !M.history ? history.slice(0, M.limit) : history;
       return h("div.map-branches", {class: nested ? "nested" : "", k: "tree"},
         h("div.map-links", {k: "map-links", "aria-hidden": "true"}),
         branch(groups, project, L.projects, "mapProject"),
-        nested && branch(project.folders, folder, L.folders, "mapFolder"),
+        nested && branch(project.folders, folder, L.folders, "mapFolder", project.folders.length > 1 && project),
         h("section.map-leaves", {k: "leaves"},
-          h("div.map-caption", null, h("h2", null, T.inbox.threads, h("span", null, folder.items.length)),
-            folder.items.length < list.length && button("mapSlice", {"data-id":project.key, "data-v":folder.key}, L.only)),
-          h("div.map-tree", null, active.slice(0, M.limit).map(leaf),
+          h("div.map-caption", null, h("h2", null, T.inbox.threads, h("span", null, items.length)),
+            folder && items.length < list.length && button("mapSlice", {"data-id":project.key, "data-v":folder.key}, L.only)),
+          h("div.map-tree", null, active.slice(0, M.limit).map(thread),
             active.length > M.limit && button("mapMore", { class: "map-more" }, L.more, " · ", active.length - M.limit)),
-          history.length > 0 && active.length > 0 && button("mapFinished", {class:"map-more", "aria-expanded":String(expanded)},
+          history.length > 0 && active.length > 0 && button("mapFinished", {class:"map-more", "data-v":expanded ? "fold" : "expand", "aria-expanded":String(expanded)},
             expanded ? "− " : "+ ", T.finishedTitle, " · ", history.length),
-          expanded && h("div.map-tree", {k: "past"}, shown.map(leaf),
+          expanded && h("div.map-tree", {k: "past"}, shown.map(thread),
             shown.length < history.length && button("mapMore", { class: "map-more" }, L.more, " · ", history.length - shown.length))));
     }
 
@@ -281,7 +290,7 @@ globalThis.WaitdeckExplorer = (() => {
       const source = sections[i - 1].querySelector('[aria-pressed="true"]');
       if (!source) continue;
       const a = source.getBoundingClientRect(), left = a.right - bounds.left, y = center(a);
-      for (const node of sections[i].querySelectorAll(".map-tree > button[data-act=mapFolder], .map-thread")) {
+      for (const node of sections[i].querySelectorAll(".map-tree > button[data-act=mapFolder], [data-act=mapWhole], .map-thread")) {
         const b = node.getBoundingClientRect(), right = b.left - bounds.left, end = center(b);
         const x = (left + right) / 2;
         const path = document.createElementNS(ns, "path");
