@@ -26,7 +26,7 @@ async function setup({demo=false, readOnly=false, source}={}) {
     message("m1","¿Abrimos los domingos?","user"),message("m2","Primero lo compruebo."),
     message("m3","Sí","user"),message("m4","**Cerrado**. ¿Lo quito?")]));
   const server = (path,body,{headers,signal}) => {
-    if (path === "api/state") return {json:w.state()};
+    if (path === "api/state") return w.readState?.() ?? {json:w.state()};
     if (path === "api/chat") {
       const key = headers["X-Waitdeck-Chat"];
       w.reads.push({key,headers,signal});
@@ -636,4 +636,82 @@ test("a partial turn and an older page cannot hand off a review from a newer tea
   p.press("chatOlder");await settle();
   assert.ok(!p.find(".trace-detail")&&!p.act("traceMember")&&!p.act("traceBrief"));
   assert.deepEqual(p.sent(),[]);
+});
+
+test("a stale poll, a pending read and a 503 cannot rearm Enter or a review after a pause",async()=>{
+  for (const failed of [false,true]) {
+    const w=await setup(), {p}=w;
+    p.press("mapOpen",main);await settle();
+    p.type(".reply textarea","Keep this");
+    p.press("chatDetails");
+    assert.ok(p.act("traceBrief")&&!p.act("traceBrief").hasAttribute("disabled"));
+    let old, fresh;
+    w.readState=()=>new Promise(r=>old=r);
+    await p.poll();
+    await p.visible(false);
+    w.readState=()=>new Promise(r=>fresh=r);
+    await p.visible(true);
+    old({json:w.state()});await settle();
+    if (failed) { fresh({status:503});await settle(); }
+    p.find(".reply textarea").focus();
+    p.key("Enter");await settle();
+    assert.equal(p.sent().length,0);
+    assert.ok(p.find(".reply .send").hasAttribute("disabled"));
+    assert.ok(!p.press("traceBrief"));
+    if (!failed) { fresh({json:w.state()});await settle(); }
+    else { w.readState=null;await p.poll(); }
+    assert.equal(p.find(".reply textarea").value,"Keep this");
+    assert.ok(!p.find(".reply .send").hasAttribute("disabled"));
+    assert.deepEqual(p.sent(),[]);
+  }
+});
+
+test("after hiding the tab a cached quick answer waits for the fresh inbox AND conversation",async()=>{
+  const text="Should I send the preview today?";
+  const w=await setup({source:key=>thread(key,[message("a1",text)])}),{p}=w;
+  w.rows=w.rows.map(s=>s.id===main?{...s,lastText:text,asks:[]}:s);
+  await p.poll();
+  p.press("mapOpen",main);await settle();
+  assert.ok(p.act("inboxAnswer","yes"));
+  let state, chat;
+  await p.visible(false);
+  w.readState=()=>new Promise(r=>state=r);
+  w.feed=key=>new Promise(r=>chat=()=>r(thread(key,[message("a1",text)])));
+  await p.visible(true);
+  p.wait(800);
+  assert.ok(!p.press("inboxAnswer","yes"));
+  state({json:w.state()});await settle();
+  p.wait(800);
+  assert.ok(!p.press("inboxAnswer","yes"));
+  assert.deepEqual(p.sent(),[]);
+  chat();await settle();
+  assert.ok(p.act("inboxAnswer","yes"));
+});
+
+test("a complete first frame for a different answer cannot enable sending or delegation from an old summary",async()=>{
+  for(const [newId,newText] of [["a2","Same question?"],["a1","Changed text?"],["a2","Changed text?"]]){
+    const io=wire(), key=id("checkout"), w=await setup({source:io.request}), {p}=w;
+    const state=w.state;
+    let last="a1";
+    w.state=()=>{
+      const next=state(), s=next.sessions.find(s=>s.id===main);
+      s.chatLast=last;
+      s.lastText="Same question?";
+      return next;
+    };
+    await p.poll();
+    io.send({key,etag:"before",page:{key,messages:[message(newId,newText)]}});
+    p.press("mapOpen",main);await settle();
+    assert.match(p.find(".chat-scroll").textContent,/question|Changed/);
+    p.type(".reply textarea","Draft for a fresh turn.");
+    p.key("Enter");await settle();
+    assert.equal(p.sent().length,0);
+    assert.ok(p.find(".reply .send").hasAttribute("disabled"));
+    p.press("chatDetails");
+    assert.ok(!p.press("traceBrief"));
+    w.feed=k=>thread(k,[message(newId,"Same question?")]);last=newId;
+    await p.poll();
+    assert.ok(!p.find(".reply .send").hasAttribute("disabled"));
+    assert.deepEqual(p.sent(),[]);
+  }
 });

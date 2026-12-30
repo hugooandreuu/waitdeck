@@ -11,6 +11,15 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
     current.listening = false;
   }
 
+  function suspend() {
+    if (!current) return;
+    pause();
+    // Keep the text, but require a new summary AND a new page (or its 304).
+    current.loaded = null;
+    current.seen = S.data;
+    render();
+  }
+
   function forget() {
     pause();
     current?.observer?.disconnect();
@@ -91,7 +100,14 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
       p.data = data;
       p.etag = etag;
     } else if (!p.data || p.etag !== etag) throw Error();
-    p.loaded = rev;
+    // The first complete frame may already belong to a newer turn than
+    // the inbox. Even an identical question can have a different message ID.
+    const last = p.data.messages.at(-1), s = p.subject;
+    const aligned = !s.chatLast || s.state === "working" || (last?.role === "assistant" &&
+      s.chatLast === last.id && !last.queued && (last.cut
+        ? s.lastText?.length === 20_000 && s.lastText.startsWith(last.text.slice(0,-1))
+        : last.text === s.lastText));
+    p.loaded = aligned ? rev : null;
   }
 
   // Never run the whole inbox, editor, and older Markdown through the renderer
@@ -170,7 +186,8 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
   }
 
   function canAct() {
-    return !child && !!current && !current.history.length && !!current.data && !current.failed && !current.unread &&
+    return !S.problem && !S.resuming && !document.hidden &&
+      !child && !!current && !current.history.length && !!current.data && !current.failed && !current.unread &&
       (!current.key || (current.loaded === current.rev &&
         (!current.data.messages.at(-1)?.streaming || current.subject.state === "working")));
   }
@@ -279,7 +296,10 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
   function sync(T) {
     if (!showing) return forget();
     const p = current, el = root.querySelector(".chat-scroll"), host = el?.querySelector(".chat-body");
-    if (document.hidden || S.problem) pause();
+    if (document.hidden || S.problem || S.resuming) {
+      pause();
+      if (p) p.loaded = null;
+    }
     else if (p?.key && !p.failed && (!p.history.length || !p.data) && p.seen !== S.data) {
       if (p.listening) pause();
       if (!p.controller) load(p);
@@ -379,7 +399,7 @@ globalThis.WaitdeckChat = function ({S, root, h, button, morph, render, when, fo
   return {choose, canAct, matchesLast, repeats, canAnswer: () => matchesLast() && current.follow,
     teamOpen:id => panel==="details" && hasTeam() && current.subject.id===id,
     canReview:() => canAct() && !current.data.messages.at(-1)?.streaming,
-    view, sync, move, jump, peers, pause, begin(){showing = false;},
+    view, sync, move, jump, peers, suspend, begin(){showing = false;},
     get child(){return child;}, get panel(){return panel;},
     toggle(name) {panel = panel === name ? "" : name; render();}};
 };

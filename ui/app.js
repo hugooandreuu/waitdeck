@@ -1527,7 +1527,7 @@
   // suggestion, search or navigation preference into permission to start work.
   let worker = null;
   const workerMode = () => !liveMode && !privateCopy && (demoMode() || (S.data?.subagentsEnabled && S.data.repliesEnabled));
-  const canLaunch = s => !!s && workerMode() && !S.problem && !S.round && !navigationPause &&
+  const canLaunch = s => !!s && workerMode() && !S.problem && !S.resuming && !S.round && !navigationPause &&
     s.harness === "t3" && !s.parentId && !s.workerOf && !s.closed && s.state === "done" &&
     !s.coach?.collisions.length && !s.coach?.input && !s.coach?.permission && !s.activeHelpers &&
     !arr(s.children).some(c => !["done","error"].includes(c.state)) &&
@@ -1972,7 +1972,8 @@
         ((r.blocked || b === "unknown" || s.state === "error") && reason(r,s));
       if (notice) return {note:notice};
       if (writing) return {note:T.activity.writing(),typing:true};
-      return {note:!changed && b === "working" && (T.activity[s.activity?.code]?.(s.activity?.detail) || T.working)};
+      if (changed) return {note:!S.problem && s.chatKey && T.chat.loading};
+      return {note:b === "working" && (T.activity[s.activity?.code]?.(s.activity?.detail) || T.working)};
     },
   });
   let priorLayout = null;
@@ -2563,6 +2564,7 @@
     return false;
   }
   async function send(id, quick) {
+    if (S.problem || S.resuming || document.hidden) return;
     if (inExplorer() && S.map.focus && (!chat.canAct() || id !== S.map.focus)) return;
     const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? quick?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
     if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
@@ -3235,7 +3237,7 @@
     } catch { problem = "stopped"; } finally { flying--; }
     if (old()) return;
     S.problem = problem;
-    if (!problem) accept(data);
+    if (!problem) { S.resuming = false; accept(data); }
     render();
   }
   function accept(data) {
@@ -3276,7 +3278,13 @@
     addEventListener("hashchange", () => takeToken() && load());
     let idle = 0; // with a wrong key there is no hurry
     setInterval(() => { if (!document.hidden && !flying && (S.problem !== "token" || ++idle % 6 === 0)) load(); }, liveMode ? 1000 : 2500);
-    document.addEventListener("visibilitychange", () => document.hidden ? chat.pause() : load());
-    addEventListener("pagehide", chat.pause);
+    function suspend() {
+      used = ++asked; // a poll started before the pause cannot rearm a reply
+      S.resuming = true;
+      chat.suspend();
+    }
+    document.addEventListener("visibilitychange", () => document.hidden ? suspend() : load());
+    addEventListener("pagehide", suspend);
+    addEventListener("pageshow", e => { if (e.persisted && !document.hidden && S.resuming && !flying) load(); });
   }
 })();
