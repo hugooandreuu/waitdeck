@@ -32,7 +32,7 @@ export function exercises(now) {
       scene("heading", "small", "solo", task("tide-api", "reports/week.ts", "codex", { modelId: "model-1" })),
       scene("export", "large", "parallel", task("field-notes", "pdf/export.py", "claude"), task("field-notes", "html/export.py", "t3")),
       scene("prices", "large", "contract", task("orchard-shop", "cart/price.ts", "t3"), task("orchard-shop", "cart/price.ts", "codex")),
-      scene("cleanup", "large", "review", task("tide-api", "sessions/cleanup.sql", "t3", { lines: 92 })),
+      scene("cleanup", "large", "review", task("tide-api", "sessions/cleanup.sql", "t3", { lines: 92, modelId: "gpt-6.3-astra" })),
     ], [
       scene("gallery", "large", "contract", fromMap("codex:zoom"), fromMap("t3:gallery-keys")),
       scene("caption", "small", "solo", task("orchard-shop", "product/caption.tsx", "claude", { modelId: "model-2" })),

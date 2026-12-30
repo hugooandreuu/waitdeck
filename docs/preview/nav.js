@@ -19,7 +19,8 @@
     const T = globalThis.WAITDECK_I18N[lang].site;
     const at = [...nav.children].indexOf(document.activeElement);
     nav.setAttribute("aria-label", T.nav);
-    nav.replaceChildren(...[["../", "Waitdeck"], ["index.html", T.round], ["map.html", T.map], ["../#start", T.get]].map(([href, text]) => {
+    const home = location.protocol === "file:" ? "../index.html" : "../";
+    nav.replaceChildren(...[[home, "Waitdeck"], ["index.html", T.round], ["map.html", T.map], [home + "#start", location.protocol === "file:" ? T.start : T.get]].map(([href, text]) => {
       const a = document.createElement("a");
       a.href = href; a.textContent = text;
       if (href === here) a.setAttribute("aria-current", "page");

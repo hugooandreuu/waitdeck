@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { reviewModel } from "../core/observed.js";
+import { change as record, report } from "../core/trace.js";
 import { enableResume, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
   openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, WEEK } from "./util.js";
@@ -31,29 +33,36 @@ function quotaAt(windows, now) {
 }
 
 function fileEdits(changes, cwd, at) {
-  if (!at || !changes || typeof changes !== "object") return [];
-  const records = Array.isArray(changes) ? changes.map((item) => [item?.path, item]) : Object.entries(changes);
+  const records = Array.isArray(changes) ? changes.map((item) => [item?.path, item]) :
+    changes && typeof changes === "object" ? Object.entries(changes) : [];
+  // Keep incomplete records in the version log only. Otherwise a second
+  // edit with a missing path or timestamp leaves an old review current.
+  if (!records.length) return [{ path: null, at, body: null }];
   const edits = [];
   for (const [file, change] of records) {
     const path = editPath(change?.move_path || file, cwd);
-    if (!path) continue;
     const text = change?.content; // without it the size is not known, which is not the same as zero
     const lines = typeof text === "string" ? (text ? text.replace(/\r?\n$/, "").split("\n").length : 0) : null;
     const kind = typeof change?.type === "string" ? change.type.toLowerCase() : "";
     const counts = kind === "add" ? { added: lines, removed: 0 } : kind === "delete" ?
       { added: 0, removed: lines } : lineChanges(change?.unified_diff ?? change?.diff);
-    edits.push({ path, at, ...counts });
+    const diff = change?.unified_diff ?? change?.diff;
+    const body = typeof text === "string" || (typeof diff === "string" && diff.trim())
+      ? JSON.stringify([file, change]) : null;
+    edits.push({ path, at, ...counts, body });
   }
   return edits;
 }
 
 function parseLog(head, tail, partial) {
   const data = { turns: [], firstRequest: "", lastText: "", compactions: 0, quota: null };
-  let turn, pending, talked = false;
+  let turn, pending, referenceText, talked = false;
   const open = (id, asked, startedAt, partial = false) => {
-    turn = { id, asked, partial, startedAt, endedAt: null, state: "working", answer: "", commands: 0, searches: 0, subagents: 0, edits: [],
+    turn = { id, asked: cut(asked, 1500), ref: globalThis.WaitdeckCoach.reference(asked), partial, startedAt,
+      endedAt: null, state: "working", answer: "", commands: 0, searches: 0, subagents: 0, edits: [],
       questions: new Set(), failure: null };
     data.turns.push(turn);
+    referenceText = turn.ref ? asked : null;
     if (!partial) data.lastText = ""; // what was said before does not answer this request
     if (data.turns.length > 12) data.turns.shift();
   };
@@ -96,6 +105,9 @@ function parseLog(head, tail, partial) {
       }
       if (event === "token_count") data.quota = quotaWindows(p.rate_limits) ?? data.quota;
       if (historyOnly) continue;
+      if (turn?.state === "working" && (row.type === "turn_context" || row.type === "token_usage_record")) {
+        turn.modelId = p.turn_id && p.turn_id !== turn.id ? null : p.model;
+      }
 
       if (["task_started", "turn_started"].includes(event)) {
         const startedAt = iso(p.started_at) ?? at;
@@ -103,7 +115,8 @@ function parseLog(head, tail, partial) {
           turn.endedAt = startedAt;
           turn.state = "cut";
         }
-        open(p.turn_id, pending ?? "", startedAt);
+        open(p.turn_id, pending?.text ?? "", startedAt);
+        if (pending?.id && pending.id !== turn.id) turn.ref = null;
         pending = null;
         data.activity = { code: "starting", detail: null };
         continue;
@@ -112,11 +125,15 @@ function parseLog(head, tail, partial) {
         (row.type === "response_item" && (WORK.has(p.type) || (message && p.role === "assistant")))))
         open(p.turn_id, "", at, true); // it began before the part that is read
       if (asked) {
-        const prompt = cut(asked, 1500);
         if (turn?.state === "working") {
-          if (!turn.asked) turn.asked = prompt;
+          if (!turn.asked) {
+            turn.asked = cut(asked, 1500);
+            turn.ref = globalThis.WaitdeckCoach.reference(asked);
+            referenceText = turn.ref ? asked : null;
+          } else if (turn.ref && referenceText !== asked) turn.ref = null;
+          if (p.turn_id && p.turn_id !== turn.id) turn.ref = null;
         } else {
-          pending = prompt;
+          pending = { id: p.turn_id, text: cut(asked, 20001) };
         }
       }
       if (DONE.has(event)) {
@@ -125,6 +142,9 @@ function parseLog(head, tail, partial) {
         const answer = cut(p.last_agent_message, MAX_ANSWER);
         if (answer && (!finished || finished === turn)) data.lastText = answer;
         if (finished) {
+          // A visible answer may be commentary or belong to an adjacent
+          // turn. Only an explicit, matching completion can be a report.
+          if (finished.state !== "working" || finished.id !== p.turn_id || !answer) finished.ref = null;
           finished.endedAt = iso(p.completed_at) ?? at;
           if (p.error) finished.failure = failureReason(p.error);
           finished.state = event === "turn_aborted" || p.error || finished.failure ? "cut" : "done";
@@ -166,7 +186,12 @@ function parseLog(head, tail, partial) {
         data.activity = { code: "command", detail: null };
       } else if (item.type === "FileChange") {
         const edits = fileEdits(item.changes, data.cwd, at);
-        if (turn && !["failed", "declined"].includes(item.status)) turn.edits.push(...edits);
+        if (turn && !["failed", "declined"].includes(item.status)) {
+          const run = p.turn_id && p.turn_id !== turn.id ? null : turn.id;
+          const modelId = run ? turn.modelId : null;
+          for (const { body, ...edit } of edits) turn.edits.push({ ...edit, modelId,
+            log: record(run, modelId, edit.path, item.status && item.status !== "completed" ? null : body, at) });
+        }
         data.activity = { code: "edit", detail: pathName(edits.at(-1)?.path) };
       } else if (item.type === "WebSearch" || (item.type === "Extension" && /web.?search/i.test(item.kind ?? ""))) {
         if (turn) turn.searches++;
@@ -201,6 +226,7 @@ function fromLog(log, titles, now) {
   const working = !asking && latest?.state === "working" && now - mtimeMs < 10 * 60_000;
   const lastActivityAt = data.lastAt ?? new Date(mtimeMs).toISOString();
   const parent = meta.parent;
+  const numberOf = t => data.turns.indexOf(t) + (data.turns[0].partial ? 0 : 1);
   return session("codex", meta.id, {
     title: cut(title?.title || data.firstRequest || "Untitled", 160), cwd: data.cwd, branch: meta.branch ?? null,
     createdAt: iso(meta.timestamp) ?? data.turns[0]?.startedAt ?? lastActivityAt, lastActivityAt,
@@ -212,9 +238,14 @@ function fromLog(log, titles, now) {
     lastText: data.lastText, closed: Boolean(title?.archived) || (!working && now - mtimeMs > STALE),
     turns: shownTurns(data.turns, { at: lastActivityAt }),
     activity: working ? data.activity ?? { code: "starting", detail: null } : null,
-    counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
+    counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.filter(e => e.path && e.at).map(e => e.path)).size,
       searches: latest?.searches ?? 0, subagents: latest?.subagents ?? 0 },
-    edits: data.turns.flatMap((turn) => turn.edits), compactions: data.compactions, quota: quotaAt(data.quota, now),
+    reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
+    editLog: data.turns.flatMap(t => t.edits.map(e => ({ ...e.log, number: numberOf(t) }))),
+    reports: data.turns.filter(t => t.state === "done" && !t.partial && t.ref)
+      .map(t => report(t.id, t.modelId, t.ref, t.answer, t.startedAt, t.endedAt, numberOf(t))).filter(Boolean),
+    edits: data.turns.flatMap(t => t.edits.filter(e => e.path && e.at).map(({ modelId, log, ...edit }) => edit)),
+    compactions: data.compactions, quota: quotaAt(data.quota, now),
   });
 }
 

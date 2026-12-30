@@ -209,6 +209,179 @@ test("a confirmed receipt from a different tab protects the same open draft even
   }
 });
 
+test("the queue resumes the actual next question, before equally urgent new ones but after a deadline", async () => {
+  const a = make("alpha", TWO, { since: iso(180) }), b = make("beta", TWO, { since: iso(1) });
+  const w = await open([a, b]), p = w.p;
+  assert.equal(p.find(".destination").dataset.id, b.id);
+  p.press("round", a.id); p.press("pick", "yes"); p.press("confirm");
+  p.type(".q textarea", "Keep last week"); p.press("leave");
+  assert.equal(p.find(".destination").dataset.id, a.id);
+  assert.match(p.find(".destination q").textContent, /delete the old logs/);
+  assert.match(p.find(".destination").textContent, /draft/i);
+  p.press("round");
+  assert.match(p.find("#rq").textContent, /delete the old logs/);
+  assert.equal(p.find(".q textarea").value, "Keep last week");
+  p.press("leave");
+  w.sessions.push(make("urgent", "Please decide today. Should I use blue today?"));
+  await p.poll();
+  assert.equal(p.find(".destination").dataset.id, "t3:urgent");
+  w.sessions = [{ ...a, moment: "new turn" }, b]; await p.poll();
+  assert.equal(p.find(".destination").dataset.id, b.id, "old writing does not promote a new question");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("the queue and thread show the same question as reopening after a skip or a cleared choice", async () => {
+  for (const step of ["clear", "skip", "confirm"]) {
+    const { p } = await open([make("alpha", TWO)]);
+    p.press("round", "t3:alpha");
+    if (step === "skip") p.press("skip");
+    else { p.press("pick", "yes"); p.press("confirm"); }
+    if (step === "clear") { p.press("back"); p.press("pick", "yes"); }
+    p.press("leave");
+    const prompt = p.find(".destination q").textContent;
+    const match = step === "confirm" ? /delete the old logs/ : /deploy alpha/;
+    assert.match(prompt, match);
+    assert.match(p.find(".card .said").textContent, match);
+    p.press("round", "t3:alpha");
+    assert.ok(p.find("#rq").textContent.endsWith(prompt));
+    assert.deepEqual(p.sent(), []);
+  }
+});
+
+test("a check, a helper permission, a paired conflict and a card draft each point to the right thread", async () => {
+  const a = make("alpha", TWO), b = make("beta", "Which time?");
+  const w = await open([a, b]), p = w.p;
+  p.press("toggle", b.id); p.type(".reply textarea", "Private time"); p.press("toggle", b.id);
+  assert.equal(p.find(".priority button")?.dataset.id, b.id);
+  p.press("priority", b.id);
+  assert.equal(p.doc.activeElement.value, "Private time");
+  assert.equal(p.find(".round"), null);
+  const working = { state: "working", edits: [{ path: "/demo/app.ts", at: iso(2) }] };
+  const peer = make("peer", "", { ...working, queueHeld: true, queued: true, reply: "none" });
+  const writer = make("writer", "", working);
+  w.sessions.push(peer, writer);
+  await p.poll();
+  assert.equal(p.find(".priority button").dataset.id, writer.id);
+  assert.match(p.find(".priority").textContent, /peer/);
+  p.press("priority", writer.id);
+  assert.match(p.find(".guide").textContent, /peer/);
+  w.sessions.push(make("helper", "", { parentId: a.id, state: "waiting_permission" }));
+  await p.poll();
+  assert.equal(p.find(".priority button").dataset.id, a.id);
+  assert.match(p.find(".priority").textContent, /permission/i);
+  w.sessions.push(make("check", "Ready. Is it OK?", { harness: "claude", id: "claude:check", resumeBlock: "check", reply: "none" }));
+  await p.poll();
+  assert.equal(p.find(".priority button").dataset.id, "claude:check");
+  p.type("#q", "beta");
+  assert.equal(p.find(".priority button").dataset.id, b.id);
+  assert.doesNotMatch(p.find(".priority").textContent, /alpha|peer|check|Private time/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("the team view connects a helper and its file conflict to the parent, with scoped peers", async () => {
+  const edit = { state: "working", edits: [{ path: "/demo/app.ts", at: iso(2) }] };
+  const w = await open([make("alpha", "", { state: "working" }), make("beta", "", edit),
+    make("child", "", { ...edit, parentId: "t3:alpha" }), make("ask", "", { parentId: "t3:alpha", state: "waiting_permission" })]);
+  const p = w.p;
+  assert.ok(p.press("layout", "team"));
+  const team = () => p.find('.team [data-id="t3:alpha"] .relations');
+  assert.match(team().textContent, /ask.*permission/i);
+  assert.match(team().textContent, /child.*working/i);
+  assert.match(team().textContent, /beta/);
+  assert.equal(p.find('.team .card[data-id="t3:child"]'), null);
+  assert.ok(!p.act("teamAsk", "t3:alpha"));
+  p.type("#q", "alpha");
+  assert.doesNotMatch(team().textContent, /beta|app\.ts/);
+  p.type("#q", "");
+  w.sessions.pop();
+  await p.poll();
+  assert.ok(p.press("teamConflict", "t3:alpha"));
+  assert.match(p.find(".guide").textContent, /beta/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("the team view opens the exact pending question and never starts a different round after a change", async () => {
+  const a = make("alpha", TWO), b = make("beta", "Should I select green?");
+  const w = await open([a, b]), p = w.p;
+  assert.ok(p.press("layout", "team"));
+  assert.ok(p.press("teamAsk", b.id));
+  assert.match(p.find("#rq").textContent, /green/);
+  p.type(".q textarea", "Keep this note"); p.press("leave");
+  assert.ok(p.find(".team"));
+  p.press("layout", "activity"); p.press("layout", "team");
+  assert.ok(p.press("teamAsk", b.id));
+  assert.equal(p.find(".q textarea").value, "Keep this note");
+  p.press("leave");
+  w.sessions = [a, { ...b, stopped: true }]; await p.poll();
+  assert.ok(!p.act("teamAsk", b.id));
+  assert.ok(p.act("teamAsk", a.id));
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a permission stays ahead of another helper's question with or without a round", async () => {
+  const w = await open([make("input", "", { state: "waiting_input" }),
+    make("approval", "", { state: "waiting_permission", since: iso(30) })]);
+  assert.equal(w.p.find(".sign [data-act=reveal]").dataset.id, "t3:approval");
+  w.sessions.push(make("later", TWO));
+  await w.p.poll();
+  assert.equal(w.p.find(".priority button").dataset.id, "t3:approval");
+  assert.deepEqual(w.p.sent(), []);
+});
+
+test("missing thread recovery is opt-in and read-only, scoped to the adapter and the current tab", async () => {
+  const sessions = [make("alpha", TWO), make("beta", "Which city?")], w = await open(sessions), p = w.p;
+  p.press("toggle", "t3:beta"); p.type(".reply textarea", "Valencia");
+  p.press("round", "t3:alpha"); p.type(".q textarea", "Just a note"); p.press("leave");
+  const session = p.session, stored = [...session.map];
+  const load = async (rows, adapters, tab = session) => {
+    const page = openPage({ session: tab, server: () => ({ json: { ...stateOf(rows), ...(adapters ? { adapters } : {}) } }) });
+    await settle();
+    return page;
+  };
+  const restored = await load([]);
+  assert.equal(restored.find(".recovery textarea"), null);
+  assert.ok(restored.press("recovery"));
+  const fields = restored.doc.body.querySelectorAll(".recovery textarea");
+  assert.deepEqual(fields.map(t => t.value).sort(), ["Just a note", "Valencia"]);
+  assert.ok(fields.every(t => t.hasAttribute("readonly")));
+  assert.equal(restored.find(".recovery form"), null);
+  assert.deepEqual(restored.sent(), []);
+  assert.deepEqual([...session.map], stored);
+  assert.ok(!(await load([], [{ id: "claude" }])).act("recovery"));
+  assert.ok(!(await load([], null, storage())).act("recovery"));
+  const active = await load(sessions);
+  assert.equal(active.act("recovery"), undefined);
+  active.press("toggle", "t3:beta");
+  assert.equal(active.find(".reply textarea").value, "Valencia");
+  assert.deepEqual(active.sent(), []);
+});
+
+test("recovery hides used replies, flags uncertain receipts and closes if a thread returns", async () => {
+  const session = storage(), attempted = { n: "fake", rev: "old", doubt: "check", text: "Check in the original" };
+  session.setItem("waitdeck.attempts", JSON.stringify({ "t3:alpha": attempted }));
+  session.setItem("waitdeck.drafts", JSON.stringify({ "t3:alpha": { text: attempted.text }, "claude:private": { text: "Out of scope" } }));
+  session.setItem("waitdeck.round", JSON.stringify({
+    "t3:old": { how: "sent", text: "Used already", a: { x: { ok: true, text: "Part of a send" } }, asks: [{ id: "x", text: "Done?" }] },
+    "t3:broken": { asks: [null], lost: [null] },
+  }));
+  let rows = [];
+  const p = openPage({ session, server: () => ({ json: stateOf(rows) }) });
+  await settle();
+  assert.ok(p.press("recovery"));
+  const fields = () => p.doc.body.querySelectorAll(".recovery textarea").map(t => t.value);
+  assert.deepEqual(fields(), [attempted.text]);
+  assert.ok(!p.find('.recovery [data-k="t3:alpha"]'));
+  assert.match(p.find(".recovery").textContent, /check in T3 Code/i);
+  rows = [make("alpha", TWO)];
+  await p.poll();
+  assert.deepEqual(fields(), []);
+  rows = [];
+  await p.poll();
+  assert.equal(p.act("recovery").getAttribute("aria-expanded"), "false");
+  assert.deepEqual(fields(), []);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("Stop protects a reply even when removing the questions takes it outside the search", async () => {
   const w = await open([make("alpha", TWO)]), p = w.p;
   p.type("#q", "deploy");

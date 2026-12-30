@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { P, database } from "./helpers/t3-store.js";
 import test from "node:test";
 import t3 from "../src/adapters/t3.js";
 import { buildMap } from "../src/map/data.js";
@@ -19,7 +20,6 @@ const SIDE = "33333333-4444-4555-8666-777777777777";
 const CLOSED = "44444444-5555-4666-8777-888888888888";
 const AT = "2026-03-10T12:00:00.000Z";
 const END = "2026-03-10T12:05:00.000Z";
-const P = "orchestration_v2_projection_";
 
 function fixture(t) {
   const home = mkdtempSync(join(tmpdir(), "waitdeck-t3-"));
@@ -27,25 +27,163 @@ function fixture(t) {
   return { home, platform: "win32", now: () => Date.parse(END) };
 }
 
-function database(env) {
-  const folder = join(env.home, ".t3", "userdata");
-  mkdirSync(folder, { recursive: true });
-  const db = new DatabaseSync(join(folder, "statev2.sqlite"));
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec([
-    ["projection_projects", "project_id,title,workspace_root"],
-    [P + "threads", "thread_id,project_id,title,created_at,updated_at,archived_at,deleted_at,payload_json"],
-    [P + "runs", "thread_id,run_id,ordinal,status,requested_at,completed_at,payload_json"],
-    [P + "messages", "thread_id,message_id,run_id,role,created_at,payload_json"],
-    [P + "subagents", "thread_id,status,started_at"],
-    [P + "runtime_requests", "thread_id,kind,status,created_at"],
-    [P + "plans", "thread_id,run_id,payload_json"],
-    [P + "turn_items", "thread_id,run_id,type,updated_at,payload_json,status GENERATED ALWAYS AS (json_extract(payload_json, '$.status'))"],
-  ].map(([table, columns]) => "CREATE TABLE " + table + " (" + columns + ")").join(";\n"));
-  const insert = (table, ...values) =>
-    db.prepare("INSERT INTO " + table + " VALUES (" + values.map(() => "?").join(",") + ")").run(...values);
-  return { db, insert, folder };
-}
+test("T3 reports need a matching, ordered request and answer, even when only the messages change", async t => {
+  const env = fixture(t), { db, insert } = database(env);
+  const marker = "WD1-"+"a".repeat(20)+"."+"b".repeat(20);
+  const request = text => JSON.stringify({text, createdBy:"user"});
+  const mid = "2026-03-10T12:02:00.000Z";
+  const late = "2026-03-10T12:04:00.000Z";
+  try {
+    insert("projection_projects","demo","Demo","C:\\work\\demo");
+    insert(P+"threads",CHILD,"demo","Review",AT,END,null,null,
+      JSON.stringify({lineage:{relationshipToParent:"subagent",parentThreadId:ROOT}}));
+    insert(P+"runs",CHILD,"look",1,"completed",AT,END,JSON.stringify({userMessageId:"ask"}));
+    insert(P+"messages",CHILD,"ask","look","user",AT,request("Read this."));
+    insert(P+"messages",CHILD,"answer","look","assistant",mid,JSON.stringify({text:marker+" OK\nChecked synthetic-evidence."}));
+    const read = async () => (await t3.list(env))[0].reports.length;
+    assert.equal(await read(),0);
+    db.prepare("UPDATE "+P+"messages SET payload_json=? WHERE message_id='ask'").run(request(marker));
+    assert.equal(await read(),1,"a first request can arrive after the thread timestamp");
+    insert(P+"messages",CHILD,"more","look","user",late,request("Actually, please wait."));
+    assert.equal(await read(),0,"the user corrected the request");
+    db.exec("DELETE FROM "+P+"messages WHERE message_id='more'");
+    db.prepare("UPDATE "+P+"messages SET created_at=? WHERE message_id='ask'").run(late);
+    assert.equal(await read(),0,"the response predates the request");
+    db.prepare("UPDATE "+P+"messages SET created_at=? WHERE message_id='ask'").run(AT);
+    assert.equal(await read(),1);
+    db.prepare("UPDATE "+P+"messages SET created_at=? WHERE message_id='answer'").run("2026-03-10T14:00:00.000Z");
+    assert.equal(await read(),0,"the response is outside the completed run");
+  } finally {
+    db.exec("DROP TABLE projection_projects");
+    await t3.list(env).catch(() => {});
+    db.close();
+  }
+});
+
+test("T3 invalidates cached reports on same-size edits even without a new thread time, and keeps diffs private", async t => {
+  const env = fixture(t), { db, insert } = database(env);
+  try {
+    insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+    insert(P+"threads",ROOT,"demo","Same",AT,END,null,null,"{}");
+    const run = (model, userMessageId) => JSON.stringify({ modelSelection:{model}, userMessageId });
+    insert(P+"runs",ROOT,"writer",1,"completed",AT,AT,run("gpt-6.3-astra"));
+    const diff = line => JSON.stringify({ fileName:"private.js", diffStr:"@@ -1 +1 @@\n-old\n+" + line });
+    insert(P+"turn_items",ROOT,"writer","file_change",AT,diff("sensitive-A"));
+    const read = async () => buildState({ sessions: await t3.list(env), now: env.now() }).sessions[0];
+    const { task, version } = (await read()).trace;
+    assert.ok(task && version);
+    const ref = "WD1-" + task + "." + version;
+    const lineage = { relationshipToParent:"subagent", parentThreadId:ROOT };
+    insert(P+"threads",CHILD,"demo","Review",AT,END,null,null,JSON.stringify({lineage}));
+    insert(P+"runs",CHILD,"look",1,"completed",AT,END,run("claude-sonnet-5-6","request"));
+    insert(P+"messages",CHILD,"request","look","user",AT,JSON.stringify({ text:"Read only\n\n"+ref, createdBy:"user" }));
+    insert(P+"messages",CHILD,"response","look","assistant",END,JSON.stringify({ text:ref+" OK\nChecked synthetic-evidence." }));
+    const first = await read();
+    assert.equal(first.trace.status,"ok");
+    assert.equal(first.trace.writers[0].number,1);
+    assert.equal(first.trace.reviews[0].number,1);
+    assert.doesNotMatch(JSON.stringify(first),/sensitive-A|private\.js|synthetic-evidence/);
+    db.prepare("UPDATE "+P+"turn_items SET payload_json=?").run(diff("sensitive-B"));
+    assert.equal((await read()).trace.status,"previous");
+    db.prepare("UPDATE "+P+"turn_items SET payload_json=?").run(diff("sensitive-A"));
+    assert.equal((await read()).trace.status,"ok");
+    db.prepare("UPDATE "+P+"messages SET payload_json=? WHERE role='assistant'").run(
+      JSON.stringify({text:ref+" CHANGES\nOne check failed."}));
+    assert.equal((await read()).trace.status,"changes");
+    insert(P+"turn_items",CHILD,"look","file_change",AT,diff("also-wrote"));
+    assert.equal((await read()).trace.reviews.length,0);
+    db.prepare("DELETE FROM "+P+"turn_items WHERE thread_id=?").run(CHILD);
+    assert.equal((await read()).trace.status,"changes");
+    db.exec("UPDATE "+P+"messages SET run_id='other' WHERE role='assistant'");
+    assert.equal((await read()).trace.status,"unknown");
+    db.exec("UPDATE "+P+"runs SET status='rolled_back' WHERE run_id='writer'");
+    assert.equal((await read()).trace.version,null);
+  } finally {
+    db.exec("DROP TABLE projection_projects");
+    await t3.list(env).catch(() => {}); // release the read-only WAL snapshot
+    db.close();
+  }
+});
+
+test("a delegated T3 edit with no displayable path still identifies a writer", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  try {
+    db.exec("PRAGMA journal_mode = DELETE");
+    insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+    for (const [id, model] of [[ROOT, "gpt-6.3-astra"], [CHILD, "claude-sonnet-5-6"]]) {
+      const lineage = id === CHILD ? { relationshipToParent: "subagent", parentThreadId: ROOT } : undefined;
+      const data = JSON.stringify({ modelSelection: {model}, lineage });
+      insert(P + "threads", id, "demo", id === ROOT ? "Plan" : "Write", AT, END, null, null, data);
+      insert(P + "runs", id, "run-" + id, 1, "completed", AT, END, data);
+    }
+    const edit = id => insert(P + "turn_items", id, "run-" + id, "file_change", AT, "{}");
+    const check = async expected => {
+      const sessions = await t3.listFresh(env), now = env.now();
+      const card = buildState({ sessions, now }).sessions[0];
+      const map = buildMap({ sessions, now }).projects[0].groups[0].threads[0];
+      assert.equal(card.coach.reviewModelId, expected);
+      assert.deepEqual(map.coach, card.coach);
+      assert.equal(card.coach.modelId, "gpt-6.3-astra");
+      assert.equal(Object.hasOwn(card, "hasEdits"), false);
+      assert.equal(card.coach.collisions.length, 0);
+    };
+    edit(CHILD);
+    await check("claude-sonnet-5-6");
+    edit(ROOT);
+    await check(null);
+  } finally {
+    db.close();
+  }
+});
+
+test("review uses the runs that changed files, not a later question or a queued model change", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  try {
+    db.exec("PRAGMA journal_mode = DELETE"); // No live WAL reader between fixture changes.
+    const codex = "gpt-6.3-astra", claude = "claude-sonnet-5-6";
+    const run = (model, instanceId = "fixture-account") => JSON.stringify({
+      providerInstanceId: "fixture-account", modelSelection: {model, instanceId},
+    });
+    insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+    insert(P + "threads", ROOT, "demo", "Fixture", AT, END, null, null, run(claude));
+    insert(P + "runs", ROOT, "writer", 1, "completed", AT, END, run(codex));
+    insert(P + "runs", ROOT, "later", 2, "completed", AT, END, run(claude));
+    const edit = id => insert(P + "turn_items", ROOT, id, "file_change", AT, JSON.stringify({
+      fileName: "src/fixture.js", diffStr: "@@ -1 +1,2 @@\n-old\n+new\n+extra",
+    }));
+    const change = payload => db.prepare("UPDATE " + P + "runs SET payload_json=? WHERE run_id='writer'").run(payload);
+    const check = async (expected, queued = false) => {
+      const sessions = await t3.listFresh(env), now = env.now();
+      const card = buildState({ sessions, now }).sessions[0];
+      const thread = buildMap({ sessions, now }).projects[0].groups[0].threads[0];
+      assert.equal(card.coach.reviewModelId, expected);
+      assert.equal(Object.hasOwn(card, "reviewModelId"), false);
+      assert.doesNotMatch(JSON.stringify(card.coach), /fixture-account|private|fixture\.js/);
+      assert.deepEqual(thread.coach, queued ? undefined : card.coach);
+      assert.equal(card.model, "Sonnet 5.6", "the thread selection stays distinct");
+      assert.equal(card.queued, queued);
+      assert.equal(card.reply, "none", "this profile has no T3 executable");
+    };
+    await check(claude);
+    edit("writer");
+    await check(codex);
+    for (const bad of [run(codex, "other"), run("/private/unrelated"), "{}", run(null)]) {
+      change(bad);
+      await check(null);
+    }
+    change(run(codex));
+    insert(P + "turn_items", ROOT, "later", "file_change", AT, "{}");
+    await check(null); // the second editor still counts when the path can't be displayed
+    edit("later");
+    await check(null);
+    change(run(claude));
+    await check(claude);
+    insert(P + "runs", ROOT, "future", 3, "queued", END, null, run(codex));
+    await check(claude, true);
+  } finally {
+    db.close();
+  }
+});
 
 test("projects T3 runs, children, activity and requests from a read-only snapshot", async (t) => {
   const env = fixture(t);
@@ -97,6 +235,12 @@ test("projects T3 runs, children, activity and requests from a read-only snapsho
     assert.deepEqual(parent.tasks, [{ status: "in_progress", text: "Check keys" }]);
     assert.equal(parent.compactions, 1);
     assert.deepEqual(parent.counts, { commands: 1, files: 1, searches: 0, subagents: 1 });
+    assert.equal(parent.place.activeHelpers, 1);
+    const clock = env.now;
+    env.now = () => clock() + 7 * 3_600_000;
+    const silent = await t3.list(env); // reuse the same read-only connection
+    env.now = clock;
+    assert.equal(silent.find(s => s.id === parent.id)?.place.activeHelpers, 0, "a stale heartbeat is not evidence of live work");
     assert.deepEqual(parent.edits, [{ path: "C:\\work\\demo\\src\\key.js", at: AT, added: 2, removed: 1 }]);
     assert.equal(rows.find((row) => row.nativeId === CHILD).parentId, parent.id);
     assert.equal(rows.find((row) => row.nativeId === CLOSED).closed, true);
@@ -124,8 +268,8 @@ test("T3 send validates the UUID and uses stdin through a fixed Windows command"
   assert.equal((await t3.send(env, ROOT, "  ")).result, "failed");
   assert.equal(calls.length, 0);
   assert.deepEqual(await t3.send(env, ROOT, text), { result: "delivered", detail: null });
-  assert.deepEqual(calls, [["cmd.exe", ["/d", "/s", "/c", '"".\\t3.cmd" thread send ' + ROOT + ' -"'], {
-    input: text, timeoutMs: 60_000, cwd: join(env.home, ".t3", "bin"), windowsVerbatimArguments: true,
+  assert.deepEqual(calls, [[process.platform === "win32" ? join(process.env.SystemRoot, "System32", "cmd.exe") : "cmd.exe", ["/d", "/s", "/c", '"".\\t3.cmd" thread send --base-dir .. ' + ROOT + ' -"'], {
+    input: text, timeoutMs: 60_000, maxBytes: 64*1024, cwd: join(env.home, ".t3", "bin"), windowsVerbatimArguments: true,
   }]]);
   env.run = async () => ({ code: 0, timedOut: false, stdout: "Queued.\n" });
   assert.deepEqual(await t3.send(env, ROOT, text), { result: "queued", detail: null });
@@ -392,6 +536,56 @@ function nightly(t) {
   return { env, db, insert, calls, thread, run, read, state };
 }
 
+test("a T3 chat opened by MCP accepts one answer to the same visible turn, never to its helper", async t => {
+  const { env, thread, insert, calls, run } = nightly(t);
+  const id = "mcp:launch:" + "ab51".repeat(16);
+  thread(id);
+  thread(CHILD, { lineage: { relationshipToParent: "subagent", parentThreadId: id } });
+  run("question", 1, "completed", {}, id);
+  insert(P + "messages", id, "prompt", "question", "assistant", END, '{"text":"¿Preparo el borrador?"}');
+  assert.equal((await t3.read(env, id)).reply, "now");
+  assert.equal((await t3.read(env, CHILD)).reply, "none");
+  const deck = createWaitdeck({ env, adapters: [t3], allowReplies: true });
+  const { origin } = new URL(await deck.listen(0));
+  t.after(() => deck.server.close());
+  const headers = { origin, Authorization: "Bearer " + deck.token, "content-type": "application/json" };
+  const state = await (await fetch(origin + "/api/state", { headers })).json();
+  const s = state.sessions.find(s => s.id === "t3:" + id);
+  assert.equal(s.reply, "now");
+  assert.equal(s.children.length, 1);
+  const text = "Sí, solo el borrador. & %PATH%";
+  const reply = async (target, rev) => (await fetch(origin + "/api/send", { method: "POST", headers,
+    body: JSON.stringify({ id: target, rev, run: state.run, text, attempt: crypto.randomUUID() }) })).json();
+  const child = await t3.read(env, CHILD);
+  assert.notEqual((await reply(child.id, revisionOf(child))).result, "delivered");
+  const results = await Promise.all([reply(s.id, s.rev), reply(s.id, s.rev)]);
+  assert.ok(results.some(r => r.result === "delivered"));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].at(-1), '"".\\t3.cmd" thread send --base-dir .. ' + id + ' -"');
+  assert.equal(calls[0][2].input, text);
+  insert(P + "runs", id, "later", 2, "queued", END, null, '{"queueHeld":true}');
+  assert.equal((await t3.read(env, id)).reply, "none");
+  assert.notEqual((await reply(s.id, s.rev)).result, "delivered");
+  assert.equal(calls.length, 1);
+});
+
+test("only exact launch IDs or UUIDs can reach the T3 launcher, on either shell", async () => {
+  const id = "mcp:launch:" + "f0".repeat(32);
+  for (const platform of ["linux", "win32"]) {
+    const calls = [];
+    const env = { platform, home: "fixture", run: async (...args) => { calls.push(args); return { code: 0, stdout: "Sent." }; } };
+    for (const bad of [id + "\n", id + "\r", id.slice(1), id + "a", id.slice(0, -1), id.toUpperCase(), id.replace("f", "g"),
+      id.replace("f", "&"), id.replace("f", "%"), id.replace("f", " "), "thread:delegated-task:" + ROOT, "-v", null]) {
+      assert.equal((await t3.send(env, bad, "Yes")).detail, "invalid_reply");
+    }
+    assert.equal(calls.length, 0);
+    assert.equal((await t3.send(env, id, "Yes")).result, "delivered");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][2].input, "Yes");
+    if (platform !== "win32") assert.deepEqual(calls[0][1], ["thread", "send", "--base-dir", join(env.home, ".t3"), id, "-"]);
+  }
+});
+
 test("T3 compact recovery keeps held messages out of the round across a second restart", async t => {
   const { db, insert, run, read, state, calls } = nightly(t);
   run("compact", 1, "cancelled", { userMessageId: "cmd", startedAt: AT });
@@ -449,6 +643,118 @@ test("T3 Stop after the last read blocks the HTTP send and map resume until a fr
   assert.deepEqual(calls, []);
   run("new", 2, "completed", { startedAt: END });
   assert.equal((await read()).reply, "now");
+});
+
+test("a helper that asks after the page refresh blocks even simultaneous submissions until resolved", async t => {
+  const {env, db, insert, run, thread, read, calls} = nightly(t);
+  run("parent", 1, "completed");
+  insert(P + "messages", ROOT, "q", "parent", "assistant", END, '{"text":"Should I add the time?"}');
+  const deck = createWaitdeck({env, adapters:[t3], allowReplies:true});
+  const {origin} = new URL(await deck.listen(0));
+  t.after(() => deck.server.close());
+  const headers = {origin, Authorization: "Bearer " + deck.token, "content-type":"application/json"};
+  const before = await (await fetch(origin + "/api/state", {headers})).json();
+  const s = before.sessions[0];
+  assert.equal(s.reply, "now");
+  const answer = () => fetch(origin + "/api/send", {method:"POST", headers,
+    body: JSON.stringify({id:s.id, rev:s.rev, run:before.run, text:"Yes", attempt:crypto.randomUUID()})});
+  const sub = parentThreadId => ({lineage:{relationshipToParent:"subagent",parentThreadId}});
+  thread(CHILD, sub(ROOT));
+  thread("nested", sub(CHILD));
+  insert(P+"runtime_requests", "nested", "approval", "pending", END);
+  const replies = await Promise.all([answer(), answer()]);
+  assert.equal(calls.length, 0, "a group of waiting requests cannot grant permission");
+  for (const res of replies) assert.notEqual((await res.json()).result, "delivered");
+  assert.equal((await read()).reply, "none");
+  db.exec("UPDATE " + P + "runtime_requests SET status='resolved'");
+  assert.equal((await read()).reply, "now");
+  await Promise.all([answer(), answer()]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2].input, "Yes");
+});
+
+test("a helper's absorbed cancellation cannot hide its running turn at delegation time", async t => {
+  const {env, run, thread, read} = nightly(t);
+  run("parent", 1, "completed");
+  thread(CHILD, {lineage:{relationshipToParent:"subagent",parentThreadId:ROOT}});
+  run("live", 1, "running", {}, CHILD);
+  run("absorbed", 2, "cancelled", {}, CHILD);
+  assert.equal((await t3.read(env, CHILD)).state, "working");
+  assert.equal((await read()).reply, "now");
+  assert.equal((await t3.read(env, ROOT, {requireIdle:true})).reply, "none");
+});
+
+test("a steer still pending in a helper blocks delegation before it has a queued turn", async t => {
+  const {env, run, thread, insert} = nightly(t);
+  run("parent", 1, "completed");
+  thread(CHILD, {lineage:{relationshipToParent:"subagent",parentThreadId:ROOT}});
+  const idle = async () => (await t3.read(env,ROOT,{requireIdle:true})).reply;
+  run("latest", 1, "completed", {}, CHILD);
+  assert.equal(await idle(),"now");
+  insert(P+"turn_items", CHILD, "latest", "user_message", END, '{"status":"pending","inputIntent":"steer"}');
+  assert.equal(await idle(),"none");
+  run("later", 2, "completed", {}, CHILD);
+  assert.equal(await idle(),"now", "old signals do not block later turns");
+});
+
+test("a T3 delegation rechecks idle descendants in the last SQLite snapshot before invoking the CLI", async t => {
+  const {env, db, insert, run, thread, read, calls} = nightly(t);
+  run("parent", 1, "completed");
+  const deck = createWaitdeck({env, adapters:[t3], allowReplies:true});
+  const {origin} = new URL(await deck.listen(0));
+  t.after(() => deck.server.close());
+  const headers = {origin, Authorization: "Bearer " + deck.token, "content-type":"application/json"};
+  const shown = await (await fetch(origin + "/api/state", {headers})).json();
+  const s = shown.sessions[0];
+  const text = "Use delegate_task once to review this poster.";
+  const submit = (attempt = crypto.randomUUID(), requireIdle = true) => fetch(origin + "/api/send", {method:"POST", headers,
+    body: JSON.stringify({id:s.id, rev:s.rev, run:shown.run, text, attempt, requireIdle})});
+  const link = parentThreadId => ({lineage:{relationshipToParent:"subagent",parentThreadId}});
+  thread(CHILD, link(ROOT)); run("first",1,"completed",{},CHILD);
+  thread("nested", link(CHILD)); run("second",1,"running",{},"nested");
+  assert.equal((await read()).reply, "now", "normal replies keep their policy");
+  const blocked = async () => {
+    const response = await submit();
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).detail, "not_sent");
+    assert.equal(calls.length, 0);
+  };
+  await blocked();
+  db.exec("UPDATE " + P + "runs SET status='queued' WHERE run_id='second'");
+  await blocked();
+  db.exec("UPDATE " + P + "runs SET status='completed' WHERE run_id='second'");
+  insert(P+"subagents", CHILD, "running", END);
+  await blocked();
+  db.exec("UPDATE " + P + "subagents SET status='completed'");
+  const attempt = crypto.randomUUID();
+  const pair = await Promise.all([submit(attempt),submit(attempt)]);
+  for (const res of pair) assert.equal((await res.json()).result,"delivered");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2].input, text);
+  assert.equal((await submit(attempt,false)).status,409);
+  assert.equal(calls.length, 1);
+});
+
+test("only requests in the active helper tree count, including pending sign-in and secret cards", async t => {
+  const {db, insert, run, thread, read, calls} = nightly(t);
+  run("parent", 1, "completed");
+  const helper = {lineage:{relationshipToParent:"subagent", parentThreadId:ROOT}};
+  thread(CHILD, helper);
+  thread(SIDE, {lineage:{relationshipToParent:"side_chat",parentThreadId:ROOT}});
+  thread(CLOSED, {...helper, settledAt:END});
+  thread("unrelated");
+  for (const id of [SIDE, CLOSED, "unrelated"]) insert(P+"runtime_requests", id, "user_input", "pending", END);
+  assert.equal((await read()).reply, "now");
+  run("edit", 1, "running", {}, CHILD);
+  insert(P + "turn_items", CHILD, "edit", "secret_request", END, '{"status":"waiting"}');
+  assert.equal((await read()).reply, "none");
+  db.prepare("UPDATE " + P + "runs SET status='cancelled' WHERE thread_id=?").run(CHILD);
+  assert.equal((await read()).reply, "now");
+  insert(P + "turn_items", CHILD, "edit", "link_request", END, '{"status":"waiting"}');
+  assert.equal((await read()).reply, "none");
+  db.prepare("UPDATE " + P + "threads SET archived_at = ? WHERE thread_id = ?").run(END, CHILD);
+  assert.equal((await read()).reply, "now");
+  assert.deepEqual(calls, []);
 });
 
 test("T3 pending helper survives a cancelled run and finishes on its answer without leaking output", async t => {

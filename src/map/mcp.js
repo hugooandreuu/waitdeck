@@ -27,13 +27,19 @@ export function withGuide(page, lang) {
 
 /** `lang` is the one chosen in the person's tools; without it the page follows T3 Code or the browser, so it carries every language. */
 export function mapPage({ port, token, lang }) {
+  if (!LANGS.includes(lang)) lang = undefined;
   const words = (lang ? [lang] : LANGS).filter((l) => l !== "en" && l !== "es");
   let page = readFileSync(new URL("../../ui/map.html", import.meta.url), "utf8");
-  // A fixed locale cannot switch to Spanish. Keep the English fallback. Trim the
-  // static source only, before inserting any keys, URLs or dynamic values.
+  // With SET fixed, neither the frame nor the tab can switch languages.
+  // Both have complete dictionaries. A dynamic frame keeps its fallback.
   if (lang && lang !== "es") page = page.replace(/\/\/ begin-es[\s\S]*?\/\/ end-es/g, "");
+  if (lang && lang !== "en") page = page.replace(/\/\/ begin-(tab|frame)-en[\s\S]*?\/\/ end-\1-en/g, "");
   page = withGuide(page, lang);
-  if (lang) page = page.replace(/^[ \t]*\/\/[^\n]*\n/gm, "").replace(/^[ \t]+/gm, "");
+  // Strip whole comment lines only. Keep the /*__...__*/ insertion points.
+  if (lang) page = page.replace(/\r\n/g, "\n")
+    .replace(/^[ \t]*\/(?:\/[^\n]*|\*[ *][^*\n]*\*\/)\n/gm, "").replace(/^[ \t]+/gm, "")
+    // Keep the installed, localized map under the host's size limit. Only compact static CSS.
+    .replace(/<style>[\s\S]*?<\/style>/g, css => css.replace(/\s*([{};,])\s*/g, "$1").replace(/:\s+/g, ":"));
   return page
     .replace("__WAITDECK_URL__", `http://127.0.0.1:${port}/map/v1/state`).replace("__WAITDECK_KEY__", token).replace("__WAITDECK_LANG__", lang ?? "")
     .replace("/*__WAITDECK_WORDS__*/", () => words.map((l) => readFileSync(new URL(`../../ui/lang/${l}.map.js`, import.meta.url), "utf8")).join("\n"));

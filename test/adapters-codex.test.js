@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import codex from "../src/adapters/codex.js";
 import { requestText } from "../src/adapters/util.js";
+import { trace } from "../src/core/trace.js";
 
 const AT = "2026-03-10T12:00:00.000Z";
 const END = "2026-03-10T12:05:00.000Z";
@@ -92,7 +93,105 @@ async function readAll(t, files, now = Date.parse(END)) {
   return codex.list({ home, now: () => now });
 }
 const output = (size) => line("response_item", { type: "function_call_output", call_id: "x", output: "z".repeat(size) });
+test("Codex links a complete child report to the editing turn but rejects a cut or ambiguous request", async t => {
+  const parent = meta("writer") + event("task_started",{turn_id:"one"}) + prompt +
+    line("turn_context",{model:"gpt-6.3-astra"}) +
+    event("item_completed",{turn_id:"one",item:{type:"FileChange",changes:{"a.js":{type:"add",content:"hello"}}}}) +
+    event("task_complete",{turn_id:"one",last_agent_message:"Done."});
+  const [a] = await readAll(t,{parent});
+  const {task,version} = trace(a), ref = "WD1-"+task+"."+version;
+  const child = (request,finish) => line("session_meta",{id:"reader",cwd:"/work/demo",
+    source:{subagent:{thread_spawn:{parent_thread_id:"writer"}}}}) +
+    event("task_started",{turn_id:"look"}) + event("user_message",{message:request}) +
+    line("turn_context",{model:"gpt-6.2-sol"}) +
+    event(finish,{turn_id:"look",last_agent_message:ref+" OK\nVerified the example."},END);
+  for (const [q,finish,expected] of [["Check the attached change.\n\n"+ref,"task_complete","ok"],
+    [ref, "turn_aborted","unknown"], [ref+"\n"+"x".repeat(1550)+"\n"+ref,"task_complete","unknown"]]) {
+    const [look] = await readAll(t,{child:child(q,finish)});
+    assert.equal(trace(a,[look]).status,expected);
+  }
+});
+
+test("Codex never relabels a finished report with the next selection", async t => {
+  const ref = "WD1-"+"a".repeat(20)+"."+"b".repeat(20);
+  const review = meta("child")+event("task_started",{turn_id:"B"})+event("user_message",{message:ref})+
+    line("turn_context",{model:"gpt-6.2-sol"})+
+    event("task_complete",{turn_id:"B",last_agent_message:ref+" OK\nChecked the example."},END)+
+    line("turn_context",{model:"claude-sonnet-5-6"},END);
+  const [s] = await readAll(t,{review});
+  assert.equal(s.reports[0].model,"gpt-6.2-sol");
+});
+
+test("Codex only credits a final report with the right turn, never a draft or an overtaken request", async t => {
+  const ref = "WD1-"+"a".repeat(20)+"."+"b".repeat(20);
+  const message = ref+" OK\nChecked the example.";
+  const start = event("task_started",{turn_id:"B"});
+  const ask = event("user_message",{message:ref,turn_id:"B"});
+  const final = event("task_complete",{turn_id:"B",last_agent_message:message},END);
+  const bare = event("task_complete",{turn_id:"B"},END);
+  const prior = event("user_message",{message:ref,turn_id:"A"});
+  const fixtures = {
+    fine:start+ask+final,
+    prior:prior+start+final,
+    crossed:start+prior+final,
+    summary:start+ask+event("agent_message",{turn_id:"A",phase:"final_answer",message})+bare,
+    draft:start+ask+event("agent_message",{turn_id:"B",phase:"commentary",message})+bare,
+    changed:start+ask+event("user_message",{message:"Stop and wait.",turn_id:"B"})+final,
+    changedTail:start+["A","B"].map(ch=>event("user_message",{message:ref+"\n"+"x".repeat(1800)+ch})).join("")+final,
+    repeated:start+ask+event("user_message",{message:ref})+final,
+    noId:start+ask+event("task_complete",{last_agent_message:message},END),
+    cut:start+ask+event("turn_aborted",{turn_id:"B"})+final,
+  };
+  const sessions = await readAll(t,Object.fromEntries(Object.entries(fixtures).map(([id,input])=>[id,meta(id)+input])));
+  assert.deepEqual(sessions.filter(s=>s.reports.length).map(s=>s.nativeId).sort(),["fine","repeated"]);
+  assert.equal(sessions.find(s=>s.nativeId==="draft").lastText,message);
+});
+
+test("Codex incomplete change records invalidate the version without inventing file rows", async t => {
+  const good = {type:"add",path:"a.js",content:"one"};
+  const edit = (changes,at=AT) => event("item_completed",{turn_id:"A",item:{type:"FileChange",status:"completed",changes}},at);
+  const files = {path:edit([{type:"add",content:"two"}]),time:edit([good],null),empty:edit([]),
+    missing:edit(undefined),blank:edit([{path:"b.js",type:"update",diff:""}])};
+  const found = await readAll(t,Object.fromEntries(Object.entries(files).map(([id,extra]) => [id,meta(id)+
+    event("task_started",{turn_id:"A"})+prompt+edit([good])+extra+event("task_complete",{turn_id:"A"},END)])));
+  assert.equal(found.length,5);
+  assert.deepEqual(found.filter(s=>trace(s).version).map(s=>s.nativeId),[]);
+  for (const s of found) assert.equal(s.edits.length,s.nativeId==="blank"?2:1);
+});
+
 const BIG = 2 * 1024 * 1024 + 200 * 1024;
+
+test("Codex uses the actual patch and requires an unambiguous turn", async t => {
+  function body(id, content, turn_id) {
+    return meta(id) + event("task_started", { turn_id:"run-1" }) + prompt + line("turn_context", { model:"gpt-6.2-sol" }) +
+      event("item_completed", { turn_id, item:{ type:"FileChange", status:"completed", changes:{"banner.js":{type:"add", content}} } });
+  }
+  const found = await readAll(t, {one:body("one","private-A"),two:body("two","private-B"),unknown:body("unknown","private-A","run-2")});
+  const get = id => found.find(s=>s.nativeId===id).editLog[0];
+  assert.ok(get("one").turn && get("one").patch);
+  assert.notEqual(get("one").patch,get("two").patch);
+  assert.equal(get("unknown").turn,null);
+  assert.doesNotMatch(JSON.stringify(get("one")),/private-A|banner|run-1/);
+});
+
+test("Codex associates edits with their turn, never a later or inherited selection", async (t) => {
+  const turn = id => event("task_started", { turn_id: id }) + prompt;
+  const edit = status => event("item_completed", { item: { type: "FileChange", status,
+    changes: { "src/banner.js": { type: "add", content: "Hi" } } } });
+  const first = turn("first") + line("turn_context", { model: "gpt-6.2-sol" }) + edit("completed")
+    + event("task_complete", { turn_id: "first" }) + turn("second");
+  const second = line("turn_context", { model: "claude-sonnet-5-6" });
+  const cases = { later: [second, "gpt-6.2-sol"], declined: [second + edit("declined"), "gpt-6.2-sol"],
+    mixed: [second + edit("completed"), null], missing: [edit("completed") + second, null],
+    wrong: [line("turn_context", { turn_id: "first", model: "gpt-6.2-sol" }) + edit("completed") + second, null] };
+  const rows = await readAll(t, Object.fromEntries(Object.entries(cases).map(([id,[tail]]) => [id, meta(id) + first + tail])));
+  assert.equal(rows.length, Object.keys(cases).length);
+  for (const s of rows) {
+    assert.equal(s.modelId, "claude-sonnet-5-6");
+    assert.equal(s.reviewModelId, cases[s.nativeId][1], s.nativeId);
+    assert.ok(s.edits.every(e => !Object.hasOwn(e, "modelId")));
+  }
+});
 
 test("Codex follows a turn that began before the part that is read", async (t) => {
   const start = meta("big") + event("task_started", { turn_id: "one" }) + prompt + output(BIG) + output(10);

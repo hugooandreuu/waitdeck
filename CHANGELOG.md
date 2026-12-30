@@ -1,6 +1,14 @@
 # Changelog
 
+## 0.4.0-beta.2 · Private candidate
+
+- Read the selected T3 conversation as its local copy changes. Scrolling back keeps your place, and partial questions have no one-click answer.
+- Open **Team** beside a chat to check who changed the work, which version a reviewer saw and which report is out of date. Open the recorded contributor’s thread by identity. The review brief, private plan and reply remain separate.
+- Choose **See the team** on the first practice screen to walk through a review that predates a change. The example runs offline and sends nothing.
+
 ## 0.4.0-beta.1 · Private candidate
+
+- Start a linked T3 thread from a task or review after enabling option 6 and confirming the exact prompt. Practice uses simulated launches. Keep native delegation through the main agent as a separate action.
 
 - Start with `--t3-only` to limit the deck to T3 Code. The inbox and round show the server's read-only mode.
 - Open a destination from its entire row, expand long queues and review notices beside the inbox on wide screens.

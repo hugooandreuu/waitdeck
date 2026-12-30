@@ -7,11 +7,28 @@
   const { names, known, latest } = globalThis.WAITDECK_LANGS, use = latest(), picker = document.querySelector("select.lang");
   let lang = "en";
   const T = () => globalThis.WAITDECK_I18N[lang].site;
+  // From a downloaded copy, use that copy. The hosted command can fetch a
+  // different version, and a file: link to "./" opens a folder listing.
+  const offline = location.protocol === "file:";
+  if (offline) {
+    document.querySelector(".brand").href = "index.html";
+    document.querySelector(".hero .command code").textContent = "node bin/waitdeck.js --start --port 0";
+    for (const e of all(".hero .links, .ways > div:not(:nth-child(2)), .ways [data-t=zip], #start .after")) e.remove();
+    document.querySelector(".ways").classList.add("local");
+  }
 
   function draw() {
     document.documentElement.lang = lang;
     for (const e of all("[data-t]")) e.textContent = T()[e.dataset.t];
     for (const e of all("[data-title]")) e.title = T()[e.dataset.title];
+    const headings = all("thead th");
+    for (const cell of all("tbody td")) cell.dataset.caption = headings[cell.cellIndex].textContent;
+    if (offline) {
+      const t = globalThis.WAITDECK_I18N[lang];
+      document.querySelector("[data-t=needs]").textContent = t.firstTask.stop;
+      document.querySelector("[data-t=two]").textContent = t.firstTask.local;
+      document.querySelector("[data-t=twoText]").textContent = t.entryHints.windows + " 1 · " + t.firstTask.name + ". " + t.firstTask.stop;
+    }
     picker.value = lang;
     picker.setAttribute("aria-label", globalThis.WAITDECK_I18N[lang].language);
   }

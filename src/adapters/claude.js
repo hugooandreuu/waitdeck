@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { reviewModel } from "../core/observed.js";
+import { change } from "../core/trace.js";
 import { enableResume, localCommand, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
   pathName, requestText, run, session, shownTurns, STALE, textOr, UUID, WEEK } from "./util.js";
@@ -34,7 +36,8 @@ function parseLog(head, tail, partial) {
   const data = { turns: [], firstRequest: "", compactions: 0, lastText: "", sideAgents: new Set() };
   let turn, answerId, known = false, talked = false;
   const open = (asked, at, partial = false) => {
-    turn = { asked, partial, startedAt: at, state: "working", endedAt: null, answer: "", edits: [], commands: 0, searches: 0, subagents: 0 };
+    turn = { asked, partial, startedAt: at, state: "working", endedAt: null, answer: "", edits: [], applied: new Set(),
+      commands: 0, searches: 0, subagents: 0 };
     data.turns.push(turn);
     if (data.turns.length > 12) data.turns.shift();
   };
@@ -88,6 +91,7 @@ function parseLog(head, tail, partial) {
           turn.endedAt = at;
         }
         open(askedText(row), at);
+        turn.id = row.uuid;
         data.lastText = ""; // what was said before does not answer this request
         resume(at);
         data.activity = { code: "starting", detail: null };
@@ -111,6 +115,9 @@ function parseLog(head, tail, partial) {
           const errors = new Set(blocks.filter((block) => block?.type === "tool_result" && block.is_error)
             .map((block) => block.tool_use_id));
           if (errors.size) turn.edits = turn.edits.filter((edit) => !errors.has(edit.id));
+          for (const b of blocks) {
+            if (b?.type === "tool_result" && !b.is_error && b.tool_use_id) turn.applied.add(b.tool_use_id);
+          }
         }
       }
       if (row.type !== "assistant") continue;
@@ -134,7 +141,12 @@ function parseLog(head, tail, partial) {
         let activity = { code: "tool", detail: cleanToolName(name) };
         if (EDIT_TOOLS.has(name)) {
           const path = editPath(input?.file_path, data.cwd);
-          if (turn && path && at) turn.edits.push({ id: block.id, path, at, added: null, removed: null });
+          if (turn) {
+            const body = typeof input?.content === "string" || typeof input?.new_string === "string" ||
+              (Array.isArray(input?.edits) && input.edits.length) ? JSON.stringify(input) : null;
+            turn.edits.push({ id: block.id, modelId: message.model, path, at, added: null, removed: null,
+              log: change(turn.id, message.model, path, body, at) });
+          }
           activity = { code: "edit", detail: pathName(input?.file_path) };
         } else if (name === "Bash" || name === "PowerShell") {
           if (turn) turn.commands++;
@@ -223,9 +235,13 @@ function sessionFromLog(nativeId, file, log, live, now) {
     stateReason: state === "error" ? data.failure.reason : null, model: data.model ?? null, modelId: data.modelId, lastText: data.lastText,
     turns: shownTurns(data.turns, { asked: data.lastPrompt, at: lastActivityAt }),
     activity: state === "working" ? data.activity ?? { code: "starting", detail: null } : null,
-    counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
+    counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.filter(e => e.path && e.at).map(e => e.path)).size,
       searches: latest?.searches ?? 0, subagents: Math.max(latest?.subagents ?? 0, childIds.size) },
-    edits: data.turns.flatMap((turn) => turn.edits.map(({ path, at, added, removed }) => ({ path, at, added, removed }))),
+    reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
+    editLog: data.turns.flatMap((t, i) => t.edits.map(e => ({
+      ...e.log, number: i + (data.turns[0].partial ? 0 : 1), patch: t.applied.has(e.id) ? e.log.patch : null,
+    }))),
+    edits: data.turns.flatMap(turn => turn.edits.filter(e => e.path && e.at).map(({ path, at, added, removed }) => ({ path, at, added, removed }))),
     compactions: data.compactions, closed: !live && now - log.mtimeMs > STALE,
   });
 }

@@ -71,6 +71,16 @@ test("paths, not filenames, feed the real conflict signal and a conflict takes p
   assert.equal(suggestion({ ...solo, facts: { ...solo.facts, modelId: "sales claim" } }).model, null);
 });
 
+test("after a review exercise the two authors get opposite model examples, never proof", () => {
+  const reviews = sets.flat().filter(s => s.expected === "review");
+  assert.equal(reviews.length, 2);
+  for (const s of reviews) {
+    const plan = globalThis.WaitdeckCoach.plan(s.facts, suggestion(s).action);
+    assert.equal(plan.independence, "unverified");
+    assert.deepEqual(plan.examples.map(m => m.name), [s.code === "csv" ? "GPT-6.3 Astra" : "Claude Sonnet 5.6"]);
+  }
+});
+
 test("the public task and checklist never expose the key, model or review flag before confirmation", () => {
   const first = begin(sets, () => 1, false, () => 0);
   const other = begin(sets, () => 1, false, () => .999);

@@ -237,12 +237,12 @@ function chosenReply(part) {
   return REPLY + part;
 }
 
-export function requestText(text) {
+export function requestText(text, {hideScheduled = false} = {}) {
   let value = typeof text === "string" ? text.trim() : "";
   for (let end; (end = contextEnd(value));) value = value.slice(end);
   // Wrappers the apps put around what the person wrote, chose or scheduled. The limits keep hostile text fast.
   const task = /^<scheduled-task\b[^<>]{0,500}>/.exec(value)?.[0];
-  if (task) return /\bname="([^"]*)"/.exec(task)?.[1] ?? "";
+  if (task) return hideScheduled ? "" : /\bname="([^"]*)"/.exec(task)?.[1] ?? "";
   const [first, ...replies] = value.replace(/<\/?pasted_content\b[^<>]{0,100}>/g, "").split(REPLY);
   return (first + replies.map(chosenReply).join("")).trim();
 }

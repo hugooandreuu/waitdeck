@@ -30,7 +30,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px 64px; align-items: end; padding: clamp(28px, 5vw, 72px) 0 clamp(36px, 4vw, 60px); }
 .lead { max-width: 56ch; margin-bottom: 22px; }
 .command { display: flex; align-items: stretch; background: var(--strip); border-radius: 3px; overflow: hidden; }
-.command code { flex: 1; min-width: 0; padding: 13px 16px; overflow-x: auto; white-space: pre; }
+.command code { flex: 1; min-width: 0; padding: 13px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .command button { flex: none; padding: 0 18px; background: var(--ink); color: var(--bay); font-weight: 600; font-size: 15px; }
 .command button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .command button:focus-visible { outline-color: var(--bay); outline-offset: -5px; }
@@ -47,6 +47,7 @@ iframe.fits { height: 640px; background: #000; }
 .ways { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.85fr); gap: 32px 40px; }
 .ways > div { display: flex; flex-direction: column; gap: 8px; border-top: 2px solid var(--ink); padding-top: 14px; }
 .ways .command { margin-top: 6px; }
+.ways.local { grid-template-columns: minmax(0, 40rem); }
 .ways .command code { padding-inline: 12px; font-size: 13px; }
 .after { margin-top: 28px; }
 .scroll { overflow-x: auto; }
@@ -63,6 +64,13 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 32px; justify-content: space-b
   .says { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
+  table, tbody, tr, tbody th, tbody td { display: block; min-width: 0; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tbody tr { display: flex; flex-direction: column; padding: 14px; gap: 12px; }
+  tbody th, tbody td { padding: 0; }
+  tbody td { order: 2; overflow-wrap: anywhere; }
+  tbody td:last-child { order: 1; }
+  tbody td::before { content: attr(data-caption) / ""; display: block; font-size: 14px; color: var(--soft); }
   body { font-size: 16px; }
   .bar nav { order: 3; width: 100%; margin: 0; } .lang { margin-left: auto; }
   iframe { height: 78vh; }

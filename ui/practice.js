@@ -40,7 +40,7 @@ globalThis.WaitdeckPractice.mount = (host, sets, site) => {
     const children = [node("div", "", node("h2", "", w.title), node("p", "", w.intro)), trigger];
     if (!site || self !== top) {
       const back = node("a", "", t.site.round);
-      back.href = site ? "index.html" : "./";
+      back.href = (site ? "index.html" : "./") + "#inbox";
       children.push(back);
     }
     host.replaceChildren(...children);

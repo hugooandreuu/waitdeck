@@ -48,6 +48,199 @@ test("the round explains why a native project is copy-only instead of offering a
   }
 });
 
+// The inbox can send exactly what a single visible button says. The round stays editable.
+function quickPage(s = A(), more = {}, overrides = {}) {
+  const state = stateOf([s], { run: "inbox", ...more });
+  const page = openPage({ server: path => path === "api/state" ? { json: state } : { json: { result: "delivered" } }, ...overrides });
+  return { page, state };
+}
+test("T3 inbox shows the message and sends the chosen word once to the open parent", async () => {
+  for (const [v, text] of [["yes", "Sí"], ["no", "No"]]) {
+    const { page: p, state } = quickPage(make("alpha", "El taller es el viernes. ¿Incluyo la hora en el cartel?"));
+    await settle();
+    const { id, rev } = state.sessions[0];
+    assert.ok(!p.act("inboxAnswer"));
+    p.press("toggle", id);
+    assert.match(p.find(".asklist").textContent, /El taller es el viernes/);
+    assert.ok(p.act("inboxAnswer", v).textContent.includes(text));
+    p.press("inboxAnswer", v);
+    assert.equal(p.sent().length, 0, "a touch during a change of layout");
+    p.wait(600);
+    p.press("inboxAnswer", v);
+    p.press("inboxAnswer", v, 2);
+    await settle();
+    assert.equal(p.sent().length, 1);
+    assert.deepEqual({ ...p.sent()[0], attempt: "" }, { id, rev, run: "inbox", text, attempt: "" });
+    assert.ok(!p.act("inboxAnswer"));
+  }
+});
+test("T3 inbox keeps quick replies away from blocked, busy, subagent, multi-question, stale and read-only turns", async () => {
+  for (const flags of [{ closed: true }, { state: "working" }, { reply: "queued" }, { parentId: "t3:other" },
+    { state: "waiting_permission" }, { queued: true }, { pendingSteer: true }, { stopped: true }, { queueHeld: true },
+    { reply: "none" }, { lastText: "Should I deploy? Should I notify the team?" }, { lastText: "What do I put here?" }, { harness: "claude" },
+    { harness: "codex" }, { state: "unknown" }, { readOnly: true }]) {
+    const { page: p } = quickPage({ ...A(), ...flags }, { repliesEnabled: !flags.readOnly });
+    await settle();
+    p.press("toggle", "t3:alpha");
+    p.wait(600);
+    assert.ok(!p.act("inboxAnswer"), JSON.stringify(flags));
+    assert.equal(p.sent().length, 0);
+  }
+  const { page: p, state } = quickPage();
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  state.sessions = stateOf([make("alpha", "Should I delete all slides?")]).sessions;
+  await p.poll();
+  p.press("inboxAnswer", "yes");
+  assert.equal(p.sent().length, 0);
+  p.type(".reply textarea", "Don't lose me");
+  p.wait(600);
+  assert.ok(!p.act("inboxAnswer"));
+  assert.equal(p.find(".reply textarea").value, "Don't lose me");
+});
+test("an answer rejected as stale never becomes a draft for the next question", async () => {
+  const session = storage();
+  let state = stateOf([make("alpha", "Should I change the date?")], { run: "inbox" });
+  const server = path => {
+    if (path === "api/state") return { json: state };
+    state = stateOf([make("alpha", "Should I publish now?")], { run: "inbox" });
+    return { status: 409, json: { error: "changed", detail: "not_sent" } };
+  };
+  const p = openPage({ server, session });
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  assert.ok(p.press("inboxAnswer", "yes"));
+  await settle();
+  assert.equal(p.sent().length, 1);
+  assert.match(p.find(".asklist").textContent, /publish now/);
+  assert.equal(p.find(".reply textarea").value, "");
+  const q = openPage({ server, session });
+  await settle();
+  q.press("toggle", "t3:alpha");
+  assert.equal(q.find(".reply textarea").value, "");
+  assert.equal(q.sent().length, 0);
+});
+test("a parent with a busy or blocked child never offers shortcuts, even at level 3", async () => {
+  for (const state of ["working", "waiting_permission", "waiting_input"]) {
+    const parent = make("alpha", "¿Incluyo la fecha hoy?");
+    const child = make("helper", "Help", { parentId: parent.id, state, reply: "none" });
+    const snapshot = stateOf([parent, child], { run: "inbox" });
+    const p = openPage({ server: () => ({ json: snapshot }) });
+    await settle();
+    p.press("toggle", parent.id);
+    p.wait(600);
+    assert.ok(p.find(".inner"));
+    assert.ok(!p.act("inboxAnswer"), state);
+    assert.ok(!p.act("reviewDraft"), state);
+  }
+});
+test("the T3 editor follows the full question, keeps focus and comes before technical details", async () => {
+  const { page: p } = quickPage(make("alpha", "Read the brief. Should I change the date?", { cwd: "C:/test" }));
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  const editor = p.find(".reply textarea"), article = p.find(".inner");
+  assert.ok(article.textContent.indexOf(p.act("reviewDraft").textContent) < article.textContent.indexOf("C:/test"));
+  assert.ok(p.press("customReply"));
+  assert.equal(p.doc.activeElement, editor);
+  p.type(".reply textarea", "Not yet");
+  await p.poll();
+  assert.equal(p.find(".reply textarea"), editor);
+  assert.equal(p.doc.activeElement, editor);
+  assert.match(p.find(".asklist").textContent, /Read the brief/);
+  assert.ok(!p.act("inboxAnswer"));
+  assert.equal(p.sent().length, 0);
+});
+test("read-only onboarding labels a draft up front and gives Windows users the mode number", async () => {
+  const { page: p } = quickPage(A(), { repliesEnabled: false });
+  await settle();
+  p.elsewhere("es");
+  p.press("toggle", "t3:alpha");
+  assert.match(p.find(".go-round").textContent, /Preparar/);
+  assert.match(p.find(".inner").textContent, /Start-Waitdeck\.cmd.*3/);
+  assert.ok(!p.act("inboxAnswer") && !p.act("reviewDraft"));
+  assert.equal(p.sent().length, 0);
+});
+test("one confirmed T3 reply clears that turn from the waiting count, never a new request", async () => {
+  const { page: p, state } = quickPage();
+  await settle();
+  const count = () => p.act("filter", "waiting").textContent.trim()[0];
+  assert.equal(count(), "1");
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  p.press("inboxAnswer", "yes");
+  await settle();
+  assert.equal(count(), "0");
+  assert.ok(!p.find(".sign"));
+  assert.equal(p.act("filter", "done").textContent.trim()[0], "0", "handoff is not completion");
+  state.sessions = stateOf([make("alpha", "Can I use a different picture?")]).sessions;
+  await p.poll();
+  assert.equal(count(), "1");
+  state.sessions[0].turnReceipt = "delivered";
+  await p.poll();
+  assert.equal(count(), "0");
+  state.sessions[0].state = "waiting_permission";
+  await p.poll();
+  assert.equal(count(), "1");
+});
+test("the next question needs a fresh click and cannot reuse a doubtful delivery", async () => {
+  const { page: p, state } = quickPage();
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  assert.ok(p.press("inboxAnswer", "yes"));
+  await settle();
+  state.sessions = stateOf([make("alpha", "Should I change the date?")]).sessions;
+  await p.poll();
+  p.press("inboxAnswer", "yes");
+  assert.equal(p.sent().length, 1);
+  p.wait(600);
+  assert.ok(p.press("inboxAnswer", "no"));
+  await settle();
+  assert.deepEqual(p.sent().map(x => x.text), ["Yes", "No"]);
+  const saved = storage();
+  let count = 0;
+  const server = path => {
+    if (path === "api/state") return { json: state };
+    count++;
+    throw new Error("lost receipt");
+  };
+  for (const reload of [false, true]) {
+    const q = openPage({ server, session: saved });
+    await settle();
+    q.press("toggle", "t3:alpha");
+    q.wait(600);
+    if (!reload) q.press("inboxAnswer", "no");
+    await settle();
+    assert.ok(!q.act("inboxAnswer") && !q.act("reviewDraft"));
+  }
+  assert.equal(count, 1);
+});
+test("a review request stays an editable draft until confirmed in the same T3 thread", async () => {
+  const prompts = [];
+  const { page: p } = quickPage(A(), {}, { confirm: prompt => prompts.push(prompt) > 1 });
+  await settle();
+  p.press("toggle", "t3:alpha");
+  p.wait(600);
+  assert.ok(p.press("reviewDraft", "t3:alpha"));
+  assert.equal(p.sent().length, 0);
+  assert.ok(!p.act("inboxAnswer"));
+  const text = p.find(".reply textarea").value;
+  assert.match(text, /helper/);
+  assert.ok(!p.act("reviewDraft"));
+  p.type(".reply textarea", text + " Check the date.");
+  p.submit(".reply");
+  assert.equal(p.sent().length, 0);
+  p.submit(".reply");
+  await settle();
+  assert.equal(p.sent().length, 1);
+  assert.equal(p.sent()[0].text, text + " Check the date.");
+  assert.equal(p.sent()[0].id, "t3:alpha");
+  assert.ok(prompts.every(x => /alpha/.test(x)));
+});
+
 test("one explicit Yes starts the selected chat without confirmation, copy or a normal send", async () => {
   const id = "claude:alpha", w = world({ ...A(), id, harness: "claude" });
   const state = { ...stateOf(w.sessions, { run: "one" }), terminalEnabled: true, startOnYes: true };
@@ -705,6 +898,53 @@ test("a draft written to an answer that has changed waits for the person to look
   assert.equal(p.sent()[0].rev, stateOf(w.sessions).sessions[0].rev);
 });
 
+test("reviewing an old draft cannot authorise it after reload, timeout or a change of action", async () => {
+  for (const [action, lapse] of [["send", "reload"], ["send", "timeout"], ["terminal", "reload"], ["terminal", "send"], ["send", "terminal"]]) {
+    const cli = action === "terminal" || lapse === "terminal";
+    const s = cli ? { ...A(), harness: "claude", id: "claude:alpha" } : A();
+    const w = world(s), session = storage();
+    const open = async () => {
+      const p = await w.open({ session, confirm: () => true, server: path => path === "api/state" ?
+        { json: { ...stateOf(w.sessions, { run: "fixed" }), terminalEnabled: cli } } : { json: { result: "delivered" } } });
+      p.press("toggle", s.id);
+      return p;
+    };
+    const click = async (p, what) => {
+      if (what === "terminal") p.press("terminal"); else p.submit(".reply");
+      await settle();
+    };
+    const count = p => p.calls.filter(([path]) => path !== "api/state").length;
+    let p = await open();
+    p.type(".reply textarea", "Keep the old time");
+    const original = session.getItem("waitdeck.drafts");
+    w.sessions = [{ ...s, lastText: "Should I change the date too?" }];
+    await p.poll();
+    await click(p, action);
+    assert.equal(count(p), 0);
+    if (lapse === "reload") p = await open();
+    p.wait(lapse === "timeout" ? 300_000 : 1500);
+    const next = ["send", "terminal"].includes(lapse) ? lapse : action;
+    await click(p, next);
+    assert.equal(count(p), 0, action + " / " + lapse);
+    assert.equal(session.getItem("waitdeck.drafts"), original);
+    assert.equal(p.find(".reply textarea").value, "Keep the old time");
+    p.wait(1200);
+    await click(p, next);
+    assert.equal(count(p), 1);
+  }
+});
+
+test("a draft stays readable on a T3 card if its reply permission is withdrawn", async () => {
+  const w = world(A()), p = await w.open();
+  p.press("toggle", "t3:alpha"); p.type(".reply textarea", "Only my draft");
+  w.sessions = [{ ...A(), reply: "none" }];
+  await p.poll();
+  assert.equal(p.find(".where textarea")?.value, "Only my draft");
+  assert.equal(p.find(".where textarea").hasAttribute("readonly"), true);
+  assert.equal(p.find(".send"), null);
+  assert.deepEqual(p.sent(), []);
+});
+
 test("asking again about a try keeps the moment it was written for", async () => {
   const w = world(A()), p = await w.open();
   p.press("toggle", "t3:alpha");
@@ -1131,9 +1371,77 @@ test("the editable guide attributes effort and reference prices without putting 
   fields[2].value = "critical";
   fields[2].listeners.change();
   assert.match(plan(), /Independent reviewer/);
+  assert.match(plan(), /Claude Sonnet 5.6/);
+  assert.doesNotMatch(plan(), /GPT-/);
+  assert.match(plan(), /Independence unverified/);
   assert.match(plan(), /high/);
   assert.doesNotMatch(p.find(".guide textarea").value, /GPT-|Claude|USD|https:|quota/);
   assert.deepEqual(p.sent(), []);
+});
+
+test("the guide refreshes author attribution without carrying a stale model into the draft", async () => {
+  const session = { ...A(), modelId: "claude-sonnet-5-6", reviewModelId: "gpt-6.3-astra" };
+  const w = world(session), p = await w.open();
+  p.press("round", session.id);
+  p.press("guide");
+  const fields = p.doc.body.querySelectorAll(".guide-fields select");
+  for (const [i, v] of ["small", "separate", "critical"].entries()) { fields[i].value = v; fields[i].listeners.change(); }
+  const plan = () => p.find(".guide-plan").textContent;
+  assert.match(plan(), /Observed family · OpenAI/);
+  assert.match(plan(), /Claude Sonnet 5.6/);
+  const draft = p.find(".guide textarea");
+  draft.value = "Check the empty form.";
+  draft.listeners.input();
+  session.reviewModelId = null;
+  await p.poll();
+  assert.match(plan(), /Independence unverified/);
+  assert.doesNotMatch(plan(), /Observed family|Astra|Sonnet|USD/);
+  session.reviewModelId = "claude-sonnet-5-6";
+  await p.poll();
+  assert.match(plan(), /Observed family · Anthropic/);
+  assert.match(plan(), /GPT-6.3 Astra/);
+  assert.doesNotMatch(plan(), /Sonnet/);
+  assert.equal(p.find(".guide textarea").value, "Check the empty form.");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a local catalog can refresh measurements, never nominate or certify the reviewer", async () => {
+  for (const modelId of ["gpt-6.3-astra", "claude-sonnet-5-6", "model-1"]) {
+    const p = await world({ ...A(), modelId, effort:"high" }).open();
+    p.elsewhere("es");
+    p.press("round", "t3:alpha");
+    p.press("guide");
+    const fields = p.doc.body.querySelectorAll(".guide-fields select");
+    for (const [i, v] of ["small", "separate", "critical"].entries()) { fields[i].value = v; fields[i].listeners.change(); }
+    const plan = () => p.find(".guide-plan").textContent;
+    const before = plan();
+    assert.match(before, /Independencia no verificada/);
+    if (modelId === "model-1") {
+      assert.doesNotMatch(before, /Astra|Sonnet|USD|Mantén/);
+      assert.equal(p.find(".guide-plan a"), null);
+    } else {
+      assert.match(before, modelId.startsWith("gpt") ? /Claude Sonnet 5.6/ : /GPT-6.3 Astra/);
+      assert.doesNotMatch(before, modelId.startsWith("gpt") ? /Astra/ : /Claude/);
+    }
+    const file = p.find(".guide input");
+    const load = async (version, tokens, extra = {}) => {
+      const row = { modelId, harness:"t3", effort:"high", sampleSize:8, quotaImpact:null, outputTokens:tokens };
+      const catalog = { schema:2, version, evaluations:[{date:version,origin:"local",
+        variants:[row, {...row,modelId:"gpt-5.4-mini",outputTokens:1,...extra}]}] };
+      file.files = [{size:500,text:async () => JSON.stringify(catalog)}];
+      await file.listeners.change();
+    };
+    await load("2026-12-30", 1234);
+    assert.match(p.find(".guide-proof").textContent, /1234/);
+    assert.ok(p.find(".guide-proof").textContent.includes(modelId + " · high"));
+    await load("2026-12-31", 2222);
+    await load("2026-12-30", 9999);
+    await load("2027-01-01", 9999, {independent:true});
+    assert.match(p.find(".guide-proof").textContent, /2222/);
+    assert.equal(plan(), before);
+    assert.doesNotMatch(p.find(".guide textarea").value, /Astra|Claude|USD|1234|2222|https:/);
+    assert.deepEqual(p.sent(), []);
+  }
 });
 
 test("a muted conflict stays in the recommendation even when the user requests independent work", async () => {
@@ -1154,6 +1462,80 @@ test("a muted conflict stays in the recommendation even when the user requests i
   assert.match(p.find(".guide").textContent, /peer/);
   assert.doesNotMatch(p.find(".guide textarea").value, /peer|app.ts/);
   assert.equal(p.find(".guide-plan"), null);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("the guide grounds a collision in recent edits, never a path or a filtered author's name in the draft", async () => {
+  const editor = (id, mins) => make(id, "", { state: "working", edits: [{ path: "/demo/private/app.ts", at: iso(mins) }] });
+  const w = world(editor("writer", 2), editor("peer", 7)), p = await w.open();
+  p.press("reveal", "t3:writer"); p.press("guide", "t3:writer");
+  const warning = () => p.find(".guide").textContent;
+  assert.match(warning(), /app\.ts/);
+  assert.match(warning(), /writer.{0,6}2 min ago/);
+  assert.match(warning(), /peer.{0,6}7 min ago/);
+  assert.doesNotMatch(warning(), /private|t3:peer/);
+  assert.doesNotMatch(p.find(".guide textarea").value, /peer|app\.ts|private|7 min/);
+  p.type("#q", "writer");
+  assert.match(warning(), /1 outside the filter/);
+  assert.doesNotMatch(warning(), /peer|7 min/);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a conflict that appears after editing preserves the suggestion but requires a fresh decision", async () => {
+  const w = world(A(), B()), p = await w.open();
+  p.press("round", "t3:alpha");
+  p.press("guide");
+  const fields = p.doc.body.querySelectorAll(".guide-fields select");
+  for (const [i, v] of ["large", "separate", "routine"].entries()) { fields[i].value = v; fields[i].listeners.change(); }
+  const edit = text => { const draft = p.find(".guide textarea"); draft.value = text; draft.listeners.input(); };
+  edit("Both may write");
+  const helper = owner => make("helper-" + owner, "", { parentId: "t3:" + owner, state: "working",
+    edits: [{ path: "/demo/app.ts", at: iso(2) }] });
+  w.sessions.push(helper("alpha"), helper("beta"));
+  await p.poll();
+  const check = () => {
+    assert.equal(p.find(".guide textarea").value, "Both may write");
+    assert.match(p.find(".guide").textContent, /beta/);
+    assert.equal(p.find(".guide-plan"), null);
+    assert.equal(p.find(".guide-actions button").disabled, true);
+  };
+  check();
+  p.press("guide"); p.press("guide"); check();
+  edit("Only one writer. Review without edits.");
+  assert.equal(p.find(".guide-actions button").disabled, false);
+  p.find(".guide-actions button").click();
+  assert.equal(p.find("#ra").value, "Only one writer. Review without edits.");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("changing writers on the same file invalidates an edited brief even with identical titles", async () => {
+  const helper = (owner, at) => make("helper-" + owner, "", { parentId: "t3:" + owner, state: "working",
+    edits: [{ path: "/demo/app.ts", at: iso(at) }] });
+  const w = world(A(), B(), make("gamma", "", { title: "beta" }), helper("alpha", 1), helper("beta", 2));
+  const p = await w.open();
+  p.press("round", "t3:alpha"); p.press("guide");
+  const draft = p.find(".guide textarea");
+  draft.value = "Only beta may write"; draft.listeners.input();
+  w.sessions[4] = helper("beta", 0);
+  await p.poll();
+  assert.equal(p.find(".guide-actions button").disabled, false, "times and order do not change ownership");
+  w.sessions[4] = helper("gamma", 0);
+  await p.poll();
+  assert.equal(p.find(".guide textarea").value, draft.value);
+  assert.ok(p.doc.body.querySelectorAll(".guide-actions button").slice(0, 2).every(b => b.disabled));
+  p.press("guide"); p.press("guide");
+  assert.equal(p.find(".guide-actions button").disabled, true);
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a pending helper question cannot turn into a delegation brief", async () => {
+  const p = await world(A(), make("question", "", { parentId: "t3:alpha", state: "waiting_input" })).open();
+  p.press("reveal", "t3:alpha");
+  p.press("guide", "t3:alpha");
+  assert.match(p.find(".guide-result").textContent, /pending question/i);
+  assert.equal(p.find(".guide-fields").hidden, true);
+  assert.equal(p.find(".guide textarea").hidden, true);
+  assert.equal(p.find(".guide-actions button").disabled, true);
   assert.deepEqual(p.sent(), []);
 });
 

@@ -13,6 +13,10 @@ const read = (lastText, extra = {}) => readAsks({ state: "done", lastActivityAt:
 const shape = (a) => a.kind + (a.options.length ? `[${a.options.map((o) => (o.recommended ? "*" : "") + o.text).join("|")}]` : "") + (a.due ? `@${a.due}` : "");
 
 const TABLE = [
+  ["El taller es el viernes. ¿Incluyo la hora en el cartel?", ["yesno"]],
+  ["¿Corrijo la sala?", ["yesno"]],
+  ["¿Qué incluyo en el cartel?", ["open"]],
+  ["¿Cómo corrijo la sala?", ["open"]],
   // Several numbered questions
   ["1. ¿Pongo el aviso arriba? Yo lo haría. 2. ¿Te referías a la web o al panel? 3. ¿Qué precio ponemos?", ["yesno", "choice[la web|al panel]", "open"]],
   ["Antes de seguir:\n\n1. ¿Borro la tabla antigua?\n2. ¿Qué nombre le pongo?\n3. Pásame el logo.", ["yesno", "open", "todo"]],

@@ -12,14 +12,22 @@ const HELP = `waitdeck ${version}
 See every coding agent you have running and what each one needs from you.
 
   waitdeck                   open the deck in your browser
+  waitdeck --start           choose practice, T3 or a live link (replies need OK)
   waitdeck --demo            the same with invented sessions
   waitdeck --snapshot        review one manually anonymized message in memory.
                             No history, live tools or reply permissions.
   waitdeck --t3-only         load T3 Code sessions only
   waitdeck --allow-replies   let the page send replies to T3 Code
+  waitdeck --t3-only --allow-replies --allow-subagents
+                            also let the page start separate T3 threads.
+                            Uses the source profile and project defaults.
   waitdeck --claude-live --allow-replies
                             link open Claude Code chats by a temporary /waitdeck-…
                             command. Only those chats. No history or CLI resumes.
+  waitdeck --codex-live <ID> --allow-replies
+                            experimental. Copy Session from /status in Codex CLI.
+                            Creates a temporary profile hooks.json only if absent.
+                            Review the Stop hook in /hooks. Only this ID can reply.
   waitdeck --allow-replies --resume-here
                             also resume finished Claude Code and Codex CLI chats
                             in this trusted folder. Close them elsewhere first.
@@ -45,10 +53,13 @@ try {
   options = parseArgs({
     allowNegative: true,
     options: {
+      start: { type: "boolean", default: false },
       "t3-only": { type: "boolean", default: false }, snapshot: { type: "boolean", default: false },
       demo: { type: "boolean", default: false }, "allow-replies": { type: "boolean", default: false },
+      "allow-subagents": { type: "boolean", default: false },
       "resume-here": { type: "boolean", default: false },
       "claude-live": { type: "boolean", default: false },
+      "codex-live": { type: "string" },
       "resume-tree": { type: "string", multiple: true, default: [] },
       interactive: { type: "boolean", default: false },
       "start-on-yes": { type: "boolean", default: false },
@@ -61,10 +72,26 @@ try {
 }
 if (options.help) { console.log(HELP); process.exit(0); }
 if (options.version) { console.log(version); process.exit(0); }
-if (options["claude-live"]) {
-  if (!options["allow-replies"]) fail("--claude-live requires --allow-replies.");
+if (options.start) {
+  if (Object.entries(options).some(([k, v]) => !["start", "port", "open"].includes(k) && (Array.isArray(v) ? v.length : v)))
+    fail("Use --start by itself. Pick a mode in the menu.");
+  const { chooseStart } = await import("../src/start.js");
+  const choice = await chooseStart();
+  if (!choice) process.exit(0);
+  Object.assign(options, choice);
+}
+const codexSession = options["codex-live"], awaitCodex = typeof options.selectCodex === "function";
+const codexLive = awaitCodex || codexSession !== undefined;
+if (codexLive && options["claude-live"]) fail("Use separate windows for --codex-live and --claude-live.");
+if (codexSession !== undefined && !(await import("../src/live/wire.js")).isSession(codexSession)) fail("Use the Session ID shown by /status in Codex CLI.");
+const linkMode = codexLive ? "--codex-live" : options["claude-live"] && "--claude-live";
+if (options["allow-subagents"] && (!options["t3-only"] || !options["allow-replies"] || options.demo || options.snapshot ||
+    linkMode || options["resume-here"] || options["resume-tree"].length || options.interactive || options["start-on-yes"]))
+  fail("--allow-subagents requires --t3-only and --allow-replies without other modes.");
+if (linkMode) {
+  if (!options["allow-replies"]) fail(linkMode + " requires --allow-replies.");
   if (options.demo || options.snapshot || options["t3-only"] || options["resume-here"] || options["resume-tree"].length ||
-      options.interactive || options["start-on-yes"]) fail("--claude-live cannot be combined with other sources or resume modes.");
+      options.interactive || options["start-on-yes"]) fail(linkMode + " cannot be combined with other sources or resume modes.");
 }
 if (options.snapshot && (options.demo || options["t3-only"] || options["allow-replies"] || options["resume-here"] ||
     options["resume-tree"].length || options.interactive || options["start-on-yes"]))
@@ -84,7 +111,7 @@ const { createWaitdeck } = await import("../src/server.js");
 const { adapters: available } = await import("../src/adapters/index.js");
 const adapters = options["t3-only"] ? available.filter(a => a.id === "t3") : available;
 const { run } = await import("../src/adapters/util.js");
-const { demoSessions } = await import("../src/demo.js");
+const { demoWorkspace } = await import("../src/demo.js");
 
 const env = { home: homedir(), platform: process.platform, now: () => Date.now(), run, passive: !resume, t3Only: options["t3-only"],
   claudeHome: process.env.CLAUDE_CONFIG_DIR, codexHome: process.env.CODEX_HOME };
@@ -105,32 +132,49 @@ if (resume && !options.demo) {
   }
 }
 const demo = options.demo && {
+  firstSteps: !options["t3-only"],
   adapters: adapters.map(({ id, name }) => ({ id, name, found: true, detail: null, error: null })),
-  sessions: options["t3-only"] ? now => demoSessions(now).filter(s => s.harness === "t3") : demoSessions,
+  sessions: options["t3-only"] ? now => demoWorkspace(now).filter(s => s.harness === "t3") : demoWorkspace,
 };
 let live;
-if (options["claude-live"]) {
+if (linkMode) {
   const { activate } = await import("../src/live/bridge.js");
-  try { live = await activate({ home: env.home, claudeHome: env.claudeHome }); }
+  try { live = await activate({ home: env.home, claudeHome: env.claudeHome, codexHome: env.codexHome, codexSession, awaitCodex }); }
   catch (e) {
+    if (e.code === "BAD_CODEX_FOLDER") fail(e.cause?.code === "EEXIST"
+      ? "There is already a hooks.json in your Codex profile. Left it unchanged. Continue in Codex."
+      : "Cannot create a temporary hook. Check CODEX_HOME and use a plain, existing profile directory. " + e.message);
     fail(e.code === "BAD_CLAUDE_FOLDER"
       ? `The Claude Code configuration folder is not valid: ${env.claudeHome ?? join(env.home, ".claude")}\n${e.message}\nIt must be an existing folder, not a link, given as an absolute path. Check CLAUDE_CONFIG_DIR.`
       : e.message === "Live inbox already open"
-        ? "A waitdeck --claude-live is already open for this Claude Code folder. Stop it first (Ctrl+C there)."
-        : `Could not start --claude-live: ${e.message}`);
+        ? "A waitdeck " + linkMode + " is already open for this " + (codexLive ? "Codex profile" : "Claude Code folder") + ". Stop it first (Ctrl+C there)."
+        : `Could not start ${linkMode}: ${e.message}`);
   }
   // Synchronous cleanup also covers a failed web listener. Never touch the
   // user's Claude settings or other skills.
   process.once("exit", live.close);
   // SIGHUP is also what Windows sends when the terminal window is closed.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => process.exit(0));
+  if (awaitCodex) {
+    console.log(live.hookFile);
+    const id = await options.selectCodex();
+    if (!id) process.exit(0);
+    try { live.select(id); } catch (e) { fail(e.message); }
+  }
 }
-const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"], demo: demo || null, snapshot: options.snapshot, live });
+const deck = createWaitdeck({ adapters, env, version, allowReplies: options["allow-replies"],
+  allowSubagents: options["allow-subagents"], demo: demo || null, snapshot: options.snapshot, live });
 
 let base;
 try { base = await deck.listen(port); } catch (e) { fail(`Could not open port ${port}: ${e.code ?? e.message}`); }
 const link = `${base}#t=${deck.token}`;
-if (live) console.log(`In a trusted open Claude Code chat that uses ${live.claudeHome}, type ${live.command} (try /reload-skills if missing).
+if (options["allow-subagents"]) console.log("The page can reply and start separate T3 threads. They use the project's permissions and may use quota. Stop them in T3.");
+if (codexLive) console.log(`Experimental Codex link. Review only the Waitdeck Stop command in /hooks for this profile:
+${live.hookFile}
+The local filter runs on profile Stops. Only the selected chat can pass its question to the inbox.
+Check the signal first. One answer per turn, up to 600 characters and 5 minutes. Replies can use tools and quota.
+Use Ctrl+C for cleanup. If interrupted, check the unchanged file and descriptor before removing them.`);
+else if (live) console.log(`In a trusted open Claude Code chat that uses ${live.claudeHome}, type ${live.command} (try /reload-skills if missing).
 Only that chat's text questions wait here for up to 5 minutes. Replies can start work and use quota.
 To stop waiting press Esc in Claude. Enter only queues your message behind the wait.
 Delivered means only that the hook wrote your answer on this computer, not that Claude read it.

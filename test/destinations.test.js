@@ -64,6 +64,7 @@ test("long inboxes can expand and collapse without changing the round or the act
   const state = buildState({ sessions: many, adapters, version: "0", demo: false, repliesEnabled: false, now });
   const p = openPage({ server: () => ({ json: state }) });
   await settle();
+  assert.ok(p.press("layout", "list"));
   p.type("[data-act=project]", "alpha");
   assert.equal(texts(p, ".destination").length, 5);
   assert.equal(p.act("expandQueue")?.textContent, "+3 threads");

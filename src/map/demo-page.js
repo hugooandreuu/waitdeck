@@ -1,6 +1,6 @@
 // One fictional map for the static preview and the local --demo server.
 import { readFileSync } from "node:fs";
-import { demoSessions } from "../demo.js";
+import { demoWorkspace } from "../demo.js";
 import { buildMap } from "./data.js";
 import { mapPage } from "./mcp.js";
 import { exercises } from "./practice.js";
@@ -23,15 +23,18 @@ const swap = (text, from, to) => {
 };
 
 export function demoMapPage(now, site = false) {
-  const GROUPS = { checkout: "Payments", sessions: "Database", talk: "Writing", tags: "Writing", dark: "Look" };
-  const placed = demoSessions(now).map(s => {
+  const placed = demoWorkspace(now).map(s => {
     const cwd = `/demo/${s.project}`;
     // The sample shares the real renderer but never offers a native resume command.
     if (s.harness !== "t3") return { ...s, cwd, nativeId: s.id };
-    const group = GROUPS[s.id.slice(3)] ?? null;
-    return { ...s, cwd, place: { projectId: s.project, projectName: s.project, groupId: group, groupName: group } };
+    return { ...s, cwd };
   });
   const map = { ...buildMap({ sessions: placed, now }), failed: [] };
+  // Only fictional questions have a page route. Never turn a live thread id or a command into a URL.
+  const ids = new Map(placed.map(s => [s.nativeId, s.id]));
+  for (const t of map.projects.flatMap(p => p.groups).flatMap(g => g.threads)) {
+    if (t.state === "asks") t.question = ids.get(t.id);
+  }
   const scenes = JSON.stringify(exercises(now)).replaceAll("<", "\\u003c");
   const setup = `<script>
 const chosen = () => { try { return JSON.parse(localStorage.getItem("waitdeck.lang")) ?? navigator.language; } catch { return navigator.language; } };
@@ -40,6 +43,7 @@ addEventListener("storage", (ev) => { if (ev.key === "waitdeck.lang") { lang = l
 // Shift dates once on entry. Recreating the timeline on every focus replaces the
 // button underneath a pending click and makes the sample threads look newly active.
 const fictionalMap = ${alive(map, now)};
+globalThis.WAITDECK_ROUND = ${JSON.stringify(site ? "index.html" : "./")};
 globalThis.WAITDECK_STILL = async () => ({ ok: true, status: 200, json: () => fictionalMap });
 </script>`;
   const practice = `<script src="i18n.js"></script>

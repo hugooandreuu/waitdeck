@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolated } from "./helpers/entry.js";
@@ -15,6 +16,31 @@ function installation(t) {
   const result = run("install");
   assert.equal(result.status, 0, result.stderr);
   return { ...box, target, run };
+}
+
+const chat = ["src/adapters/t3-chat.js", "ui/chat.js", "ui/chat.css"];
+const past = [[], ["src/subagents.js"], ["src/subagents.js", "src/core/trace.js"],
+  ["src/subagents.js", "src/core/trace.js", "ui/explorer.css", "ui/explorer.js"],
+  ["src/subagents.js", "src/core/trace.js", "ui/explorer.css", "ui/explorer.js", "src/start.js", "ui/first.css", "ui/first.js"]];
+for (const missing of [[], ...past.map(items => [...chat, ...items])].map(items => ["src/chat-stream.js", ...items])) {
+test(`rollback recognises a previous inventory without ${missing.length} files and refuses foreign files`, t => {
+  const { target, run } = installation(t);
+  const marker = join(target, ".waitdeck-portable"), old = JSON.parse(readFileSync(marker, "utf8"));
+  for (const added of missing) {
+    const path = join(target, added);
+    const i = old.hashes.indexOf(createHash("sha256").update(readFileSync(path)).digest("hex"));
+    assert.ok(i >= 0);
+    old.hashes.splice(i, 1);
+    if (added !== missing.at(-1)) unlinkSync(path);
+  }
+  writeFileSync(marker, JSON.stringify(old));
+  assert.notEqual(run("rollback").status, 0);
+  assert.ok(existsSync(join(target, "bin/waitdeck.js")));
+  unlinkSync(join(target, missing.at(-1)));
+  const result = run("rollback");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(target), false);
+});
 }
 
 test("portable copy starts both private modes away from the repo and rollback leaves the parent intact", async t => {

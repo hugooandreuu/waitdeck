@@ -1,12 +1,12 @@
 // Turns the open threads into the small object the map draws: project, group, thread, and one line for each.
 // Only that line and the title leave the conversations: the line is a short piece of the last message, copied as it is.
-import { createHash } from "node:crypto";
 import { UUID } from "../adapters/util.js";
 import { readAsks } from "../core/asks.js";
 import { withoutCode } from "../core/urgency.js";
-import { observed } from "../core/observed.js";
+import { observed, waitingOn } from "../core/observed.js";
+import { trace, summary } from "../core/trace.js";
 import { readAdvice } from "../core/advice.js";
-import { revisionOf } from "../state.js";
+import { projectFinder, revisionOf } from "../state.js";
 
 export const SCHEMA = 1;
 const HOUR = 3_600_000;
@@ -69,7 +69,7 @@ export function lineOf(text) {
 
 /** Where a thread stands, from most to least pressing. `state` is a word the page translates. */
 function standing(s, helpers, now) {
-  const stuck = [s, ...helpers].find((x) => x.state === "waiting_permission" || x.state === "waiting_input");
+  const stuck = waitingOn(s, helpers);
   if (stuck) return { state: stuck.state === "waiting_input" ? "input" : "permission", yours: true, since: stuck.since, line: "" };
   if (s.stopped || s.pendingSteer) return { state: s.stopped ? "stopped" : "pendingSteer", yours: false, since: s.since, line: "" };
   const [ask] = s.state === "done" ? readAsks(s, now) : [];
@@ -112,32 +112,6 @@ function link(environmentId, threadId) {
   return environmentId ? `https://app.t3.codes/threads/${part(environmentId)}/${part(threadId)}` : null;
 }
 
-/** One spelling for a folder, to compare it. It never leaves this file. */
-function folderKey(cwd) {
-  if (!cwd) return "";
-  const path = cwd.replaceAll("\\", "/").replace(/(?<=.)\/+$/, "");
-  return /^(?:[a-z]:|\/\/)/i.test(path) ? path.toLowerCase() : path;
-}
-
-/**
- * Where a session of Claude Code or Codex goes: with the T3 Code project that works in that very folder, if there is only one.
- * Otherwise on its own, under the name of the folder: two folders with the same name are not taken for one.
- */
-function projectFinder(sessions) {
-  const known = new Map();
-  for (const s of sessions) {
-    const key = folderKey(s.cwd), id = s.place?.projectId;
-    if (!key || !id) continue;
-    if (!known.has(key)) known.set(key, new Map());
-    known.get(key).set(id, s.place.projectName ?? s.project);
-  }
-  return (s) => {
-    const key = folderKey(s.cwd), there = known.get(key);
-    if (there?.size === 1) return [...there][0];
-    return [`dir:${createHash("sha256").update(key).digest("base64url").slice(0, 16)}`, key ? s.project : ""];
-  };
-}
-
 export function buildMap({ sessions, now, names = {}, error = null, canResume = false }) {
   const byId = new Map(sessions.map((s) => [s.id, s]));
   const rootOf = (s) => {
@@ -163,8 +137,10 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     const at = standing(s, mine.filter((c) => !c.closed), now);
     const app = Object.hasOwn(APPS, s.harness) ? APPS[s.harness] : null;
     const coach = observed(s, advice, now, mine);
+    const trail = trace(s, mine);
     if (quotaByAccount.has(s.place?.nextAccount)) coach.near = true;
     const thread = {
+      ...(trail && { trace: summary(trail) }),
       // Held threads can explain another thread's conflict, never accept a draft.
       ...(s.queued || s.stopped || s.pendingSteer ? (coach.collisions.length ? { overlaps: coach.collisions } : {}) : { coach }), rev: revisionOf(s),
       ...(s.queued && at.state === "working" ? { queued: true, queueHeld: s.queueHeld } : {}),

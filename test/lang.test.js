@@ -19,6 +19,19 @@ const flat = (from, at = "") => Object.entries(from).flatMap(([k, v]) => (v && t
 const COUNTED = new Set(["fWaiting", "fWorking", "fDone"]); // the words next to a number: fixed, or chosen by it
 const keys = (from) => flat(from).map(([k]) => k).sort();
 
+test("T3 drafts ask explicitly for a child in every language and standalone clients keep their own wording", () => {
+  for (const l of LANGS) {
+    const {explorer, review, worker} = I18N[l];
+    assert.equal(worker.lead.match(/\bdelegate_task\b/g)?.length, 1, l);
+    for (const text of [worker.review, worker.compare]) assert.doesNotMatch(text, /delegate_task/, l);
+    assert.match(worker.grant,/OK/,l);
+    for (const text of [explorer.reviewRequest, explorer.compareRequest]) {
+      assert.equal(text.match(/\bdelegate_task\b/g)?.length, 1, l);
+    }
+    assert.doesNotMatch(review.request, /delegate_task/, l);
+  }
+});
+
 test("each language has its two files, and no file is left over", () => {
   assert.deepEqual(readdirSync(new URL("../ui/lang/", import.meta.url)).sort(), MORE.flatMap((l) => [`${l}.js`, `${l}.map.js`]).sort());
 });
@@ -98,8 +111,9 @@ test("the map carries the words of one language, and has all of them", () => {
     const MORE = {}; ${lang === "en" ? "" : read(`lang/${lang}.map.js`)}
     ${read("map.html").match(/const LOOSE_WORDS = \{[\s\S]*?\n\};/)[0]}
     ({ ours: MORE["${lang}"], en: WORDS.en, tab: LOOSE_WORDS.en })`, {});
+  const { en, tab } = said("en");
   for (const l of MORE) {
-    const { ours, en, tab } = said(l), { units, tab: own, ...words } = ours;
+    const { ours } = said(l), { units, tab: own, ...words } = ours;
     assert.deepEqual(Object.keys(words).sort(), Object.keys(en).sort(), l);
     assert.deepEqual(Object.keys(own).sort(), Object.keys(tab).sort(), l);
     assert.ok(units === undefined || units.length === 3, l);
@@ -109,10 +123,24 @@ test("the map carries the words of one language, and has all of them", () => {
   }
   // No tool says a language: the browser will, and it may not be the one of this program.
   const any = mapPage({ port: 1, token: "k" });
+  for (const lang of ["en", "es", ...MORE]) {
+    const fixed = mapPage({ port: 1, token: "k", lang });
+    const dictionaries = fixed.slice(fixed.indexOf("const WORDS ="), fixed.indexOf("const el ="));
+    const tab = vm.runInNewContext("const parent = globalThis;\n" + dictionaries + "\nw()",
+      { URL, URL_: "http://127.0.0.1/" });
+    const error = tab.readerFailed("demo", "timeout");
+    assert.ok(error.includes("demo") && error.includes("timeout"), lang);
+    const frame = vm.runInNewContext("const parent = {};\n" + dictionaries + "\nw()", { URL, URL_: "http://127.0.0.1/" });
+    for (const k of Object.keys(en)) assert.equal(typeof frame[k], typeof en[k], lang + " " + k);
+    assert.equal(frame.input, tab.input);
+    assert.equal(fixed.includes("needs your answer"), lang === "en");
+    assert.equal(fixed.includes("Run “waitdeck-map open” to start it."), lang === "en");
+  }
   for (const l of MORE) assert.match(any, new RegExp(`MORE(\\.${l}|\\["${l}"\\]) = \\{`), l);
   new vm.Script(any.split("<script>")[1].split("</script>")[0]);
   const page = mapPage({ port: 1, token: "k", lang: "fr" });
-  assert.ok(!page.includes("espera tu respuesta") && page.includes("needs your answer"));
+  assert.ok(!page.includes("espera tu respuesta") && page.includes(said("fr").ours.input));
+  assert.ok(mapPage({port:1, token:"k", lang:"invalid"}).includes("needs your answer"));
   assert.ok(mapPage({ port: 1, token: "k", lang: "es" }).includes("espera tu respuesta"));
   assert.ok(any.includes("espera tu respuesta"));
   assert.ok(page.includes("MORE.fr = {") && !page.includes("MORE.de") && !page.includes("__WAITDECK"));

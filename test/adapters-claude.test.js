@@ -102,6 +102,46 @@ async function readOne(t, text, live = [], extra = {}) {
 }
 const say = (text, stop = "end_turn", extra) => line(assistant([{ type: "text", text }], stop, extra));
 
+test("Claude edit evidence is private and a failed tool cannot supply a version", async t => {
+  const edit = text => line(user("Change the banner", {uuid:"user-turn"})) + line(assistant([
+    { type:"tool_use", id:"edit", name:"Edit", input:{ file_path:"banner.js", old_string:"old", new_string:text } },
+  ], "tool_use"));
+  const ended = failed => line(user([{ type:"tool_result", tool_use_id:"edit", is_error:failed, content:"Result" }])) + say("Done.");
+  const a = await readOne(t,edit("fixture-one")+ended(false)), b = await readOne(t,edit("fixture-two")+ended(false));
+  assert.ok(a.editLog[0].turn && a.editLog[0].patch);
+  assert.notEqual(a.editLog[0].patch,b.editLog[0].patch);
+  assert.doesNotMatch(JSON.stringify(a.editLog),/banner|fixture-one|user-turn/);
+  assert.deepEqual((await readOne(t,edit("fixture-one")+ended(true))).editLog,[]);
+  assert.equal((await readOne(t,edit("fixture-one"))).editLog[0].patch,null);
+});
+
+test("Claude never drops a second applied edit from the version when its path is missing", async t => {
+  const entry = line(user("Change the banner", {uuid:"user-turn"})) + line(assistant([
+    { type:"tool_use", id:"a", name:"Edit", input:{file_path:"banner.js",old_string:"A",new_string:"B"} },
+    { type:"tool_use", id:"b", name:"Write", input:{content:"omitted"} },
+  ], "tool_use")) + line(user(["a","b"].map(tool_use_id=>({type:"tool_result",tool_use_id,content:"Result"})))) + say("Done.");
+  const s = await readOne(t,entry);
+  assert.equal(s.edits.length,1);
+  assert.equal(s.counts.files,1);
+  assert.equal(s.editLog.length,2);
+  assert.equal(s.editLog[1].patch,null);
+});
+
+test("Claude attributes changes to the editing messages, ignoring failed edits and later replies", async (t) => {
+  const edit = (model, id) => line(assistant([], "tool_use", { message: { model, stop_reason: "tool_use",
+    content: [{ type: "tool_use", name: "Edit", id, input: { file_path: "/work/demo/banner.js" } }] } }));
+  const start = line(user("Edit the banner")) + edit("gpt-6.3-astra", "one");
+  const failed = line(user([{ type: "tool_result", tool_use_id: "two", is_error: true, content: "Declined" }]));
+  const later = edit("claude-sonnet-5-6", "two");
+  for (const [history, expected] of [[start, "gpt-6.3-astra"], [start + later, null],
+    [start + later + failed, "gpt-6.3-astra"], [start + edit(undefined, "two"), null]]) {
+    const s = await readOne(t, history + say("Done."));
+    assert.equal(s.modelId, "claude-opus-5-6");
+    assert.equal(s.reviewModelId, expected);
+    assert.ok(s.edits.every(e => !Object.hasOwn(e, "modelId")));
+  }
+});
+
 test("Claude's own rows are not taken for requests", async (t) => {
   const ended = line(user("Build it")) + say("Ready. Shall I ship it?");
   const local = await readOne(t, ended + line(user("<command-name>/model</command-name>\n<command-args></command-args>")) +

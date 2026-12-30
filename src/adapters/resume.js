@@ -243,6 +243,6 @@ function codexTurn(env, local, threadId, text) {
         receive(parseJson(line));
       }
     });
-    ask("initialize", { clientInfo: { name: "waitdeck", title: "Waitdeck", version: "0.4.0-beta.1" } });
+    ask("initialize", { clientInfo: { name: "waitdeck", title: "Waitdeck", version: "0.4.0-beta.2" } });
   });
 }

@@ -12,6 +12,8 @@ export const waitMs = 300_000; // leave 30 seconds for hook startup and handoff
 export const maxAsk = 20_000;
 // Claude Code takes 10,000 characters of a hook's context, our opening line included. Both count UTF-16 units.
 export const maxReply = 9_900;
+// Keep even a non-ASCII answer comfortably below Codex's hook output budget.
+export const codexMaxReply = 600;
 // Claude Code ends a turn that Stop hooks continued this many times in a row.
 export const maxContinuations = 8;
 export const isSession = id => typeof id === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
@@ -36,6 +38,18 @@ export function describe(home, port, key) {
       rmdirSync(dir);
     } catch { /* never delete replacements or additional files */ }
   } };
+}
+
+// A hook already loaded by the CLI can run after removal or before the
+// user chooses. Consult just the session fingerprint, never the secret.
+export function selectedSession(descriptor) {
+  try {
+    const file = descriptor + ".session", info = lstatSync(file);
+    if (!info.isFile() || info.nlink !== 1 || info.size !== 64 ||
+        (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077)))) return null;
+    const hash = readFileSync(file, "utf8");
+    return /^[0-9a-f]{64}$/.test(hash) ? hash : null;
+  } catch { return null; }
 }
 
 export function endpoint(file) {

@@ -101,12 +101,14 @@ test("project filter scopes invitation, besides list, round queue, roundEnd, bot
   const sessions = [
     make("a-ask", { project: "alpha", title: "Alpha Ask", since: iso(2), lastText: "Ready. Should I deploy alpha?" }),
     make("a-perm", { project: "alpha", title: "Alpha Perm", state: "waiting_permission", since: iso(2), lastText: "Need permission." }),
+    make("a-input", { project: "alpha", title: "Alpha Details", state: "waiting_input", since: iso(1), lastText: "Waiting for input." }),
     make("a-work", { project: "alpha", title: "Alpha Work", state: "working", since: iso(2), lastText: "" }),
     make("b-ask", { harness: "claude", project: "beta", title: "Beta Ask", compactions: 3, since: iso(30), lastText: "Two questions:\n1. Should I deploy beta?\n2. Should I clear cache?" }),
     make("b-perm", { harness: "claude", project: "beta", title: "Beta Perm", state: "waiting_permission", since: iso(30), lastText: "Need permission." }),
     make("b-work", { harness: "claude", project: "beta", title: "Beta Work", state: "working", since: iso(2), lastText: "" }),
   ];
   const p = await world(sessions).open();
+  assert.ok(p.press("layout", "list"));
   p.type("[data-act=project]", "alpha");
 
   const sign = p.find(".sign");
@@ -114,8 +116,10 @@ test("project filter scopes invitation, besides list, round queue, roundEnd, bot
   assert.match(sign.textContent, /1 question · 1 thread/);
   assert.match(sign.textContent, /Alpha Ask/);
   assert.doesNotMatch(sign.textContent, /Beta Ask/);
-  assert.match(sign.querySelector(".then")?.textContent ?? "", /Alpha Perm/);
-  assert.doesNotMatch(sign.querySelector(".then")?.textContent ?? "", /Beta/);
+  assert.match(sign.querySelector(".priority")?.textContent ?? "", /Alpha Perm/);
+  assert.doesNotMatch(sign.querySelector(".priority").textContent, /Beta/);
+  assert.match(sign.querySelector(".then")?.textContent ?? "", /Alpha Details/);
+  assert.doesNotMatch(sign.querySelector(".then").textContent, /Beta|Alpha Perm/);
 
   const bar = p.find("nav.bar");
   assert.ok(bar, "bottom bar shows alpha's working session");
@@ -123,7 +127,7 @@ test("project filter scopes invitation, besides list, round queue, roundEnd, bot
   assert.doesNotMatch(bar.textContent, /Beta Work/);
 
   assert.equal(p.find(".advice")?.textContent ?? null, null, "beta advice is hidden when filtered to alpha");
-  assert.equal(p.doc.title, "(2) Waitdeck");
+  assert.equal(p.doc.title, "(3) Waitdeck");
 
   assert.ok(p.press("round"));
   assert.deepEqual(trackTitles(p), ["Alpha Ask"]);

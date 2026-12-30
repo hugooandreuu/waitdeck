@@ -3,18 +3,27 @@ import { createServer } from "node:http";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { LANGS, toolsLang } from "./lang.js";
-import { claimSending, cliTurnHeld, t3Receipts } from "./sent-marks.js";
+import { claimSending, cliTurnHeld, recentCheck, t3Receipts } from "./sent-marks.js";
 import { openTerminal } from "./adapters/resume.js";
+import { registerChats } from "./adapters/t3-chat.js";
+import { pageTag, streamChat, streamType } from "./chat-stream.js";
 import { readAsks } from "./core/asks.js";
 import { processLock } from "./process-lock.js";
 import { session } from "./adapters/util.js";
 import { buildState, collect, revisionOf, within } from "./state.js";
-import { maxReply } from "./live/wire.js";
+import { codexMaxReply, maxReply } from "./live/wire.js";
+import { describeWorkers, hasWorkerHistory, launcher, workerClaimed, workerLinks } from "./subagents.js";
 
 const UI = new URL("../ui/", import.meta.url);
 const FILES = {
   "/": ["index.html", "text/html"],
   "/style.css": ["style.css", "text/css"],
+  "/first.css": ["first.css", "text/css"],
+  "/first.js": ["first.js", "text/javascript"],
+  "/explorer.css": ["explorer.css", "text/css"],
+  "/explorer.js": ["explorer.js", "text/javascript"],
+  "/chat.css": ["chat.css", "text/css"],
+  "/chat.js": ["chat.js", "text/javascript"],
   "/catalog.js": ["../src/core/catalog.js", "text/javascript"],
   "/coach.js": ["../src/core/coach.js", "text/javascript"],
   "/guide.js": ["guide.js", "text/javascript"],
@@ -43,7 +52,9 @@ const isCli = id => typeof id === "string" && /^(claude|codex):/.test(id);
 const mayHaveGone = ([, { result, detail }]) => result === "delivered" || result === "queued" || detail === "check_thread_before_retry";
 const digest = (s) => createHash("sha256").update(s).digest();
 
-export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, demo = null, snapshot: privateCopy = false, live = null }) {
+export function createWaitdeck({ adapters, env, version = "0", token = newToken(), allowReplies = false, allowSubagents = false, demo = null, snapshot: privateCopy = false, live = null }) {
+  if (allowSubagents && (!allowReplies || !env.t3Only || adapters.length !== 1 || adapters[0].id !== "t3" ||
+      demo || privateCopy || live || env.terminal || env.local)) throw Error("Incompatible subagent mode");
   if (live) {
     if (!allowReplies || demo || privateCopy || env.terminal || env.local || env.t3Only) throw Error("Incompatible live mode");
     adapters = [live.adapter];
@@ -53,11 +64,14 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     adapters = [];
   }
   let demoFiles;
+  const history = !live && !privateCopy && !demo && adapters.find(a => a.id === "t3" && a.chat);
   let cache = null, pending = null;
   const tries = new Map(), run = randomBytes(9).toString("base64url"); // `run` tells the page that this memory of tries is another one
 
   // Session and moment -> the reply that may have gone out to it, for the tabs that still show the question open.
   const gone = new Map();
+  const launch = allowSubagents && launcher({env,adapter:adapters[0],run,
+    alive:() => server.listening, refresh:() => { if (cache) cache.at = -Infinity; }});
   let clock = 0; // what came first: a reading or a reply
   /** The tries that this reply stopped never went out, and never will: asked again they say so, without its text. */
   const letGo = (g) => { for (const attempt of g.told) if (tries.has(attempt)) tries.get(attempt).answer = Promise.resolve([409, { error: "changed", detail: "not_sent" }]); };
@@ -77,9 +91,13 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
         gone.delete(key);
         letGo(g);
       }
-      const state = buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now });
+      const links = !demo && !live && !privateCopy ? workerLinks(env,found.sessions) : null;
+      const state = buildState({ ...found, version, run, demo: Boolean(demo), repliesEnabled: allowReplies, now, links });
+      if (links) describeWorkers(state,found.sessions,links,allowSubagents);
+      if (demo?.firstSteps) state.firstSteps = true;
       if (live) return { state: { ...state, live: live.info() }, sessions: found.sessions };
-      cache = { at: now, sessions: found.sessions, state };
+      const chats = history && registerChats(state,found.sessions);
+      cache = { at: now, sessions: found.sessions, state, chats };
       return cache;
     })().finally(() => { pending = null; });
     return pending;
@@ -94,7 +112,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     if (seen !== undefined && seen !== run) return [409, { error: "changed" }];
     if (attempt === undefined) return sendAlone(body);
     if (typeof attempt !== "string" || !attempt || attempt.length > 64) return [400, { error: "bad_request" }];
-    const known = tries.get(attempt), mark = digest(JSON.stringify([id, text])).toString("base64");
+    const known = tries.get(attempt), mark = digest(JSON.stringify([id, text, body.requireIdle === true])).toString("base64");
     if (known) {
       if (known.mark !== mark) return [409, { error: "attempt_reused" }];
       if (known.rev !== rev) return [409, { error: "changed" }];
@@ -121,10 +139,12 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   async function answerLive(body, release = false) {
     const { id, rev, text } = body ?? {};
     const stale = [409, { error: "changed", detail: "not_sent" }];
-    if (body?.run !== run || typeof id !== "string" || !/^claude:[a-f0-9]{32}$/.test(id)) return stale;
-    if (!release && (typeof text !== "string" || !text.trim() || text.length > maxReply || text.includes("\0") || !text.isWellFormed()))
+    const prefix = live.adapter.id + ":";
+    if (body?.run !== run || typeof id !== "string" || !id.startsWith(prefix) || !/^[a-f0-9]{32}$/.test(id.slice(prefix.length))) return stale;
+    const limit = live.adapter.id === "codex" ? codexMaxReply : maxReply;
+    if (!release && (typeof text !== "string" || !text.trim() || text.length > limit || text.includes("\0") || !text.isWellFormed()))
       return [400, { error: "bad_request" }];
-    const current = await live.adapter.read(env, id.slice(7));
+    const current = await live.adapter.read(env, id.slice(prefix.length));
     if (!current || current.id !== id || revisionOf(current) !== rev) return stale;
     if (release) return live.release(current.nativeId) ? [200, { result: "released" }] : stale;
     const result = await live.adapter.send(env, current.nativeId, text);
@@ -153,31 +173,45 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       // A CLI turn cannot be repeated after an uncertain delivery. The competing tab's own text never went out.
       if (answer[1].detail !== "check_thread_before_retry" || (before.text !== body.text && isCli(id))) return [409, { error: "changed", detail: "not_sent" }];
       // The person looked before this request: if the try was still going out then, what they saw proves nothing.
-      if (before.settled && before.settled < arrived && typeof over === "string" && (over === before.attempt || before.told.has(over))) { looked = before.at; letGo(before); break; }
+      if (before.settled && before.settled < arrived && typeof over === "string" && (over === before.attempt || before.told.has(over))) { looked = before.seen; letGo(before); break; }
       if (attempt !== before.attempt) before.told.add(attempt);
       return [answer[0], { ...answer[1], text: before.text }];
     }
     // A competing attempt waiting for somebody else's result never owns their client.
     if (owner && isCli(id) && body.run === run) owner.controller = new AbortController();
-    const mine = { id, rev, attempt, text: body.text, told: new Set(), settled: 0, at: 0, answer: send(body, looked, owner?.controller?.signal) };
+    const seen = {};
+    const before = body.requireIdle === true &&
+      cache?.state.sessions.find(s => s.id === id && s.rev === rev)?.children;
+    const mine = { id, rev, attempt, text: body.text, told: new Set(), settled: 0, seen, answer: send(body, looked, owner?.controller?.signal, seen) };
     gone.set(key, mine);
     try {
       const answer = await mine.answer;
       const { result } = answer[1];
       if (result === "delivered" || result === "queued") mine.receipt = result;
+      if (before && result === "delivered") mine.nativeBefore = new Set(before.map(c => c.id));
       if (!mayHaveGone(answer) && gone.get(key) === mine) gone.delete(key);
       return answer;
     } catch (e) {
       if (gone.get(key) === mine) gone.delete(key);
       throw e;
-    } finally { mine.settled = ++clock; mine.at = env.now(); }
+    } finally { mine.settled = ++clock; seen.at = env.now(); }
   }
 
   /** One session as it is on the disk right now, without waiting for the other tools or trusting anything read before. */
-  async function look(session) {
+  async function look(session, requireIdle = false) {
     if (demo) return demo.sessions(env.now()).find((s) => s.id === session.id);
     const adapter = adapters.find((a) => a.id === session.harness);
-    if (adapter.read) return within(adapter.read(env, session.nativeId), LOOK_MS);
+    let linked;
+    if (requireIdle && hasWorkerHistory(env,session)) {
+      // The association lives outside T3. Resolve it even if the cached page
+      // predates the link. The adapter rechecks the entire family at dispatch.
+      const sessions = await within(adapter.listFresh(env), LOOK_MS);
+      const links = workerLinks(env,sessions);
+      const source = buildState({sessions,now:env.now(),links}).sessions.find(s => s.id === session.id);
+      if (links.failed || !source || source.workerBusy) return {...session,reply:"none"};
+      linked = links.byParent.get(session.id);
+    }
+    if (adapter.read) return within(adapter.read(env, session.nativeId, { requireIdle, linked }), LOOK_MS);
     return (await within(adapter.list(env), LOOK_MS)).find((s) => s.id === session.id);
   }
 
@@ -244,16 +278,30 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     });
   }
 
-  async function send(body, looked, signal) {
+  async function send(body, looked, signal, seen) {
     const { id, text, rev } = body ?? {};
     if (typeof id !== "string" || typeof text !== "string" || !text.trim() || text.length > MAX_TEXT || (rev !== undefined && typeof rev !== "string")) return [400, { error: "bad_request" }];
     // Only sessions the page is showing: an id made up by the caller never reaches an adapter.
     const shown = (cache ?? await read()).sessions.find((s) => s.id === id) ?? (await read()).sessions.find((s) => s.id === id);
     if (!shown) return [404, { error: "unknown_session" }];
     let session;
-    try { session = await look(shown); }
+    // This optional restriction can only narrow an otherwise authorized T3
+    // send. Never infer delegation from words in an ordinary conversation.
+    const idle = body.requireIdle === true;
+    if (idle && (demo || shown.harness !== "t3" || !body.attempt || !rev || body.run !== run))
+      return [409, { error: "changed", detail: "not_sent" }];
+    try { session = await look(shown, idle); }
     catch { return [200, { result: "failed", detail: "send_failed" }]; } // nothing has gone out without that last look
     if (!session) return [404, { error: "unknown_session" }];
+    if (shown.place?.chatStamp !== session.place?.chatStamp) {
+      if (cache) cache.at = -Infinity;
+      return [409, {error:"changed", detail:"not_sent"}];
+    }
+    if (idle && (session.id !== id || session.parentId || session.closed || session.state !== "done" ||
+      session.queued || session.place?.activeHelpers || session.reply !== "now")) {
+      if (cache) cache.at = -Infinity;
+      return [409, { error: "changed", detail: "not_sent" }];
+    }
     if (signal?.aborted) return [409, { error: "changed", detail: "not_sent" }];
     if (rev !== undefined && rev !== revisionOf(session, Boolean(demo))) { if (cache) cache.at = -Infinity; return [409, { error: "changed", detail: "not_sent" }]; } // the page gets a new reading next
     if (session.reply === "none") return [200, { result: "unsupported", detail: null }];
@@ -267,9 +315,19 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     let noted;
     if (local || (session.harness === "t3" && (session.place || session.state === "error"))) {
       // A CLI can outlive the page. Never start another process for the same turn after an ambiguous result.
-      try { noted = claimSending(env, session, local ? undefined : looked); }
+      try { noted = claimSending(env, session, local ? undefined : looked, seen); }
       catch { return [200, { result: "failed", detail: "send_failed" }]; } // what cannot be noted is not sent
       if (!noted) return [200, { result: "failed", detail: "check_thread_before_retry" }];
+      if (idle) {
+        let held = true;
+        try { held = workerClaimed(env,session); } catch { /* unreadable receipts cannot authorize another request */ }
+        if (held) {
+          noted({result:"unsupported"});
+          return [409, {error:"changed",detail:"not_sent"}];
+        }
+      }
+    } else if (looked && !recentCheck(env.now(), looked.at)) {
+      return [200, { result: "failed", detail: "check_thread_before_retry" }];
     }
     let unlock;
     if (local) {
@@ -301,16 +359,18 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     } finally { await unlock?.(); }
   }
 
+  let readers = 0;
   const server = createServer((req, res) => {
-    const reply = (code, type, body) => {
-      res.writeHead(code, { ...HEADERS, "Content-Type": `${type}; charset=utf-8` });
+    const reply = (code, type, body, extra) => {
+      res.writeHead(code, { ...HEADERS, "Content-Type": `${type}; charset=utf-8`, ...extra });
       res.end(body);
     };
     const json = (code, data) => reply(code, "application/json", JSON.stringify(data));
-    handle(req, reply, json).catch(() => { if (!res.headersSent) json(500, { error: "internal" }); else res.destroy(); });
+    handle(req, res, reply, json).catch(() => { if (!res.headersSent) json(500, { error: "internal" }); else res.destroy(); });
   });
+  if (history?.close) server.once("close", () => history.close(env));
 
-  async function handle(req, reply, json) {
+  async function handle(req, res, reply, json) {
     // Host: stops another website from reaching this port through its own domain name (DNS rebinding).
     const { port } = server.address();
     const host = req.headers.host;
@@ -337,6 +397,34 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
     if (!timingSafeEqual(digest(given), digest(token))) return json(401, { error: "token" });
 
+    if (history && req.method === "GET" && path === "/api/chat") {
+      // The client chooses an opaque entry in the current inbox, never a path
+      // or native thread ID. No prompt or cursor appears in the address bar.
+      const key = req.headers["x-waitdeck-chat"], before = req.headers["x-waitdeck-before"];
+      if (!/^[\w-]{24}$/.test(key) || (before != null && !/^[1-9]\d{0,15}\.[\w-]{24}$/.test(before)))
+        return json(400, {error:"bad_request"});
+      const chain = (await read()).chats.get(key);
+      if (!chain) return json(409, {error:"changed"});
+      if (res.destroyed) return;
+      // Leave browser connections free for navigation, replies and other tabs.
+      // Take the change counter before reading, so the first edit can't fall in a gap.
+      let follow, page;
+      if (!before && readers < 3 && req.headers.accept === streamType) {
+        try { follow = history.followChat?.(env,chain,key); } catch { /* ordinary page below */ }
+      }
+      try { page = history.chat(env,chain,key,before); }
+      catch { return json(503, {error:"unreadable"}); }
+      if (!page) return json(409, {error:"changed"});
+      const body = JSON.stringify(page), etag = pageTag(body), known = req.headers["if-none-match"];
+      if (follow) {
+        readers++;
+        res.once("close",() => readers--);
+        return streamChat(res,{headers:HEADERS,page,etag,known,read:follow,active:() => server.listening && cache?.chats.has(key)});
+      }
+      if (known === etag) return reply(304, "application/json", "", {ETag:etag});
+      return reply(200, "application/json", body, {ETag:etag});
+    }
+
     if (req.method === "GET" && path === "/api/state") {
       const snapshot = await read();
       let { state } = snapshot;
@@ -354,19 +442,30 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       // A second tab may still see the exact question we just answered. Share only
       // confirmed outcomes, never the draft, attempt id or another revision's result.
       const sessions = state.sessions.map((s) => {
-        const turnReceipt = gone.get(JSON.stringify([s.id, s.rev]))?.receipt ?? shared?.get(s.id);
+        const note = gone.get(JSON.stringify([s.id, s.rev]));
+        const turnReceipt = note?.receipt ?? shared?.get(s.id);
+        // A live notice for this server and turn only. New native children
+        // retire it without claiming a particular child came from the request.
+        if (note?.nativeBefore) {
+          if (s.children.some(c => !c.linked && !c.parentId && !c.indirect && !note.nativeBefore.has(c.id)))
+            delete note.nativeBefore;
+          else return { ...s, turnReceipt, nativeRequested:true };
+        }
         return turnReceipt ? { ...s, turnReceipt } : s;
       });
       return json(200, { ...state, sessions });
     }
     const snapshotRequest = privateCopy && path === "/api/snapshot";
-    if (req.method === "POST" && (snapshotRequest || path === "/api/send" || (live && path === "/api/release") || path === "/api/receipt" || path === "/api/terminal" || path === "/api/cancel")) {
+    const worker = path === "/api/subagent/prepare" || path === "/api/subagent/start";
+    if (req.method === "POST" && (worker || snapshotRequest || path === "/api/send" || (live && path === "/api/release") || path === "/api/receipt" || path === "/api/terminal" || path === "/api/cancel")) {
+      if (worker && !launch) return json(403, {error:"subagents_off"});
       if (!snapshotRequest && !allowReplies) return json(403, { error: "replies_off" });
       if (origin === undefined || req.headers["content-type"] !== "application/json") return json(403, { error: "forbidden" });
       const body = await readBody(req);
       if (body === null) return json(413, { error: "too_large" });
       let data;
       try { data = JSON.parse(body); } catch { return json(400, { error: "bad_request" }); }
+      if (worker) return json(...(await launch(path.endsWith("/prepare") ? "prepare" : "start",data,req.socket)));
       if (snapshotRequest) {
         // A pure projection for this request. Never add it to the cache, attempts or adapters.
         const { harness, message, authorized } = data ?? {};

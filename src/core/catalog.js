@@ -5,9 +5,9 @@
   const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
   const HARNESSES = ["t3", "claude", "codex"];
   // Recognized families and version/edition components only, never arbitrary file names or prose.
-  const MODEL = /^(?=.*\d)(?:(?:gpt|claude|gemini|model|llama|mistral|qwen|deepseek|grok|m)-[a-z0-9]+|o\d+)(?:[.-][a-z0-9]+)*$/;
+  const MODEL = /^(?=.*\d)(?:(?:gpt|claude|gemini|model|llama|mistral|qwen|deepseek|grok|m)-[a-z0-9]+|codex-\d+|o\d+)(?:[.-][a-z0-9]+)*$/;
 
-  const edition = /^(?:v?\d+[a-z]?|[a-z]|opus|sonnet|haiku|codex|astra|spark|pro|plus|flash|lite|mini|nano|preview|instruct|chat|thinking|reasoner|large|small|max|fast|turbo)$/;
+  const edition = /^(?:v?\d+[a-z]?|[a-z]|opus|sonnet|haiku|codex|astra|sol|spark|pro|plus|flash|lite|mini|nano|preview|instruct|chat|thinking|reasoner|large|small|max|fast|turbo)$/;
   const validModel = (id) => typeof id === "string" && id.length <= 80 && MODEL.test(id)
     && id.split(/[.-]/).slice(1).every(part => edition.test(part));
   const validEffort = (value) => EFFORTS.includes(value);
