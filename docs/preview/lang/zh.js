@@ -1,6 +1,26 @@
 // 简体中文. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.zh = {
   appTitle: "Waitdeck",
+  chat: {
+    open: "打开聊天",
+    you: "你",
+    task: "任务",
+    details: "详情",
+    older: "更早的消息",
+    newer: "后续消息",
+    latest: "跳到最新消息",
+    fresh: "新消息",
+    past: "你正在查看较早的消息。",
+    cut: "请打开 T3 查看此消息的剩余内容。",
+    loading: "正在读取消息…",
+    lost: "无法读取会话，请在 T3 中检查该对话。",
+    retry: "重试",
+    parent: "返回主对话",
+    child: "在这里，你只能在主对话中回复。",
+    recent: "最近的对话",
+    empty: "暂无可显示的消息。",
+    title: "聊天"
+  },
   worker: {
     menu: "回复并启动子代理",
     grant: "输入 OK 允许回复和启动新的 T3 会话。直接回车取消。",

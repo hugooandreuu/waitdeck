@@ -23,7 +23,7 @@ const beforeTrace = beforeLaunch.filter(name => name !== "src/core/trace.js");
 const previous = beforeTrace.filter(name => !["ui/explorer.js", "ui/explorer.css"].includes(name));
 const legacy = previous.filter(name => !["src/start.js", "ui/first.css", "ui/first.js"].includes(name));
 const beforeChat = [...original, ...launchers];
-const files = [...original, "src/adapters/t3-chat.js"];
+const files = [...original, "src/adapters/t3-chat.js", "ui/chat.js", "ui/chat.css"];
 const entries = [...files, ...launchers];
 const hash = data => createHash("sha256").update(data).digest("hex");
 

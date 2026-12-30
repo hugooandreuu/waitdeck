@@ -130,8 +130,9 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id, due: own.due } : own,
         asks: readAsks({ ...s, edits }, now), // read before lastText is cut
-        children: mine.map(({ id, title, state, model, since, parentId, tasks }) => ({
+        children: mine.map(({ id, title, state, model, since, parentId, tasks, turns }) => ({
           id, title, state, model, since,
+          ...(demo && turns?.length && { turns }),
           ...(links?.byWorker.has(id) && { linked:true }),
           ...(state === "done" && activeLinks.has(id) && { linkedPending:true }),
           ...(family.has(parentId) && { parentId }),

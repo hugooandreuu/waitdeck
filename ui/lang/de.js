@@ -1,6 +1,26 @@
 // Deutsch. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.de = {
   appTitle: "Waitdeck",
+  chat: {
+    open: "Chat öffnen",
+    you: "Du",
+    task: "Auftrag",
+    details: "Details",
+    older: "Frühere Nachrichten",
+    newer: "Nächste Nachrichten",
+    latest: "Zur neuesten Nachricht",
+    fresh: "Neue Nachrichten",
+    past: "Du liest frühere Nachrichten.",
+    cut: "Öffne T3, um den Rest der Nachricht zu lesen.",
+    loading: "Nachrichten werden geladen…",
+    lost: "Dieser Chat ist nicht verfügbar. Prüfe den Verlauf in T3.",
+    retry: "Erneut versuchen",
+    parent: "Zurück zum Hauptthread",
+    child: "Hier kannst du nur im Hauptthread antworten.",
+    recent: "Letzte Beiträge",
+    empty: "Noch keine Nachrichten zum Anzeigen.",
+    title: "Chat"
+  },
   worker: {
     menu: "Antworten und Subagenten starten",
     grant: "OK erlaubt Antworten und neue T3-Threads. Eingabe bricht ab.",

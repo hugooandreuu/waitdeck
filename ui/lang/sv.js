@@ -1,6 +1,26 @@
 // Svenska. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.sv = {
   appTitle: "Waitdeck",
+  chat: {
+    open: "Öppna chatt",
+    you: "Du",
+    task: "Uppdrag",
+    details: "Detaljer",
+    older: "Tidigare meddelanden",
+    newer: "Nästa meddelanden",
+    latest: "Till senaste meddelandet",
+    fresh: "Nya meddelanden",
+    past: "Du läser äldre meddelanden.",
+    cut: "Öppna T3 för att läsa resten av meddelandet.",
+    loading: "Läser meddelanden…",
+    lost: "Det går inte att läsa chatten. Kontrollera tråden i T3.",
+    retry: "Försök igen",
+    parent: "Tillbaka till huvudtråden",
+    child: "Här kan du bara svara i huvudtråden.",
+    recent: "Senaste inläggen",
+    empty: "Inga meddelanden att visa än.",
+    title: "Chatt"
+  },
   worker: {
     menu: "Svara och starta underagenter",
     grant: "Skriv OK för att tillåta svar och starta nya T3-trådar. Retur avbryter.",

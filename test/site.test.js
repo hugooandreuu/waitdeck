@@ -10,7 +10,7 @@ const { en } = globalThis.WAITDECK_I18N;
 test("the public preview is the interface as it is now (npm run build:preview)", () => {
   for (const f of ["coach.js", "catalog.js"]) assert.equal(read(`docs/preview/${f}`), read(`src/core/${f}`));
   const words = readdirSync(new URL("../ui/lang/", import.meta.url)).filter((f) => !f.endsWith(".map.js")).map((f) => `lang/${f}`);
-  for (const f of ["style.css", "app.js", "first.css", "first.js", "explorer.css", "explorer.js", "i18n.js", "reply.js", "guide.css", "guide.js", "guide-words.js", ...words]) assert.ok(read(`docs/preview/${f}`) === read(`ui/${f}`), f);
+  for (const f of ["style.css", "app.js", "first.css", "first.js", "explorer.css", "explorer.js", "chat.js", "chat.css", "i18n.js", "reply.js", "guide.css", "guide.js", "guide-words.js", ...words]) assert.ok(read(`docs/preview/${f}`) === read(`ui/${f}`), f);
 });
 
 test("the downloaded practice uses a real file for home and startup, not a directory listing", () => {

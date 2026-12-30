@@ -17,7 +17,7 @@ const state = buildState({
 
 await mkdir(out, { recursive: true });
 for (const f of ["catalog.js", "coach.js"]) await cp(new URL(`src/core/${f}`, root), new URL(f, out));
-for (const f of ["guide.css", "guide.js", "guide-words.js", "style.css", "first.js", "first.css", "explorer.js", "explorer.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
+for (const f of ["guide.css", "guide.js", "guide-words.js", "style.css", "first.js", "first.css", "explorer.js", "chat.js", "chat.css", "explorer.css", "app.js", "i18n.js", "reply.js"]) await cp(new URL(`ui/${f}`, root), new URL(f, out));
 await cp(new URL("ui/lang/", root), new URL("lang/", out), { recursive: true });
 const html = await readFile(new URL("ui/index.html", root), "utf8");
 const withData = html.replace(/<script[^>]*src="\/?i18n\.js"/, '<script src="demo-state.js"></script>\n$&');

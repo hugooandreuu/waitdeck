@@ -1,6 +1,26 @@
 // Português (Brasil). The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N["pt-BR"] = {
   appTitle: "Waitdeck",
+  chat: {
+    open: "Abrir conversa",
+    you: "Você",
+    task: "Tarefa",
+    details: "Detalhes",
+    older: "Mensagens anteriores",
+    newer: "Próximas mensagens",
+    latest: "Ir para a última mensagem",
+    fresh: "Novas mensagens",
+    past: "Você está lendo mensagens anteriores.",
+    cut: "Abra o T3 para ler o restante da mensagem.",
+    loading: "Lendo mensagens…",
+    lost: "Não foi possível ler a conversa. Confira o tópico no T3.",
+    retry: "Tentar novamente",
+    parent: "Voltar ao tópico principal",
+    child: "Aqui você só pode responder no tópico principal.",
+    recent: "Mensagens recentes",
+    empty: "Ainda não há mensagens para mostrar.",
+    title: "Conversa"
+  },
   worker: {
     menu: "Responder e iniciar subagentes",
     grant: "Digite OK para permitir respostas e novas conversas no T3. Enter cancela.",

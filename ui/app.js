@@ -231,7 +231,7 @@
       if ((["final","workerText"].includes(fresh.dataset.act) || fresh.hasAttribute("readonly")) && old.value !== fresh._value) old.value = fresh._value;
       return;
     }
-    if (fresh.dataset.k === "guide-slot" || fresh.dataset.k === "map-links") return; // children owned by the editor or connector layer
+    if (["guide-slot","map-links","chat-body"].includes(fresh.dataset.k)) return; // content owned by a nested view
     const keyed = new Map();
     for (const c of old.children) if (c.dataset.k) keyed.set(c.dataset.k, c);
     let at = old.firstChild;
@@ -744,18 +744,31 @@
           h("span.asked", null, str(t.asked).trim() || T.noText)),
         on && h("div.answer", null, more ? markdown(more).map(node) : h("p", null, open ? T.noAnswerYet : T.noAnswer)));
     });
+    const first = singleInbox(x), composer = controls(x);
+    return h("div.detail", { k: "detail" }, h("div.inner", { class: first ? "reply-first" : "" }, asksOfCard(x),
+      first && composer, details(x),
+      h("section.convo", null, h("h4", null, T.conversation), convo.length ? h("ol", null, convo) : h("p", null, T.noTurns)),
+      !first && composer));
+  }
+
+  function controls(x, chatView = false) {
+    const {s, r, b} = x;
+    const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed" && !x.answered;
+    return h("footer", { k: "composer", class: chatView && "chat-compose" }, leftover(s), requestReceipt(s), workerReceipt(s),
+      chatView && chat.canAct() && asksOfCard(x,true), cardReply(x),
+      h("div.acts", null,
+        !chatView && !liveMode && !privateCopy && button("chatOpen", replyTarget(s), T.chat.open),
+        !chatView && toApp(s), (!chatView || chat.canAct()) && canLaunch(s) && button("workerFor",replyTarget(s),T.worker.new),
+        canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)));
+  }
+
+  function details(x) {
+    const {s} = x;
     const done = s.tasks.filter((t) => t.status === "completed").length, q = s.quota;
     const mine = adviceList({ near: [x] }).live.filter((a) => a.code === "same_file" || (arr(a.sessionIds).includes(s.id) && a.code !== "waiting_long"));
     const so = [...facts(s), s.compactions > 0 && T.compactions(s.compactions)].filter(Boolean);
     const quota = q && [q.usedPercent != null && T.quotaUsed(q.usedPercent), Number.isFinite(ms(q.resetsAt)) && ms(q.resetsAt) > now() && T.quotaResets(clock(q.resetsAt), dur(ms(q.resetsAt) - now(), T))].filter(Boolean).join(", ");
-    const canMark = !r.blocked && b !== "working" && b !== "unknown" && b !== "closed" && !x.answered;
-    const first = singleInbox(x);
-    const composer = h("footer", { k: "composer" }, leftover(s), requestReceipt(s), workerReceipt(s), cardReply(x),
-      h("div.acts", null, toApp(s), canLaunch(s) && button("workerFor",replyTarget(s),T.worker.new),
-        canMark && button("hand", { "data-id": s.id, "data-v": b === "waiting" ? "done" : "mine" }, b === "waiting" ? T.markDone : T.markMine)));
-    return h("div.detail", { k: "detail" }, h("div.inner", { class: first ? "reply-first" : "" }, asksOfCard(x),
-      first && composer,
-      h("aside", null,
+    return h("aside", null,
         mine.length > 0 && h("section.advice.in", { k: "adv" }, h("ul", null, mine.map((a) => adviceRow(a, true)))),
         s.tasks.length > 0 && h("section", { k: "tasks" }, h("h4", null, T.tasks(done, s.tasks.length)), h("ul.tasks", null, s.tasks.map((t) => h("li", { class: t.status }, h("i", { "aria-hidden": "true" }), h("span", null, t.text, h("span.sr", null, `, ${T.task[t.status] ?? ""}`)))))),
         (s.children.length > 0 || s.activeHelpers > 0) && h("section", { k: "kids" }, h("h4", null, T.helpers),
@@ -763,9 +776,7 @@
           s.children.length > 0 && h("ul.plain", null, s.children.map((c) => h("li", null, h("b", null, c.title), h("span", null, helperStatus(c)))))),
         so.length > 0 && h("section", { k: "so" }, h("h4", null, T.soFar), h("p", null, cap(so.join(", ")))),
         (s.cwd || s.branch) && h("section", { k: "where" }, h("h4", null, T.where), h("p.path", null, s.cwd, s.cwd && s.branch && ", ", s.branch && T.branch(s.branch))),
-        quota && h("section", { k: "quota" }, h("h4", null, T.quota), h("p", null, quota))),
-      h("section.convo", null, h("h4", null, T.conversation), convo.length ? h("ol", null, convo) : h("p", null, T.noTurns)),
-      !first && composer));
+        quota && h("section", { k: "quota" }, h("h4", null, T.quota), h("p", null, quota)));
   }
 
   const MAX_REPLY = 20_000; // what the server takes
@@ -856,7 +867,7 @@
   }
   function replyBox({ s, r }, trigger) {
     if (privateCopy) return h("p.sr", null, T.readOnly);
-    const app = appName(s.harness);
+    const app = appName(s.harness), reading = S.map.focus === s.id && !chat.canAct();
     if (S.data.terminalId === s.id) return terminalStatus();
     // A try in doubt, from here or from a round, takes the place of the draft until it is settled.
     const own = str(S.drafts.get(s.id)), t = S.attempts[s.id], text = t?.doubt ? t.text : own, busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id), note = S.notes.get(s.id);
@@ -883,7 +894,7 @@
         !note && !text && !s.queued && /^cut/.test(r.code) && button("continue", { "data-id": s.id }, T.putContinue)),
         doubt && [button("cardArrived", { "data-id": s.id }, T.round.arrived), needsCheck(s) ? heldCopy(s) : button("cardAbsent", { "data-id": s.id }, T.round.absent)],
         terminalButton(s, !text.trim()),
-        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: busy || unavailable || !text.trim() }, busy ? T.sending : doubt ? (t.requireIdle ? T.stopClient.check : T.round.askAgain) : ask ? T.explorer.ask : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)),
+        canReply(s) && doubt !== "check" && h("button.send", { type: "submit", disabled: reading || busy || unavailable || !text.trim() }, busy ? T.sending : doubt ? (t.requireIdle ? T.stopClient.check : T.round.askAgain) : ask ? T.explorer.ask : native(s) && !demoMode() ? T.round.sendTo(app) : T.send)),
       S.review.has(s.id) && !!text && !unavailable && !doubt && !busy && h("p.review-note", { role: "status" }, ask ? T.explorer.beforeAsk : T.review.draft));
   }
 
@@ -1161,6 +1172,7 @@
   const roundQueue = (v, first) => inExplorer() ? browseQueue(v, first).filter(x => !S.map.focus || x.s.id === S.map.focus)
     : pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
   function startRound(first) {
+    if (inExplorer() && S.map.focus && !chat.canAct()) return;
     if (inExplorer() && S.map.focus) first = S.map.focus;
     const v = view(), again = v.near.find((x) => x.s.id === first)?.s;
     // Answering again a turn that was copied in full is asked for by hand: everything in it opens once more.
@@ -1649,19 +1661,19 @@
   const roundLabel = n => !S.data?.repliesEnabled && !demoMode() ? T.entryHints.prepare : T.round.start(n);
   const singleInbox = ({ s, b, r }) => b === "waiting" && !r.blocked && s.harness === "t3" &&
     !s.parentId && !demoMode() && !memoryOnly && s.state === "done" && singleYes(s.lastText, s.asks);
-  function asksOfCard({ s, b, r }) {
+  function asksOfCard({ s, b, r }, compact = false) {
     if (b !== "waiting" || !s.asks.length || (inExplorer() && (r.blocked || uncertain(s) || turnNotice(s) || s.parentId))) return null;
     const how = handled(s), gone = how === "sent" || how === "queued";
     if (singleInbox({ s, b, r }) && (inboxQuick(s) || S.drafts.get(s.id))) {
       return h("section.asklist.direct-ask", { k: "direct:" + s.rev },
-        h("h4", null, T.round.showWhole),
-        h("p", { dir: "auto" }, s.lastText),
+        !compact && h("h4", null, T.round.showWhole),
+        !compact && h("p", { dir: "auto" }, s.lastText),
         inboxQuick(s) && h("div.link-picks", null, directPicks("inboxAnswer", s, true),
           button("customReply", { "data-id": s.id }, T.review.custom)),
         canReply(s) && !asksForHelper(s, S.drafts.get(s.id)) && h("small", null, T.review.cost));
     }
-    return h("section.asklist", { k: "asks" }, h("h4", null, T.round.itAsks(s.asks.length)),
-      h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
+    return h("section.asklist", { k: "asks" }, !compact && h("h4", null, T.round.itAsks(s.asks.length)),
+      !compact && h("ol", null, s.asks.map((ask) => h("li", { k: ask.id }, h("p", null, ask.text),
         ask.options.length > 0 && h("ul", null, ask.options.map((o) => h("li", null, o.text, o.recommended && h("em", null, ` ${T.round.recommended}`))))))),
       S.sending.has(s.id) ? h("p.told", null, T.sending) : gone ? h("p.told", null, T.round.how[how]) : button("round", { "data-id": s.id, class: "send" }, needsCheck(s) ? T.stopClient.check : how ? T.round.again : roundLabel(openAsks(s).length)));
   }
@@ -1888,6 +1900,12 @@
   /* ---------- Painting ---------- */
 
   const root = document.getElementById("app"), live = document.getElementById("live");
+  const chat = WaitdeckChat({S, root, h, button, morph, render, when, format: text => markdown(text).map(node),
+    appName, reason, helperStatus, target: s => replyTarget(s), toApp, details, compose: x => controls(x,true),
+    activity: ({s,r,b}) => b === "working" ? turnNotice(s) || T.activity[s.activity?.code]?.(s.activity?.detail) || T.working :
+      (r.blocked || b === "unknown" || s.state === "error") && reason(r,s),
+    ready: ({d,text}) => prepareReview(d,text)});
+  let priorLayout = null;
   const cardEl = (id) => [...root.querySelectorAll(".card")].find((c) => c.dataset.id === id);
   let said = "";
 
@@ -2122,6 +2140,7 @@
   }
 
   function render() {
+    chat.begin();
     if (S.round?.busy) activeGuide?.close(false);
     document.documentElement.lang = S.lang;
     const page = h("div", { id: "app", class: S.problem && S.data ? "stale" : "" });
@@ -2168,7 +2187,7 @@
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
         canTrace, traceGuide: activeGuide?.trace ? activeGuide.id : null,
         workerMode:workerMode(), workerReceipt, canLaunch,
-        attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
+        attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, chat: (x,list) => chat.view(x,list,T), roundLabel, uncertain, briefText, limit: MAX_REPLY, fold,
       });
       const parts = [demoBar, unsaved(), trouble(), map ? map.head : (v.all.length > 0 || filtered()) && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;
@@ -2183,6 +2202,7 @@
     const a = document.activeElement, held = scrollY > 8 ? (a?.closest?.(".card") ?? [...root.querySelectorAll(".card")].find((c) => c.getBoundingClientRect().bottom > 60)) : null;
     const inSight = held && held.getBoundingClientRect().bottom > 0 && held.getBoundingClientRect().top < innerHeight ? held : null, top = inSight?.getBoundingClientRect().top;
     morph(root, page);
+    chat.sync(T);
     if (inExplorer()) WaitdeckExplorer.connect(root);
     // Buttons may move under a pointer when threads arrive, disappear or change.
     const layout = [...root.querySelectorAll(".card")].map(c => [c.dataset.id,
@@ -2208,6 +2228,8 @@
       S.open.delete(id);
       if (S.lastOpen === id) S.lastOpen = null;
       S.map.focus = null;
+      chat.choose();
+      if (priorLayout) { S.layout = priorLayout; priorLayout = null; }
     }
     return id;
   }
@@ -2215,7 +2237,7 @@
     const id = exitMapCard();
     render();
     const source = [...root.querySelectorAll("[data-act=mapOpen]")].find(el => el.dataset.id === id);
-    (source ?? root.querySelector(".map-nav [aria-pressed=true]"))?.focus();
+    (source ?? headOf(id) ?? root.querySelector(".map-nav [aria-pressed=true]"))?.focus();
   }
   function selectBranch(key, value) {
     navigationDirty = true;
@@ -2230,22 +2252,46 @@
     if (prepare && (S.layout !== "agents" || !S.map.prepare || S.map.role !== d.v || !canPrepare(x.s) ||
       !briefText().trim() || briefText().length > MAX_REPLY)) return;
     reveal(d.id);
-    if (prepare) { S.map.prepare = false; prepareReview(d, briefText()); }
+    if (prepare) { S.map.prepare = false; chat.prepare({d,text:briefText()}); }
   }
   function toggle(id, on = !S.open.has(id)) {
     if (!on && S.map.focus === id) return backToMap();
     if (on) { S.open.add(id); S.lastOpen = id; } else { S.open.delete(id); S.kept.delete(id); S.turns.delete(id); if (S.lastOpen === id) S.lastOpen = [...S.open].at(-1) ?? null; }
     render();
   }
-  function reveal(id) {
+  function switchChat(d, kind) {
+    if (S.round || (kind !== "open" && !inExplorer())) return;
+    const list = view().near, s = list.find(x => x.s.id === d.id)?.s;
+    if (!s || d.rev !== s.rev || (S.data.run ?? "") !== (d.run ?? "")) return;
+    if (kind === "child" && !s.children.some(c => c.id === d.v && !c.linked && (c.chatKey || c.turns))) return;
+    if (kind === "peer") {
+      const current = list.find(x => x.s.id === S.map.focus);
+      if (!current || !chat.peers(current.s,list).some(x => x.s === s)) return;
+    }
+    if (!inExplorer()) { priorLayout = S.layout; S.layout = "map"; }
+    reveal(s.id,kind === "child" ? d.v : null);
+  }
+
+  function toParent() {
+    if (!chat.child || !S.map.focus) return;
+    chat.choose();
+    render();
+    headOf(S.map.focus)?.focus({ preventScroll:true });
+  }
+
+  function reveal(id, child = null) {
     const v = view();
-    if (inExplorer()) S.map.focus = id;
+    if (inExplorer()) {
+      if (S.map.focus && S.map.focus !== id) S.open.delete(S.map.focus);
+      chat.choose(child);
+      S.map.focus = id;
+    }
     if (!v.near.some(x => x.s.id === id)) S.map.scope = null;
     if (!v.shown.some((x) => x.s.id === id)) Object.assign(S, v.near.some((x) => x.s.id === id) ? { filter: "all" } : { filter: "all", project: "", agent: "", q: "" });
     S.folded.delete(sessionOf(id)?.project || "");
     toggle(id, true);
-    headOf(id)?.focus({ preventScroll: true });
-    cardEl(id)?.scrollIntoView({ block: "start", behavior: glide() });
+    headOf(child ?? id)?.focus({ preventScroll: true });
+    cardEl(child ?? id)?.scrollIntoView({ block: "start", behavior: glide() });
   }
   function setFilter(patch, key = null) {
     navigationDirty = true;
@@ -2443,6 +2489,7 @@
     return false;
   }
   async function send(id, quick) {
+    if (inExplorer() && S.map.focus && (!chat.canAct() || id !== S.map.focus)) return;
     const t = S.attempts[id]?.doubt ? S.attempts[id] : null, text = t?.text ?? quick?.text ?? str(S.drafts.get(id)), s = sessionOf(id);
     if (!text.trim() || !s || !canReply(s) || S.sending.has(id) || doubtOf(id) === "check") return;
     if (liveMode) {
@@ -2748,6 +2795,10 @@
     guide: (d, ev) => openGuide(d.id, ev.target.closest("button")),
     toggle: (d, ev) => {
       const i = ev.target.closest(".bar")?.dataset.turn, s = i != null && arr(S.data.sessions).find((x) => x.id === d.id);
+      const current = sessionOf(d.id);
+      if (!s && !S.open.has(d.id) && current?.chatKey && S.layout === "list") {
+        return switchChat({id:d.id, rev:current.rev, run:S.data.run}, "open");
+      }
       if (s) S.turns.set(d.id, (S.turns.get(d.id) ?? new Set()).add(withKeys(arr(s.turns))[i]?.key)); // pressing a bar opens that turn
       toggle(d.id, s ? true : undefined);
       headOf(d.id)?.focus({ preventScroll: true });
@@ -2836,6 +2887,17 @@
     mapFinished: d => { S.map.history = d.v === "expand"; render(); },
     mapOpen: d => mapOpen(d, false),
     mapBack: backToMap,
+    chatOpen: d => switchChat(d,"open"),
+    chatSwitch: d => switchChat(d,"peer"),
+    chatChild: d => switchChat(d,"child"),
+    chatParent: toParent,
+    chatThreads: () => chat.toggle("threads"),
+    chatDetails: () => chat.toggle("details"),
+    chatRetry: () => chat.move("retry"),
+    chatOlder: () => chat.move("older"),
+    chatNewer: () => chat.move("newer"),
+    chatLatest: () => chat.move("latest"),
+    chatJump: () => chat.jump(),
     hideRequest: d => { S.requests.delete(d.id); render(); },
     mapBrief: () => { S.map.briefs = 5; S.map.copied = null; S.map.prepare = !S.map.prepare; render(); },
     mapMoreBriefs: () => { S.map.briefs += 10; render(); },
@@ -3048,6 +3110,8 @@
     else if (ev.key === "/") { S.filters = true; render(); const q = document.getElementById("q"); q?.focus(); q?.select(); }
     else if (!liveMode && ev.key === "a") startRound();
     else if (ev.key === "r" && id) { if (!S.open.has(id)) toggle(id, true); box(id)?.focus(); }
+    else if (ev.key === "Escape" && S.map.focus && chat.panel) chat.toggle("");
+    else if (ev.key === "Escape" && S.map.focus && chat.child) toParent();
     else if (ev.key === "Escape" && S.map.focus) backToMap();
     else if (ev.key === "Escape" && S.map.trace && ["map","agents"].includes(S.layout)) {
       const opener = [...root.querySelectorAll("[data-act=mapTrace]")].find(el => el.dataset.id === S.map.trace);

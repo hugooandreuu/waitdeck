@@ -4,6 +4,26 @@
   "use strict";
   const en = {
     appTitle: "Waitdeck",
+    chat: {
+      open: "Open chat",
+      you: "You",
+      task: "Assignment",
+      details: "Details",
+      older: "Earlier messages",
+      newer: "Next messages",
+      latest: "Jump to latest",
+      fresh: "New messages",
+      past: "Showing an earlier part of the chat.",
+      cut: "Open T3 to read the rest of this message.",
+      loading: "Reading messages…",
+      lost: "This conversation is unavailable. Check the thread in T3.",
+      retry: "Try again",
+      parent: "Back to main thread",
+      child: "Only the main thread accepts replies here.",
+      recent: "Recent turns",
+      empty: "No messages to show yet.",
+      title: "Chat"
+    },
     worker: {
       menu: "Reply and launch subagents",
       grant: "Type OK to allow replies and start new T3 threads. Enter cancels.",
@@ -666,6 +686,26 @@
 
   const es = {
     appTitle: "Waitdeck",
+    chat: {
+      open: "Ver chat",
+      you: "Tú",
+      task: "Encargo",
+      details: "Detalles",
+      older: "Mensajes anteriores",
+      newer: "Mensajes siguientes",
+      latest: "Ir al último mensaje",
+      fresh: "Mensajes nuevos",
+      past: "Estás leyendo mensajes anteriores.",
+      cut: "Abre T3 para leer el resto de este mensaje.",
+      loading: "Leyendo mensajes…",
+      lost: "No se puede leer esta conversación. Comprueba el hilo en T3.",
+      retry: "Reintentar",
+      parent: "Volver al hilo principal",
+      child: "Aquí solo puedes responder en el hilo principal.",
+      recent: "Turnos recientes",
+      empty: "Todavía no hay mensajes que mostrar.",
+      title: "Chat"
+    },
     worker: {
       menu: "Responder y lanzar subagentes",
       grant: "Escribe OK para permitir respuestas e iniciar nuevos hilos de T3. Intro cancela.",

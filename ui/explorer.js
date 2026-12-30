@@ -134,7 +134,7 @@ globalThis.WaitdeckExplorer = (() => {
 
   function draw(v, ctx) {
     const {S, T, h, button, appName, mode, languages, pending, turnNotice, nextPrompt, reason, ago,
-      attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, card, roundLabel, uncertain, briefText, limit, fold} = ctx;
+      attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, roundLabel, uncertain, briefText, limit, fold} = ctx;
     const L = T.explorer, M = S.map, list = v.near;
     const newWorker = (attrs = {}) => ctx.workerMode && button("workerNew",{class:"map-action worker-new",...attrs},
       h("span",{"aria-hidden":"true"},"+ "),T.worker.new);
@@ -362,6 +362,7 @@ globalThis.WaitdeckExplorer = (() => {
         children.get(id).map(c => h("li", { k: c.id },
           h("div.agent-worker", {class: issue(c) ? "blocked" : c.state === "working" ? "busy" : ""},
             c.linked ? button("workerOpen", {"data-id":c.id,"data-v":s.id,"data-run":S.data.run},T.worker.linked," · ",c.title," →")
+              : c.chatKey || c.turns ? button("chatChild", {...target(s), "data-v":c.id}, c.title || T.unknown, " →")
               : h("b", null, c.title || T.unknown),
             h("span", null, helperStatus(c), c.progress && " · " + T.steps(c.progress.done, c.progress.total))),
           kids(c.id, depth + 1))));
@@ -422,9 +423,10 @@ globalThis.WaitdeckExplorer = (() => {
     function page() {
       if (M.focus) {
         const x = list.find(x => x.s.id === M.focus && S.open.has(M.focus));
+        if (x) return ctx.chat(x, list);
         return h("main.map-focus", {k: "focus:" + M.focus},
-          h("div.map-return", null, button("mapBack", null, "← ", L.back), x && path(x.s)),
-          x ? h("div.deck.threads", null, card(x)) : h("p.map-empty", {role:"status"}, T.noMatch));
+          h("div.map-return", null, button("mapBack", null, "← ", L.back)),
+          h("p.map-empty", {role:"status"}, T.noMatch));
       }
       if (!list.length && !(S.layout === "agents" && M.prepare)) return h("div.map-empty", {role: "status"},
         h("p", null, T.noMatch),

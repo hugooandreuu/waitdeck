@@ -1,6 +1,26 @@
 // 한국어. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.ko = {
   appTitle: "Waitdeck",
+  chat: {
+    open: "채팅 열기",
+    you: "나",
+    task: "지시 사항",
+    details: "세부 정보",
+    older: "이전 메시지",
+    newer: "다음 메시지",
+    latest: "최신 메시지로",
+    fresh: "새 메시지",
+    past: "이전 메시지를 보고 있습니다.",
+    cut: "나머지 내용은 T3에서 확인하세요.",
+    loading: "메시지 읽는 중…",
+    lost: "이 대화를 읽을 수 없습니다. T3에서 스레드를 확인하세요.",
+    retry: "다시 시도",
+    parent: "기본 스레드로 돌아가기",
+    child: "여기서는 기본 스레드에서만 답할 수 있습니다.",
+    recent: "최근 대화",
+    empty: "아직 표시할 메시지가 없습니다.",
+    title: "채팅"
+  },
   worker: {
     menu: "답장 및 하위 에이전트 시작",
     grant: "답장과 새 T3 스레드 시작을 허용하려면 OK를 입력하세요. Enter를 누르면 취소됩니다.",

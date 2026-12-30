@@ -3,7 +3,7 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 
 const load = (f) => [f, readFileSync(new URL(`../../ui/${f}`, import.meta.url), "utf8")];
-const scripts = ["i18n.js", "reply.js", "../src/core/coach.js", "../src/core/catalog.js", "guide-words.js", "guide.js", "first.js", "explorer.js", "app.js"].map(load);
+const scripts = ["i18n.js", "reply.js", "../src/core/coach.js", "../src/core/catalog.js", "guide-words.js", "guide.js", "first.js", "explorer.js", "chat.js", "app.js"].map(load);
 
 class Node {
   parentNode = null; childNodes = [];
@@ -85,16 +85,16 @@ export function openPage({ server, demo, snapshot, live, session = storage(), lo
   class Clock extends Date { constructor(...a) { a.length ? super(...a) : super(clock); } static now() { return clock; } }
   const calls = [];
   const world = {
-    confirm,
+    confirm, AbortController,
     document: doc, sessionStorage: session, localStorage: local, WAITDECK_DEMO: demo, console, URL, URLSearchParams, AbortSignal, Date: Clock,
     navigator: { language: lang ?? "en", clipboard: { writeText: (t) => clipboard(t) } }, location: { hash, pathname: "/", search: "" }, history: { replaceState() {} },
     crypto: { randomUUID: () => crypto.randomUUID() }, scrollY: 0, innerHeight: 900, scrollTo() {}, scrollBy() {}, getSelection: () => "", matchMedia: () => ({ matches: false }),
     addEventListener(type, f) { around[type] = f; }, setInterval: (f) => { poll = f; }, setTimeout: timer,
-    fetch: async (path, { body } = {}) => {
+    fetch: async (path, { body, headers, signal } = {}) => {
       const data = body && JSON.parse(body);
       calls.push([path, data]);
-      const r = await server(path, data);
-      return { status: r.status ?? 200, ok: (r.status ?? 200) < 400, json: async () => { if (r.json === undefined) throw new Error("cut"); return structuredClone(r.json); } };
+      const r = await server(path, data, {headers,signal});
+      return { status: r.status ?? 200, headers:{ get:k => r.headers?.[k] }, ok: (r.status ?? 200) < 400, json: async () => { if (r.json === undefined) throw new Error("cut"); return structuredClone(r.json); } };
     },
   };
   vm.createContext(world);

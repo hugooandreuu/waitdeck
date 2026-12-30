@@ -21,6 +21,8 @@ const FILES = {
   "/first.js": ["first.js", "text/javascript"],
   "/explorer.css": ["explorer.css", "text/css"],
   "/explorer.js": ["explorer.js", "text/javascript"],
+  "/chat.css": ["chat.css", "text/css"],
+  "/chat.js": ["chat.js", "text/javascript"],
   "/catalog.js": ["../src/core/catalog.js", "text/javascript"],
   "/coach.js": ["../src/core/coach.js", "text/javascript"],
   "/guide.js": ["guide.js", "text/javascript"],

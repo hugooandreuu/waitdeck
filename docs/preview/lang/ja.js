@@ -1,6 +1,26 @@
 // 日本語. The same keys as `en` in ../i18n.js.
 globalThis.WAITDECK_I18N.ja = {
   appTitle: "Waitdeck",
+  chat: {
+    open: "チャットを開く",
+    you: "あなた",
+    task: "依頼",
+    details: "詳細",
+    older: "前のメッセージ",
+    newer: "次のメッセージ",
+    latest: "最新のメッセージへ",
+    fresh: "新着メッセージ",
+    past: "過去のメッセージを表示しています。",
+    cut: "続きは T3 で確認してください。",
+    loading: "メッセージを読み込み中…",
+    lost: "この会話を表示できません。T3 でスレッドを確認してください。",
+    retry: "再試行",
+    parent: "メインスレッドに戻る",
+    child: "ここではメインスレッドでのみ返信できます。",
+    recent: "最近のやりとり",
+    empty: "表示できるメッセージはまだありません。",
+    title: "チャット"
+  },
   worker: {
     menu: "返信とサブエージェントの起動",
     grant: "返信と T3 の新しいスレッドの開始を許可するには OK と入力します。Enter でキャンセルします。",

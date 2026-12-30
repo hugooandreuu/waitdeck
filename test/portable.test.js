@@ -18,7 +18,7 @@ function installation(t) {
   return { ...box, target, run };
 }
 
-const chat = ["src/adapters/t3-chat.js"];
+const chat = ["src/adapters/t3-chat.js", "ui/chat.js", "ui/chat.css"];
 for (const missing of [[], ["src/subagents.js"], ["src/subagents.js", "src/core/trace.js"],
   ["src/subagents.js", "src/core/trace.js", "ui/explorer.css", "ui/explorer.js"],
   ["src/subagents.js", "src/core/trace.js", "ui/explorer.css", "ui/explorer.js", "src/start.js", "ui/first.css", "ui/first.js"]].map(items => [...chat, ...items])) {

@@ -6,6 +6,26 @@ globalThis.WAITDECK_I18N.pl = (() => {
   const questions = (n) => `${n} ${p(n, "pytanie", "pytania", "pytań")}`, replies = (n) => `${n} ${p(n, "odpowiedź", "odpowiedzi", "odpowiedzi")}`;
   return {
     appTitle: "Waitdeck",
+  chat: {
+    open: "Otwórz czat",
+    you: "Ty",
+    task: "Zadanie",
+    details: "Szczegóły",
+    older: "Poprzednie wiadomości",
+    newer: "Następne wiadomości",
+    latest: "Przejdź do najnowszej",
+    fresh: "Nowe wiadomości",
+    past: "Czytasz starsze wiadomości.",
+    cut: "Otwórz T3, aby przeczytać resztę tej wiadomości.",
+    loading: "Wczytywanie wiadomości…",
+    lost: "Nie można odczytać rozmowy. Sprawdź wątek w T3.",
+    retry: "Spróbuj ponownie",
+    parent: "Wróć do wątku głównego",
+    child: "Tutaj możesz odpowiedzieć tylko w wątku głównym.",
+    recent: "Ostatnie wypowiedzi",
+    empty: "Brak wiadomości do wyświetlenia.",
+    title: "Czat"
+  },
     worker: {
       menu: "Odpowiadaj i uruchamiaj subagentów",
       grant: "Wpisz OK, aby zezwolić na odpowiedzi i nowe wątki T3. Enter anuluje.",
