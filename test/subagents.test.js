@@ -281,3 +281,56 @@ test("storage damage and process errors fail closed, never retrying even after a
     assert.equal(f.calls.length,broken==="directory" ? 0 : 1);
   }
 });
+
+test("a renamed worker still needs its original first message when the thread timestamp does not move",async t=>{
+  const f=fixture(t), d=await f.open(), ticket=await d.prepare();
+  await d.launch(ticket);
+  f.thread(WORK,profile,"p","Renamed worker"); f.run(WORK,"task");
+  f.insert(P+"messages",WORK,"question","task","user",START,JSON.stringify({text:TEXT}));
+  const read=async()=>{f.later();return (await d.state()).sessions.find(s=>s.id===ID).launch.receipt;};
+  assert.equal((await read()).status,"linked");
+  f.db.prepare("UPDATE "+P+"messages SET payload_json=? WHERE message_id='question'").run(JSON.stringify({text:"Changed"}));
+  assert.equal((await read()).status,"check");
+  f.db.prepare("UPDATE "+P+"messages SET payload_json=? WHERE message_id='question'").run(JSON.stringify({text:TEXT}));
+  assert.equal((await read()).status,"linked");
+});
+
+test("a linked worker cannot verify a different working tree or changes made by its own team",async t=>{
+  for (const elsewhere of [false,true]) {
+    const f=fixture(t), d=await f.open();
+    const patch=JSON.stringify({fileName:"card.js",diffStr:"@@ -1 +1 @@\n-a\n+b"});
+    f.insert(P+"turn_items",ROOT,"main","file_change",START,patch);
+    const leader=async()=>{f.later();return (await d.state()).sessions.find(s=>s.id===ID);};
+    const {task,version}=(await leader()).trace;
+    const marker="WD1-"+task+"."+version, text="Review card.js\n\n"+marker;
+    const p=await d.prepare(text);
+    assert.equal((await d.launch(p)).result,"created");
+    f.thread(WORK,elsewhere ? {...profile,worktreePath:"C:\\Other"} : profile,"p",p.tag);
+    f.run(WORK,"check","completed",{...profile,userMessageId:"request"});
+    f.insert(P+"messages",WORK,"request","check","user",START,JSON.stringify({text,createdBy:"user"}));
+    f.insert(P+"messages",WORK,"report","check","assistant",END,JSON.stringify({text:marker+" OK\nChecked the code."}));
+    if (!elsewhere) {
+      assert.equal((await leader()).trace.status,"ok");
+      const editor="nested-editor";
+      f.thread(editor,{...profile,lineage:{relationshipToParent:"subagent",parentThreadId:WORK}});
+      f.run(editor,"patch");
+      f.insert(P+"turn_items",editor,"patch","file_change",END,patch);
+    }
+    const s=await leader();
+    assert.equal(s.launch.receipt.status,"linked");
+    assert.equal(s.children.length,1,"do not double count the linked thread's native helpers");
+    assert.equal(s.trace.reviews.length,0);
+    if (!elsewhere) assert.notEqual(s.trace.version,version);
+  }
+});
+
+test("replacing the initial user request in place invalidates a ticket even if the answer and message ID are unchanged",async t=>{
+  const f=fixture(t),d=await f.open();
+  f.db.exec("UPDATE "+P+"runs SET payload_json='{\"userMessageId\":\"initial\"}'");
+  f.insert(P+"messages",ROOT,"initial","main","user",START,JSON.stringify({text:"Review only labels for March",createdBy:"user"}));
+  const p=await d.prepare();
+  assert.equal(p.code,200);
+  f.db.prepare("UPDATE "+P+"messages SET payload_json=? WHERE message_id='initial'").run(JSON.stringify({text:"Review only labels for May",createdBy:"user"}));
+  assert.equal((await d.launch(p)).code,409);
+  assert.deepEqual(f.calls,[]);
+});

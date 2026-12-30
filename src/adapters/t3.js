@@ -11,6 +11,10 @@ const P = "orchestration_v2_projection_";
 const ACTIVE = new Set(["preparing", "starting", "running", "waiting"]);
 const CUT = new Set(["failed", "interrupted", "cancelled"]);
 const snapshots = new WeakMap();
+// Only receipt candidates need a new look at their initial instruction
+// after SQLite changes. The thread title can be edited in T3 at any time.
+const followed = new WeakSet();
+export function followWorker(s) { followed.add(s); }
 const QUIET = 6 * 3_600_000; // T3 Code writes to a running thread all the time: one this silent was left behind by a crash
 // Windows passes this single argument through cmd.exe. Keep the two literal
 // formats for top-level threads, even when the database contains other IDs.
@@ -161,7 +165,7 @@ function unchangedEvidence(old, q, tid) {
   if (old.review || (old.value.parentId && q.reference.get(tid))) return false;
   // A separately launched worker stays a top-level thread. Its first
   // instruction can arrive after the thread and even after its first run.
-  if (String(old.value.title).startsWith("Waitdeck-")) return false;
+  if (followed.has(old.value)) return false;
   const { cwd, editLog } = old.value;
   let i = 0;
   for (const item of q.patches.iterate(tid, old.visible)) {

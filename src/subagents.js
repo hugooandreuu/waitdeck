@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { promptHash } from "./adapters/t3.js";
+import { followWorker, promptHash } from "./adapters/t3.js";
 import { buildState, revisionOf, within } from "./state.js";
 import { replyClaimed } from "./sent-marks.js";
 
@@ -66,6 +66,7 @@ export function workerLinks(env, sessions) {
       const receipt = {status:"check",tag};
       if (slot(parent) === file) links.receipts.set(parent.id,receipt);
       const worker = tag && targets.get(read(path+".id"));
+      if (worker) followWorker(worker);
       // The title is a human lookup hint, never a join key.
       if (!worker || worker.id === parent.id || worker.place.projectId !== parent.place.projectId ||
           worker.place.environmentId !== parent.place.environmentId || worker.place.firstPrompt !== prompt) continue;
@@ -81,7 +82,11 @@ export function workerLinks(env, sessions) {
       Object.assign(receipt,{status:"linked",id:worker.id});
       links.byWorker.set(worker.id,parent.id);
       if (!links.byParent.has(parent.id)) links.byParent.set(parent.id,[]);
-      links.byParent.get(parent.id).push({...worker,parentId:parent.id});
+      // The project default may be another worktree. Keep the actual link
+      // but never credit a verification of files there to this checkout.
+      const sameTree = parent.cwd && worker.cwd === parent.cwd &&
+        (!parent.branch || !worker.branch || worker.branch === parent.branch);
+      links.byParent.get(parent.id).push({...worker,parentId:parent.id,reports:sameTree ? worker.reports : []});
     }
   } catch { links.failed = true; }
   return links;
@@ -89,7 +94,8 @@ export function workerLinks(env, sessions) {
 
 function signature(s) {
   return hash(s.id, s.title, s.cwd, s.branch, s.place.environmentId, s.place.projectId, s.place.projectName,
-    s.place.groupId, s.place.groupName, s.place.lastRun, s.place.launchProfile, revisionOf(s));
+    s.place.groupId, s.place.groupName, s.place.lastRun, s.place.launchProfile, s.place.firstPrompt,
+    s.turns?.at(-1)?.asked, revisionOf(s));
 }
 
 function available(s, raw) {
