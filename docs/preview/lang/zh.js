@@ -32,7 +32,8 @@ globalThis.WAITDECK_I18N.zh = {
     custom: "自定义任务",
     review: "审查下方指定的变更。说明你检查了什么、哪里有问题。不要编辑文件或启动其他代理。",
     compare: "比较下方任务的两种解决方法。推荐一种，说明成本、风险和验证方法。不要做任何更改或启动其他代理。",
-    noNative: "如需使用 delegate_task，请交给主会话。",
+    noNative: "请从任务中删去 delegate_task。请求主会话处理时会自动添加。",
+    badRef: "审查标记与此更改不匹配。请删除标记或从地图发起新的审查。",
   },
   explorer: {
     trace: {

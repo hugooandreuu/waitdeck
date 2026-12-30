@@ -32,7 +32,8 @@ globalThis.WAITDECK_I18N.fr = {
     custom: "Tâche libre",
     review: "Relis la modification indiquée ci-dessous. Dis ce que tu as vérifié, ce qui échoue et où. Ne modifie rien et ne lance pas d’autres agents.",
     compare: "Compare deux approches pour la tâche ci-dessous. Recommande-en une et explique le coût, le risque et le test. Ne modifie rien et ne lance pas d’autres agents.",
-    noNative: "Pour utiliser delegate_task, adressez-vous au fil principal.",
+    noNative: "Retirez delegate_task de la tâche. La demande au fil principal l’ajoute automatiquement.",
+    badRef: "La référence de vérification ne correspond pas à cette modification. Retirez-la ou préparez une autre vérification depuis la carte.",
   },
   explorer: {
     trace: {

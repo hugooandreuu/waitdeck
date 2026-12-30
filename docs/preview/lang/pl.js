@@ -37,7 +37,8 @@ globalThis.WAITDECK_I18N.pl = (() => {
       custom: "Własne zadanie",
       review: "Sprawdź poniższą zmianę. Opisz, co udało się sprawdzić, co nie działa i gdzie. Nie edytuj plików ani nie uruchamiaj kolejnych agentów.",
       compare: "Porównaj dwa rozwiązania poniższego zadania. Zaproponuj jedno, opisz koszt, ryzyko i test. Nie wprowadzaj zmian ani nie uruchamiaj kolejnych agentów.",
-      noNative: "O użycie delegate_task poproś wątek główny.",
+      noNative: "Usuń delegate_task z treści. Polecenie zostanie dodane przy wysyłaniu prośby do głównego wątku.",
+      badRef: "Identyfikator przeglądu nie pasuje do tej zmiany. Usuń go lub przygotuj nowy przegląd na mapie.",
     },
     explorer: {
       trace: {

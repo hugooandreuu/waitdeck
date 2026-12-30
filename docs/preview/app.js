@@ -1444,7 +1444,7 @@
   // Only an open parent, with a single unambiguous question and no other work
   // in progress. Never reuse a previous draft, attempt, or retry permission.
   const idleParent = s => !!s && !S.problem && !S.round && !demoMode() && !memoryOnly && !!S.data.run &&
-    s.harness === "t3" && !s.parentId && !s.launch?.receipt && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
+    s.harness === "t3" && !s.parentId && !s.launch?.receipt && !s.workerBusy && !s.urgency?.childId && !s.urgency?.blocked && s.state === "done" &&
     !s.activeHelpers && !arr(s.children).some(c => c.state === "working" || BLOCKED.has(c.state)) &&
     !s.closed && !s.queued && s.reply === "now" && canReply(s);
   const canPrepare = s => idleParent(s) && !S.attempts[s.id] &&
@@ -1480,7 +1480,11 @@
   function workerIssue(j) {
     if (j.text.length > MAX_REPLY) return T.tooLong;
     if (/\bdelegate_task\b/i.test(j.text)) return T.worker.noNative;
-    if (j.ref && WaitdeckCoach.reference(j.text)!==j.ref) return T.explorer.trace.paste;
+    if (j.ref || j.text.includes("WD1-")) {
+      const trail = sessionOf(j.from?.id)?.trace;
+      const expected = j.ref || (trail?.version && !j.from?.different && "WD1-"+trail.task+"."+trail.version);
+      if (!expected || WaitdeckCoach.reference(j.text)!==expected) return T.worker.badRef;
+    }
     if (j.base && j.text.trim()===j.base) return T.worker.needed;
     return "";
   }

@@ -32,7 +32,8 @@ globalThis.WAITDECK_I18N.de = {
     custom: "Eigener Auftrag",
     review: "Prüfe die unten genannte Änderung. Beschreibe, was du geprüft hast und wo etwas fehlschlägt. Ändere keine Dateien und starte keine weiteren Agenten.",
     compare: "Vergleiche zwei Wege für die folgende Aufgabe. Empfiehl einen und erkläre Kosten, Risiko und Test. Ändere nichts und starte keine weiteren Agenten.",
-    noNative: "Bitte den Hauptthread um delegate_task.",
+    noNative: "Entferne delegate_task aus dem Auftrag. Bei einer Anfrage an den Hauptthread wird es automatisch ergänzt.",
+    badRef: "Die Prüfkennung passt nicht zur Änderung. Entferne sie oder starte eine neue Prüfung über die Karte.",
   },
   explorer: {
     trace: {

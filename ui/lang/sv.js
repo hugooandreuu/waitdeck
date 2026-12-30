@@ -32,7 +32,8 @@ globalThis.WAITDECK_I18N.sv = {
     custom: "Eget uppdrag",
     review: "Granska ändringen nedan. Ange vad du kontrollerade, vad som inte fungerar och var. Ändra inga filer och starta inga fler agenter.",
     compare: "Jämför två sätt att lösa uppgiften nedan. Rekommendera ett och beskriv kostnad, risk och test. Ändra inget och starta inga fler agenter.",
-    noNative: "Be huvudtråden använda delegate_task.",
+    noNative: "Ta bort delegate_task ur uppdraget. Det läggs till när du ber huvudtråden om hjälp.",
+    badRef: "Granskningsreferensen matchar inte ändringen. Ta bort den eller förbered en ny granskning från kartan.",
   },
   explorer: {
     trace: {

@@ -32,7 +32,8 @@ globalThis.WAITDECK_I18N["pt-BR"] = {
     custom: "Tarefa livre",
     review: "Revise a alteração abaixo. Explique o que verificou, o que falha e onde. Não edite arquivos nem inicie outros agentes.",
     compare: "Compare duas formas de resolver a tarefa abaixo. Recomende uma e explique custo, risco e teste. Não altere nada nem inicie outros agentes.",
-    noNative: "Para usar delegate_task, peça à conversa principal.",
+    noNative: "Retire delegate_task da tarefa. O comando é incluído ao pedir à conversa principal.",
+    badRef: "A referência da revisão não corresponde à alteração. Remova a referência ou prepare outra revisão no mapa.",
   },
   explorer: {
     trace: {

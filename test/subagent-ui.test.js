@@ -238,3 +238,29 @@ test("the native alternative sends only the edited request to the original paren
   assert.equal(calls[0].body.text,edited);
   assert.equal(calls[0].body.requireIdle,true);
 });
+
+test("old review markers and delegation instructions can be fixed in place before preparing",async()=>{
+  const {p,calls}=await open();
+  choose(p);
+  p.type(editor,"Use delegate_task to launch this.");
+  assert.ok(!p.press("workerPrepare"));
+  assert.match(p.text(),/Quita .*delegate_task/);
+  const old="Review.\nWD1-"+"x".repeat(20)+"."+"y".repeat(20);
+  p.type(editor,old);
+  assert.ok(!p.press("workerPrepare"));
+  assert.deepEqual(calls,[]);
+  assert.equal(p.find(editor).value,old);
+  await preview(p);
+  assert.equal(calls.length,1);
+});
+
+test("a trace review needs context before launching and can get it from the visible answer",async()=>{
+  const {p,s,calls}=await open();
+  p.press("mapProject",s.nav.key); p.press("mapTrace",parent);p.press("traceBrief",parent);
+  p.doc.body.querySelectorAll(".trace-detail .guide-actions button").find(b=>/Nuevo subagente/.test(b.textContent)).click();
+  assert.ok(!p.press("workerPrepare"));
+  assert.deepEqual(calls,[]);
+  assert.ok(p.press("workerResult"));
+  assert.ok(p.press("workerPrepare")); await settle();
+  assert.equal(calls[0].body.text,p.find(".worker-preview").textContent);
+});

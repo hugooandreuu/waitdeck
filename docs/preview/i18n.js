@@ -35,7 +35,8 @@
       custom: "Custom task",
       review: "Review the change I specify below. Explain what you checked, what fails and where. Do not edit files or launch more agents.",
       compare: "Compare two ways to solve the task below. Recommend one and explain its cost, risk and test. Do not change anything or launch more agents.",
-      noNative: "For delegate_task, ask the main thread.",
+      noNative: "Remove delegate_task from the task. Asking the main thread adds it for you.",
+      badRef: "The review reference does not match this change. Remove it or open a new review from the map.",
     },
     explorer: {
       trace: {
@@ -695,7 +696,8 @@
       custom: "Encargo libre",
       review: "Revisa el cambio que indico a continuación. Explica qué comprobaste, qué falla y dónde. No edites archivos ni lances más agentes.",
       compare: "Compara dos formas de resolver la tarea que indico a continuación. Recomienda una y explica su coste, riesgo y prueba. No hagas cambios ni lances más agentes.",
-      noNative: "Para delegar con delegate_task, pídeselo al principal.",
+      noNative: "Quita la instrucción delegate_task. Se añade al pedírselo al principal.",
+      badRef: "La referencia de revisión no coincide con este cambio. Quítala o prepara otra revisión desde el mapa.",
     },
     explorer: {
       trace: {
