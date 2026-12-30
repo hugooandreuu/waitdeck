@@ -131,6 +131,9 @@ test("the sample remains stable while the demo shifts its clock", () => {
   const old = sample(now).find(s=>s.id==="t3:checkout").trace;
   assert.equal(old.status,"previous");
   assert.deepEqual(old.writers.map(w=>w.number),[1,2]);
+  const map = buildMap({sessions:demoWorkspace(now),now});
+  const compact = map.projects.flatMap(p=>p.groups).flatMap(g=>g.threads).find(t=>t.trace?.version===old.version);
+  assert.equal(compact.trace.writers,1);
   assert.equal(old.reviews[0].number,1);
   assert.notEqual(old.reviews[0].version,old.version);
   assert.equal(old.version,sample(now+15000).find(s=>s.id==="t3:checkout").trace.version);

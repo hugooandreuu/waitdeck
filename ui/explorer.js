@@ -151,7 +151,11 @@ globalThis.WaitdeckExplorer = (() => {
       }
       const team = new Map(s.children.map((c,i) => [c.id, repeated.has(c.title) ? c.title + " · " + (i+1) : c.title]));
       const who = id => id === s.id ? L.main : team.get(id) || T.unknown;
-      const names = [...new Set(t.writers.map(w => w.id === s.id ? modelLabel(w.model) || L.main : who(w.id)))];
+      // One thread may have edited with several models. Count its work once
+      // and reserve per-turn model names for the expanded evidence.
+      const editors = new Set(t.writers.map(w => w.id));
+      const models = new Set(t.writers.filter(w => w.id === s.id).map(w => w.model));
+      const names = [...editors].map(id => id === s.id && models.size === 1 ? modelLabel([...models][0]) || L.main : who(id));
       const status = label(t.status);
       const action = expanded ? W.hide : W.show;
       const summary = button("mapTrace", { ...data, class:"trace-summary", "aria-expanded":String(expanded),
@@ -178,6 +182,11 @@ globalThis.WaitdeckExplorer = (() => {
       const noteKey = leadKey(S.data.run, t.task), note = M.criteria.get(noteKey);
       const responsibilities = t.task && [
         !planner && note && h("p.trace-note", null, h("b", null, W.criterion), " · ", h("span",{dir:"auto"},note)),
+        !planner && t.deliveries.map((key,i) => {
+          const proposed = M.leads.get(leadKey(S.data.run, key));
+          return proposed && h("p.trace-lead", {k:key}, h("b", null, W.lead), " · ",
+            h("span", {dir:"auto"}, s.tasks[i].text), " → ", h("span", {dir:"auto"}, who(proposed)));
+        }),
         button("tracePlan", { ...data, class:"trace-plan-toggle", "aria-expanded":String(planner) },
           planner ? "− " : "+ ", t.deliveries.length > 1 ? W.plan : W.criterion),
         planner && h("div.trace-plan", { k:"leads" }, h("p", null, W.private),

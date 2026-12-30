@@ -114,6 +114,6 @@ export function trace(root, helpers = []) {
 // A frame embedded in T3 only gets a summary. No helper IDs, messages,
 // workspaces, model selections, paths or opaque task references.
 export function summary(t) {
-  return { status: t.status, version: t.version, writers: t.writers.length,
+  return { status: t.status, version: t.version, writers: new Set(t.writers.map(w => w.id)).size,
     reviewed: (t.reviews.find(r => r.version === t.version) ?? t.reviews[0])?.version ?? null };
 }

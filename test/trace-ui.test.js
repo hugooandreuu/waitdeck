@@ -121,6 +121,19 @@ test("a helper-only change, lost permission, or restart invalidates an open draf
   }
 });
 
+test("a single editor switching models stays one thread in the summary, with both models in the evidence", async () => {
+  const [main] = rows();
+  main.editLog.push(change("later", "gpt-6.2-sol", "file.ts", "+later", new Date(now).toISOString(), 3));
+  const w = await start([main]), p = w.page;
+  assert.match(p.act("mapTrace").textContent,/Hilo principal/);
+  assert.doesNotMatch(p.act("mapTrace").textContent,/Implementación · 2/);
+  open(p);
+  const detail = p.find(".trace-edits").textContent;
+  assert.match(detail,/Opus 5\.6/);
+  assert.match(detail,/Sol 6\.2/);
+  assert.deepEqual(p.sent(),[]);
+});
+
 test("lead choices are explicitly proposed per step, in memory only, without altering recorded authors", async () => {
   const w = await start(rows("t3:sessions")), p = w.page;
   open(p);
@@ -131,6 +144,12 @@ test("lead choices are explicitly proposed per step, in memory only, without alt
   await p.poll();
   assert.equal(p.find(selector).value,"t3:load");
   assert.equal(p.doc.body.querySelectorAll(selector)[1].value,"");
+  p.press("tracePlan");
+  assert.match(p.find(".trace-lead").textContent,/Responsable propuesto/);
+  assert.match(p.find(".trace-lead").textContent,/Write to both stores/);
+  assert.match(p.find(".trace-lead").textContent,/Load test/);
+  assert.equal(p.doc.body.querySelectorAll(".trace-lead").length,1);
+  p.press("tracePlan");
   assert.match(p.find(".trace-edits").textContent,/Backfill script/);
   assert.doesNotMatch(p.find(".trace-edits").textContent,/Load test/);
   const q=(await start(rows("t3:sessions"),{local:w.local,session:w.session})).page;
