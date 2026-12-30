@@ -2,8 +2,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { delimiter, dirname, join } from "node:path";
 import { clean } from "../core/urgency.js";
+import { reviewModel } from "../core/observed.js";
 import { adapterError, atRest, cleanToolName, cut, MAX_ANSWER, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
-  requestText, reviewModel, run, session, UUID } from "./util.js";
+  requestText, run, session, UUID } from "./util.js";
 
 const P = "orchestration_v2_projection_";
 const ACTIVE = new Set(["preparing", "starting", "running", "waiting"]);
@@ -238,7 +239,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(long ?? lastText, MAX_ANSWER), moment,
     stateReason,
     model: modelName(p.modelSelection?.model),
-    modelId: p.modelSelection?.model, reviewModelId,
+    modelId: p.modelSelection?.model, reviewModelId, hasEdits: writers.size > 0,
     effort: p.modelSelection?.options?.reasoningEffort ?? p.modelSelection?.options?.effort ?? p.modelSelection?.options?.thought_level,
     parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,
     openUrl: environment ? "t3code://threads/" + encodeURIComponent(environment) + "/" + encodeURIComponent(tid) : null,

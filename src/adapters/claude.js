@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { reviewModel } from "../core/observed.js";
 import { enableResume, localCommand, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
-  pathName, requestText, reviewModel, run, session, shownTurns, STALE, textOr, UUID, WEEK } from "./util.js";
+  pathName, requestText, run, session, shownTurns, STALE, textOr, UUID, WEEK } from "./util.js";
 
 const logs = new Map(), liveCache = new WeakMap();
 const RELEVANT = /"type"\s*:\s*"(?:user|assistant|system|custom-title|ai-title|agent-name|relocated|last-prompt)"/;

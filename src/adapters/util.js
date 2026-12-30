@@ -260,14 +260,6 @@ export function messageText(content) {
     .map((block) => block.text ?? "").join("\n") : "";
 }
 
-// A later reply or a new selection must not replace the author of an edit.
-// One missing or conflicting attribution makes the whole group uncertain.
-export function reviewModel(ids, fallback) {
-  if (!ids.length) return fallback ?? null;
-  const [id] = ids;
-  return typeof id === "string" && ids.every(value => value === id) ? id : null;
-}
-
 export function modelName(value) {
   if (typeof value !== "string" || !value || value === "<synthetic>") return null;
   const model = value.toLowerCase().replace(/-\d{8}$/, "");

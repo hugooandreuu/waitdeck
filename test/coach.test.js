@@ -89,6 +89,38 @@ test("unknown, ambiguous and conflicting identities never nominate a reviewer", 
   assert.deepEqual(plan(changed, "parallel").examples.map(x => x.name), ["Claude Sonnet 5.6"]);
 });
 
+test("a coordinator cannot nominate the helper that actually wrote the change", () => {
+  const { plan } = globalThis.WaitdeckCoach;
+  const root = { ...demoSessions(now)[0], edits: [], modelId: "gpt-6.3-astra" };
+  const helper = { ...root, parentId: root.id, nativeId: "writer", id: "t3:writer", title: "edit",
+    modelId: "claude-sonnet-5-6", edits: [{ path: "/work/private/a.ts", added: 62, at: new Date(now).toISOString() }] };
+  const second = { ...helper, parentId: helper.id, id: "t3:second", nativeId: "second",
+    edits: [{ ...helper.edits[0], path: "/work/private/b.ts" }] };
+  function check(sessions, expected) {
+    const card = buildState({ sessions, now }).sessions[0];
+    const map = buildMap({ sessions, now }).projects[0].groups[0].threads[0];
+    for (const { coach } of [map, card]) {
+      assert.equal(coach.modelId, root.modelId, "catalog measurements stay with the coordinator");
+      assert.equal(assess(coach, { ...small, risk: "critical" }), "review");
+      const r = plan(coach, "review");
+      assert.deepEqual(r.examples.map(m => m.name), expected);
+      assert.equal(r.independence, "unverified");
+      assert.doesNotMatch(JSON.stringify(coach), /private|writer|second/);
+    }
+  }
+  check([root, helper], ["GPT-6.3 Astra"]);
+  check([root, { ...helper, edits: [] }, second], ["GPT-6.3 Astra"]);
+  check([root, helper, second], ["GPT-6.3 Astra"]);
+  check([root, { ...helper, closed: true, state: "working" }], ["GPT-6.3 Astra"]);
+  check([root, { ...helper, reviewModelId: "gpt-5.3-codex" }], ["Claude Sonnet 5.6"]);
+  check([root, { ...helper, reviewModelId: null }], []);
+  check([root, helper, { ...second, provider: "openai" }], []);
+  check([root, helper, { ...second, modelId: null }], []);
+  check([root, helper, { ...second, modelId: root.modelId }], []);
+  check([{ ...root, edits: second.edits }, helper], []);
+  check([{ ...root, edits: second.edits }, { ...helper, edits: [] }], ["Claude Sonnet 5.6"]);
+});
+
 test("the synthetic demo exercises both changes of family and the unknown-author fallback", () => {
   const sessions = demoSessions(now);
   const state = buildState({ sessions, now, demo:true });

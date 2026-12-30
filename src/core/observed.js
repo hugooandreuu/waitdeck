@@ -3,6 +3,15 @@ import { createHash } from "node:crypto";
 import "./catalog.js";
 import "./coach.js";
 const { validModel, validEffort } = globalThis.WaitdeckCatalog;
+const { reviewId } = globalThis.WaitdeckCoach;
+
+// Use the latest model only in the absence of edits. An unidentified or
+// conflicting writer makes attribution uncertain, across turns and helpers.
+export function reviewModel(ids, fallback) {
+  if (!ids.length) return fallback ?? null;
+  const [id] = ids;
+  return typeof id === "string" && ids.every(value => value === id) ? id : null;
+}
 
 // A permission takes precedence over an ordinary question, regardless of the order of the readers.
 export function waitingOn(s, helpers) {
@@ -11,7 +20,8 @@ export function waitingOn(s, helpers) {
 }
 
 export function observed(s, advice, now, helpers = []) {
-  const author = globalThis.WaitdeckCoach.reviewId(s);
+  const editors = [s, ...helpers].filter(c => c.hasEdits || c.edits?.length);
+  const author = reviewModel(editors.map(reviewId), reviewId(s));
   const current = !s.quota?.resetsAt || Date.parse(s.quota.resetsAt) > now;
   const mine = advice.filter(a => a.sessionIds.includes(s.id));
   const team = new Set([s.id, ...helpers.filter(c => !c.closed).map(c => c.id)]);

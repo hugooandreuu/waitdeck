@@ -47,6 +47,37 @@ function database(env) {
   return { db, insert, folder };
 }
 
+test("a delegated T3 edit with no displayable path still identifies a writer", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  try {
+    db.exec("PRAGMA journal_mode = DELETE");
+    insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+    for (const [id, model] of [[ROOT, "gpt-6.3-astra"], [CHILD, "claude-sonnet-5-6"]]) {
+      const lineage = id === CHILD ? { relationshipToParent: "subagent", parentThreadId: ROOT } : undefined;
+      const data = JSON.stringify({ modelSelection: {model}, lineage });
+      insert(P + "threads", id, "demo", id === ROOT ? "Plan" : "Write", AT, END, null, null, data);
+      insert(P + "runs", id, "run-" + id, 1, "completed", AT, END, data);
+    }
+    const edit = id => insert(P + "turn_items", id, "run-" + id, "file_change", AT, "{}");
+    const check = async expected => {
+      const sessions = await t3.listFresh(env), now = env.now();
+      const card = buildState({ sessions, now }).sessions[0];
+      const map = buildMap({ sessions, now }).projects[0].groups[0].threads[0];
+      assert.equal(card.coach.reviewModelId, expected);
+      assert.deepEqual(map.coach, card.coach);
+      assert.equal(card.coach.modelId, "gpt-6.3-astra");
+      assert.equal(Object.hasOwn(card, "hasEdits"), false);
+      assert.equal(card.coach.collisions.length, 0);
+    };
+    edit(CHILD);
+    await check("claude-sonnet-5-6");
+    edit(ROOT);
+    await check(null);
+  } finally {
+    db.close();
+  }
+});
+
 test("review uses the runs that changed files, not a later question or a queued model change", async (t) => {
   const env = fixture(t), { db, insert } = database(env);
   try {

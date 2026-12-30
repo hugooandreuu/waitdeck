@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { reviewModel } from "../core/observed.js";
 import { enableResume, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
-  openDatabase, pathName, requestText, reviewModel, session, shownTurns, STALE, textOr, WEEK } from "./util.js";
+  openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, WEEK } from "./util.js";
 
 const logs = new Map();
 const RELEVANT = /"type"\s*:\s*"(?:session_meta|response_item|event_msg|turn_context|compacted|token_usage_record)"/;
