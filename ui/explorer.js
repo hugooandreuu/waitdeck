@@ -74,10 +74,59 @@ globalThis.WaitdeckExplorer = (() => {
     };
   }
 
+  // This screen has no reply form. Preparing it, reviewing it and starting
+  // a thread are distinct actions. It never writes to the clipboard.
+  function workerPage({job, T, h, button, valid, issue, linked, canUse, native}) {
+    const w = T.worker, s = job.from, result = job.result;
+    const confirming = !!job.confirmation, busy = !!job.busy;
+    const close = button("workerClose", {class:"worker-back",disabled:job.busy === "start"},
+      "← ", result || !s ? T.explorer.back : w.cancel);
+    const heading = label => h("h1",{id:"workerTitle",tabindex:"-1",k:"heading"},label);
+    const name = x => h("div.worker-source",null,h("strong",{dir:"auto"},x.title),
+      h("span",{dir:"auto"},[x.path,x.branch,x.model,x.short].filter(Boolean).join(" · ")));
+    const pane = (...parts) => h("main.worker-pane",{k:"worker", "aria-labelledby":"workerTitle"},
+      h("div.worker-bar",null,close,h("span",null,job.demo ? T.firstTask.badge : "T3 Code")), parts);
+    if (!s) return pane(heading(w.pick),
+      !job.options.length ? h("p", {role:"status"},w.empty) : h("div.worker-picker",null,
+        job.options.map(x => button("workerPick",{k:x.id,"data-id":x.id,disabled:!canUse(x)},name(x),
+          h("span",{"aria-hidden":"true"},"→")))));
+    const scope = h("div.worker-location",null,name(s),s.root && h("code",{dir:"ltr"},s.root));
+    if (result) return pane(heading(linked ? w.linked : w[result]),scope,
+      job.confirmation.tag && h("code.worker-tag",null,job.confirmation.tag),linked,
+      h("div.worker-actions",null,button("workerClose",{class:"send"},T.explorer.agents)));
+    const stale = !valid || job.stale;
+    const warning = stale ? w.stale : issue;
+    return pane(heading(confirming ? w.next : w.new),scope,
+      !job.demo && s.different && h("p.worker-alert",null,w.different),
+      !job.demo && h("p.worker-about",null,w.about),
+      confirming ? [
+        h("pre.worker-preview", {dir:"auto"},job.text),
+        !job.demo && h("p.worker-risk",null,w.risk," ",h("code",{dir:"ltr"},job.confirmation.tag))
+      ] : [
+        !job.ref && h("div.map-options.worker-roles",{role:"group","aria-label":w.task},
+          ["custom","review","compare"].map(k=>button("workerRole",{"data-v":k,k,"aria-pressed":String(job.role===k),disabled:busy},
+            k==="custom" ? w.custom : T.explorer[k]))),
+        h("label.worker-task",null,w.task,h("textarea",{"data-act":"workerText",id:"workerText",rows:"6",dir:"auto",
+          k:"worker-area",readonly:busy,value:job.text,autocomplete:"off",spellcheck:"false","aria-describedby":"workerHint"})),
+        h("div.worker-hint",null,h("p",{id:"workerHint"},w.context),
+          s.include && !job.included && button("workerInclude",{disabled:busy || stale},w.include))
+      ],
+      warning && h("p.worker-alert",{role:"status"},warning),
+      h("div.worker-actions",null,
+        confirming && button("workerEdit",{disabled:busy},w.back),
+        !confirming && native && button("workerNative",{disabled:busy || stale || !job.text.trim() || !!issue ||
+          w.lead.length+2+job.text.length > 20000},w.native),
+        !job.nativeOnly && button(confirming ? "workerStart" : "workerPrepare",{class:"send",k:confirming?"start":"prepare",
+          disabled:busy || stale || !!issue || !job.text.trim() || !job.ref && job.role!=="custom" && job.text.trim()===job.base},
+          busy ? T.sending : !confirming ? w.next : job.demo ? w.try : w.start)));
+  }
+
   function draw(v, ctx) {
     const {S, T, h, button, appName, mode, languages, pending, turnNotice, nextPrompt, reason, ago,
       attention, canPrepare, requestReceipt, helperStatus, unnamedHelpers, card, roundLabel, uncertain, briefText, limit, fold} = ctx;
     const L = T.explorer, M = S.map, list = v.near;
+    const newWorker = (attrs = {}) => ctx.workerMode && button("workerNew",{class:"map-action worker-new",...attrs},
+      h("span",{"aria-hidden":"true"},"+ "),T.worker.new);
     const questions = pending(v).sort(newest);
     const current = questions[0], queue = new Map(questions.map(x => [x.s.id, x.s]));
     const count = numberOf(questions), agents = countKids(list), priority = attention(v);
@@ -225,7 +274,7 @@ globalThis.WaitdeckExplorer = (() => {
         h("div.map-node-head", null, row(x, {folderName}), n > 0 && button("mapHelpers", {
           ...target(s), "aria-label":[s.title, T.subagents(n)].join(" · "), "aria-expanded":String(expanded),
         }, h("span.chevron", {"aria-hidden":"true"}), T.subagents(n))),
-        trail(s), expanded && workersOf(s));
+        ctx.workerReceipt(s),trail(s), expanded && workersOf(s));
     }
 
     function branch(groups, selected, title, action, whole) {
@@ -280,7 +329,8 @@ globalThis.WaitdeckExplorer = (() => {
         nested && branch(project.folders, folder, L.folders, "mapFolder", project.folders.length > 1 && project),
         h("section.map-leaves", {k: "leaves"},
           h("div.map-caption", null, h("h2", null, T.inbox.threads, h("span", null, items.length)),
-            folder && items.length < list.length && button("mapSlice", {"data-id":project.key, "data-v":folder.key}, L.only)),
+            folder && items.length < list.length && button("mapSlice", {"data-id":project.key, "data-v":folder.key}, L.only),
+            items.some(x=>ctx.canLaunch(x.s)) && newWorker({"data-id":project.key,"data-v":folder?.key ?? "*"})),
           h("div.map-tree", null, active.slice(0, M.limit).map(thread),
             active.length > M.limit && button("mapMore", { class: "map-more" }, L.more, " · ", active.length - M.limit)),
           history.length > 0 && active.length > 0 && button("mapFinished", {class:"map-more", "data-v":expanded ? "fold" : "expand", "aria-expanded":String(expanded)},
@@ -300,7 +350,8 @@ globalThis.WaitdeckExplorer = (() => {
       const kids = (id, depth = 1) => children.has(id) && h("ul.agent-kids", { class: depth > 3 ? "deep" : "" },
         children.get(id).map(c => h("li", { k: c.id },
           h("div.agent-worker", {class: issue(c) ? "blocked" : c.state === "working" ? "busy" : ""},
-            h("b", null, c.title || T.unknown),
+            c.linked ? button("workerOpen", {"data-id":c.id,"data-v":s.id,"data-run":S.data.run},T.worker.linked," · ",c.title," →")
+              : h("b", null, c.title || T.unknown),
             h("span", null, helperStatus(c), c.progress && " · " + T.steps(c.progress.done, c.progress.total))),
           kids(c.id, depth + 1))));
       return [s.activeHelpers > 0 && unnamedHelpers(s), kids(s.id)];
@@ -316,6 +367,7 @@ globalThis.WaitdeckExplorer = (() => {
 
     function workers() {
       const receipts = list.filter(x => S.requests.has(x.s.id));
+      const uncertainStarts = list.filter(x => x.s.launch?.receipt?.status === "check");
       const families = list.filter(x => helpers(x.s));
       const signals = list.filter(x => !helpers(x.s) && x.s.counts.subagents > 0);
       const first = [], busy = [], past = [];
@@ -329,8 +381,11 @@ globalThis.WaitdeckExplorer = (() => {
       const sample = M.prepare && briefText();
       return h("div.agents", { k: "agents" },
         h("div.map-heading", null, h("h2", null, L.agents, h("span", null, agents)),
-          button("mapBrief", {class:"map-action", "aria-expanded":String(M.prepare)}, M.prepare ? L.back : L.prepare)),
+          h("div.worker-buttons",null,button("mapBrief", {class:ctx.workerMode ? "worker-parent" : "map-action",
+            "aria-expanded":String(M.prepare)}, M.prepare ? L.back : ctx.workerMode && !S.data.demo ? T.worker.native : L.prepare),newWorker())),
         h("p.map-guide", null, L.about),
+        !ctx.workerMode && list.some(x=>x.s.harness==="t3") && h("p.map-guide",null,T.worker.enable),
+        uncertainStarts.map(({s})=>ctx.workerReceipt(s,true)),
         M.prepare && h("section.agent-picker", {k: "brief"},
           h("div.map-options", {role:"group", "aria-label": L.prepare}, ["review","compare"].map(role =>
             button("mapRole", {k: role, "data-v": role, "aria-pressed":String(M.role === role)}, L[role]))),
@@ -402,5 +457,5 @@ globalThis.WaitdeckExplorer = (() => {
     host.replaceChildren(svg);
   }
 
-  return { draw, scope, projects, connect, path, leads, leadKey, prunePlan, reviewable, has: layout => layouts.has(layout) };
+  return { draw, workerPage, scope, projects, connect, path, leads, leadKey, prunePlan, reviewable, has: layout => layouts.has(layout) };
 })();
