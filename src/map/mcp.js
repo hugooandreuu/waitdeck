@@ -29,11 +29,14 @@ export function withGuide(page, lang) {
 export function mapPage({ port, token, lang }) {
   const words = (lang ? [lang] : LANGS).filter((l) => l !== "en" && l !== "es");
   let page = readFileSync(new URL("../../ui/map.html", import.meta.url), "utf8");
-  // A fixed locale cannot switch to Spanish. Keep the English fallback. Trim the
-  // static source only, before inserting any keys, URLs or dynamic values.
+  // Keep the frame's English fallback. The standalone tab has a complete
+  // dictionary per locale and cannot switch languages when SET is fixed.
   if (lang && lang !== "es") page = page.replace(/\/\/ begin-es[\s\S]*?\/\/ end-es/g, "");
+  if (lang && lang !== "en") page = page.replace(/\/\/ begin-tab-en[\s\S]*?\/\/ end-tab-en/, "");
   page = withGuide(page, lang);
-  if (lang) page = page.replace(/^[ \t]*\/\/[^\n]*\n/gm, "").replace(/^[ \t]+/gm, "")
+  // Strip whole comment lines only. Keep the /*__...__*/ insertion points.
+  if (lang) page = page.replace(/\r\n/g, "\n")
+    .replace(/^[ \t]*\/(?:\/[^\n]*|\*[ *][^*\n]*\*\/)\n/gm, "").replace(/^[ \t]+/gm, "")
     // Keep the installed, localized map under the host's size limit. Only compact static CSS.
     .replace(/<style>[\s\S]*?<\/style>/g, css => css.replace(/\s*([{};,])\s*/g, "$1").replace(/:\s+/g, ":"));
   return page

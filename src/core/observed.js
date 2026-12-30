@@ -1,6 +1,7 @@
 // Only compact, closed fields enter the map. A display name is never a model id.
 import { createHash } from "node:crypto";
 import "./catalog.js";
+import "./coach.js";
 const { validModel, validEffort } = globalThis.WaitdeckCatalog;
 
 // A permission takes precedence over an ordinary question, regardless of the order of the readers.
@@ -10,6 +11,7 @@ export function waitingOn(s, helpers) {
 }
 
 export function observed(s, advice, now, helpers = []) {
+  const author = globalThis.WaitdeckCoach.reviewId(s);
   const current = !s.quota?.resetsAt || Date.parse(s.quota.resetsAt) > now;
   const mine = advice.filter(a => a.sessionIds.includes(s.id));
   const team = new Set([s.id, ...helpers.filter(c => !c.closed).map(c => c.id)]);
@@ -20,6 +22,7 @@ export function observed(s, advice, now, helpers = []) {
   return {
     harness: ["claude", "codex", "t3"].includes(s.harness) ? s.harness : null,
     modelId: validModel(s.modelId) ? s.modelId : null,
+    reviewModelId: validModel(author) ? author : null,
     effort: validEffort(s.effort) ? s.effort : null,
     collisions: shared.map(a => a.id),
     ...(writers.length && { writers: createHash("sha256").update(JSON.stringify(writers)).digest("base64url").slice(0, 22) }),

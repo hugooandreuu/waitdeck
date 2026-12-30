@@ -179,9 +179,11 @@ const LOOSE_WORDS = {
     not_found: "No encuentro T3 Code, Claude Code ni Codex en este ordenador.", format_changed: "Ha cambiado la forma de guardar los hilos y este mapa aún no la entiende.", unreadable: "Ahora mismo no puedo leer tus hilos.", timeout: "Leer los hilos está tardando demasiado.",
     readerFailed: (app, code) => `No se ha podido leer ${app} (${code}).`, noProject: "Sin proyecto", copied: "Orden copiada. Pégala en un terminal, en la carpeta del proyecto.", byHand: "Copia a mano:" },
   // end-es
+  // begin-tab-en
   en: { down: "The map's service does not answer. Run “waitdeck-map open” to start it.", key: "This map belongs to an earlier installation. Run “waitdeck-map open” again.",
     not_found: "T3 Code, Claude Code and Codex are not on this computer.", format_changed: "The way threads are stored changed and this map does not understand it yet.", unreadable: "Your threads cannot be read right now.", timeout: "Reading the threads is taking too long.",
     readerFailed: (app, code) => `${app} could not be read (${code}).`, noProject: "No project", copied: "Command copied. Paste it in a terminal, in the project's folder.", byHand: "Copy by hand:" },
+  // end-tab-en
 };
 let copied = null;
 const SET = "__WAITDECK_LANG__"; // the language of the person's tools, if they chose one

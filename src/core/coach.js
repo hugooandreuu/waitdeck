@@ -25,26 +25,45 @@
   // Illustrative fixed-effort configurations. These are list prices per million standard
   // input/output tokens, not a quote, an entitlement, a timing estimate or a benchmark.
   const checked = "2026-12-29";
+  // Match a recorded, versioned ID, not an app, account name or display alias.
+  function family(id) {
+    if (typeof id !== "string" || id.length > 80) return null;
+    if (/^(?:(?:gpt-|codex-)\d+(?:\.\d+)?|gpt-4o|o\d+)(?:-(?:codex(?:-spark|-mini|-max)?|astra|sol|mini|nano|pro|preview))?(?:-\d{4}-\d\d-\d\d)?$/.test(id)) return "OpenAI";
+    if (/^claude-(?:(?:haiku|sonnet|opus)-\d+(?:[.-]\d+)?|\d+(?:[.-]\d+)?-(?:haiku|sonnet|opus))(?:-\d{8})?$/.test(id)) return "Anthropic";
+    return null;
+  }
+  // Explicit null means attribution failed. The next selection cannot repair it.
+  // A provider can contradict a model identity, but cannot supply one.
+  function reviewId(facts) {
+    const id = Object.hasOwn(facts, "reviewModelId") ? facts.reviewModelId : facts.modelId;
+    const author = family(id);
+    const providers = author === "OpenAI" ? ["openai", "codex"] : ["anthropic", "claude", "claudeAgent"];
+    return author && [facts.provider, facts.providerId].every(p => p == null || providers.includes(p)) ? id : null;
+  }
   function plan(facts, mode) {
     if (facts.permission || facts.input || facts.blocked || facts.collisions?.length || !["solo", "isolate", "parallel", "review"].includes(mode)) return null;
     if (mode === "solo") return { effort: "low", examples: [] };
     const review = mode === "review";
-    const examples = [];
-    const family = facts.harness === "t3" ? facts.modelId?.split("-")[0] : facts.harness;
-    if (family !== "claude") examples.push({
-      name: review ? "GPT-6.3 Astra" : "GPT-5.4 mini", input: review ? 8 : 0.75, output: review ? 40 : 4.5,
-      url: "https://developers.openai.com/api/docs/models/" + (review ? "gpt-6.3-astra" : "gpt-5.4-mini"),
-    });
-    if (family !== "codex" && family !== "gpt") examples.push({
-      name: "Claude Sonnet 5.6", input: 2, output: 10, url: "https://platform.claude.com/docs/en/about-claude/pricing",
+    const gpt = review ? "gpt-6.3-astra" : "gpt-5.4-mini";
+    const models = [{
+      id: gpt, name: review ? "GPT-6.3 Astra" : "GPT-5.4 mini", input: review ? 8 : 0.75, output: review ? 40 : 4.5,
+      url: "https://developers.openai.com/api/docs/models/" + gpt,
+    }, {
+      id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", input: 2, output: 10, url: "https://platform.claude.com/docs/en/about-claude/pricing",
       effortUrl: "https://platform.claude.com/docs/en/build-with-claude/effort",
-    });
-    return { effort: review ? "high" : "medium", examples };
+    }];
+    if (review) {
+      const authorFamily = family(reviewId(facts));
+      return { effort: "high", independence: "unverified", authorFamily,
+        examples: authorFamily ? models.filter(m => family(m.id) && family(m.id) !== authorFamily) : [] };
+    }
+    const current = family(facts.modelId) || ({ claude: "Anthropic", codex: "OpenAI" })[facts.harness];
+    return { effort: "medium", examples: models.filter(m => !current || family(m.id) === current) };
   }
   function peers(thread, threads) {
     const keys = new Set(thread.coach.collisions);
     if (!keys.size) return [];
     return threads.filter(t => t.id !== thread.id && (t.coach?.collisions ?? t.overlaps)?.some(k => keys.has(k))).slice(0, 3).map(t => t.title);
   }
-  globalThis.WaitdeckCoach = { assess, draft, sources, plan, checked, peers };
+  globalThis.WaitdeckCoach = { assess, draft, sources, plan, checked, peers, reviewId };
 })();

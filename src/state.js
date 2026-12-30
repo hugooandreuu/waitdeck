@@ -87,7 +87,8 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
   return {
     version, run, demo, repliesEnabled, adapters,
     generatedAt: new Date(now).toISOString(),
-    sessions: tops.map(({ edits, moment, place, modelId, effort, ...s }) => {
+    sessions: tops.map(session => {
+      const { edits, moment, place, modelId, reviewModelId, effort, ...s } = session;
       // Closed workers can retain a running or blocked turn. Keep history,
       // never let a stale worker look live or request permission.
       const mine = (helpers.get(s.id) ?? []).filter(c => !c.closed || c.state === "done" || c.state === "error");
@@ -105,7 +106,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
         ...s,
         ...(nav && { nav }),
         ...(activeHelpers > 0 && { activeHelpers }),
-        coach: observed({ ...s, modelId, effort }, advice, now, mine),
+        coach: observed(session, advice, now, mine),
         rev: revisionOf({ ...s, moment }, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id, due: own.due } : own,

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { enableResume, localCommand, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
-  pathName, requestText, run, session, shownTurns, STALE, textOr, UUID, WEEK } from "./util.js";
+  pathName, requestText, reviewModel, run, session, shownTurns, STALE, textOr, UUID, WEEK } from "./util.js";
 
 const logs = new Map(), liveCache = new WeakMap();
 const RELEVANT = /"type"\s*:\s*"(?:user|assistant|system|custom-title|ai-title|agent-name|relocated|last-prompt)"/;
@@ -134,7 +134,7 @@ function parseLog(head, tail, partial) {
         let activity = { code: "tool", detail: cleanToolName(name) };
         if (EDIT_TOOLS.has(name)) {
           const path = editPath(input?.file_path, data.cwd);
-          if (turn && path && at) turn.edits.push({ id: block.id, path, at, added: null, removed: null });
+          if (turn && path && at) turn.edits.push({ id: block.id, modelId: message.model, path, at, added: null, removed: null });
           activity = { code: "edit", detail: pathName(input?.file_path) };
         } else if (name === "Bash" || name === "PowerShell") {
           if (turn) turn.commands++;
@@ -225,6 +225,7 @@ function sessionFromLog(nativeId, file, log, live, now) {
     activity: state === "working" ? data.activity ?? { code: "starting", detail: null } : null,
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: Math.max(latest?.subagents ?? 0, childIds.size) },
+    reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
     edits: data.turns.flatMap((turn) => turn.edits.map(({ path, at, added, removed }) => ({ path, at, added, removed }))),
     compactions: data.compactions, closed: !live && now - log.mtimeMs > STALE,
   });

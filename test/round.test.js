@@ -1371,9 +1371,77 @@ test("the editable guide attributes effort and reference prices without putting 
   fields[2].value = "critical";
   fields[2].listeners.change();
   assert.match(plan(), /Independent reviewer/);
+  assert.match(plan(), /Claude Sonnet 5.6/);
+  assert.doesNotMatch(plan(), /GPT-/);
+  assert.match(plan(), /Independence unverified/);
   assert.match(plan(), /high/);
   assert.doesNotMatch(p.find(".guide textarea").value, /GPT-|Claude|USD|https:|quota/);
   assert.deepEqual(p.sent(), []);
+});
+
+test("the guide refreshes author attribution without carrying a stale model into the draft", async () => {
+  const session = { ...A(), modelId: "claude-sonnet-5-6", reviewModelId: "gpt-6.3-astra" };
+  const w = world(session), p = await w.open();
+  p.press("round", session.id);
+  p.press("guide");
+  const fields = p.doc.body.querySelectorAll(".guide-fields select");
+  for (const [i, v] of ["small", "separate", "critical"].entries()) { fields[i].value = v; fields[i].listeners.change(); }
+  const plan = () => p.find(".guide-plan").textContent;
+  assert.match(plan(), /Observed family · OpenAI/);
+  assert.match(plan(), /Claude Sonnet 5.6/);
+  const draft = p.find(".guide textarea");
+  draft.value = "Check the empty form.";
+  draft.listeners.input();
+  session.reviewModelId = null;
+  await p.poll();
+  assert.match(plan(), /Independence unverified/);
+  assert.doesNotMatch(plan(), /Observed family|Astra|Sonnet|USD/);
+  session.reviewModelId = "claude-sonnet-5-6";
+  await p.poll();
+  assert.match(plan(), /Observed family · Anthropic/);
+  assert.match(plan(), /GPT-6.3 Astra/);
+  assert.doesNotMatch(plan(), /Sonnet/);
+  assert.equal(p.find(".guide textarea").value, "Check the empty form.");
+  assert.deepEqual(p.sent(), []);
+});
+
+test("a local catalog can refresh measurements, never nominate or certify the reviewer", async () => {
+  for (const modelId of ["gpt-6.3-astra", "claude-sonnet-5-6", "model-1"]) {
+    const p = await world({ ...A(), modelId, effort:"high" }).open();
+    p.elsewhere("es");
+    p.press("round", "t3:alpha");
+    p.press("guide");
+    const fields = p.doc.body.querySelectorAll(".guide-fields select");
+    for (const [i, v] of ["small", "separate", "critical"].entries()) { fields[i].value = v; fields[i].listeners.change(); }
+    const plan = () => p.find(".guide-plan").textContent;
+    const before = plan();
+    assert.match(before, /Independencia no verificada/);
+    if (modelId === "model-1") {
+      assert.doesNotMatch(before, /Astra|Sonnet|USD|Mantén/);
+      assert.equal(p.find(".guide-plan a"), null);
+    } else {
+      assert.match(before, modelId.startsWith("gpt") ? /Claude Sonnet 5.6/ : /GPT-6.3 Astra/);
+      assert.doesNotMatch(before, modelId.startsWith("gpt") ? /Astra/ : /Claude/);
+    }
+    const file = p.find(".guide input");
+    const load = async (version, tokens, extra = {}) => {
+      const row = { modelId, harness:"t3", effort:"high", sampleSize:8, quotaImpact:null, outputTokens:tokens };
+      const catalog = { schema:2, version, evaluations:[{date:version,origin:"local",
+        variants:[row, {...row,modelId:"gpt-5.4-mini",outputTokens:1,...extra}]}] };
+      file.files = [{size:500,text:async () => JSON.stringify(catalog)}];
+      await file.listeners.change();
+    };
+    await load("2026-12-30", 1234);
+    assert.match(p.find(".guide-proof").textContent, /1234/);
+    assert.ok(p.find(".guide-proof").textContent.includes(modelId + " · high"));
+    await load("2026-12-31", 2222);
+    await load("2026-12-30", 9999);
+    await load("2027-01-01", 9999, {independent:true});
+    assert.match(p.find(".guide-proof").textContent, /2222/);
+    assert.equal(plan(), before);
+    assert.doesNotMatch(p.find(".guide textarea").value, /Astra|Claude|USD|1234|2222|https:/);
+    assert.deepEqual(p.sent(), []);
+  }
 });
 
 test("a muted conflict stays in the recommendation even when the user requests independent work", async () => {

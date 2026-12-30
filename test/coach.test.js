@@ -21,9 +21,9 @@ test("model examples are dated conditional references, never attached to a block
     assert.equal(plan(facts, assess(facts, big)), null);
   assert.equal(plan({}, "clarify"), null);
   for (const [mode, effort] of [["review", "high"], ["solo", "low"], ["parallel", "medium"], ["isolate", "medium"]]) {
-    const r = plan({ harness: "t3", modelId: "model-1" }, mode);
+    const r = plan({ harness: "t3", modelId: mode === "review" ? "gpt-6.3-astra" : "model-1" }, mode);
     assert.equal(r.effort, effort);
-    assert.equal(r.examples.length, mode === "solo" ? 0 : 2);
+    assert.equal(r.examples.length, mode === "solo" ? 0 : mode === "review" ? 1 : 2);
     assert.doesNotMatch(JSON.stringify(r), /model-1|rank|latencyMs/);
     for (const entry of r.examples) {
       assert.match(entry.url, /^https:\/\/(?:developers\.openai\.com|platform\.claude\.com)\//);
@@ -31,7 +31,7 @@ test("model examples are dated conditional references, never attached to a block
     }
   }
   assert.equal(plan({ harness: "claude" }, "parallel").examples[0].name, "Claude Sonnet 5.6");
-  assert.equal(plan({ harness: "codex" }, "review").examples[0].name, "GPT-6.3 Astra");
+  assert.deepEqual(plan({ harness: "codex" }, "review").examples, [], "the client alone is not the author");
   for (const [harness, modelId] of [["t3", "gpt-5.4"], ["codex", "model-1"], ["claude", "model-2"]]) {
     const solo = plan({ harness, modelId }, "solo");
     assert.deepEqual(solo.examples, [], "keep the current model even when a family is identifiable");
@@ -39,6 +39,71 @@ test("model examples are dated conditional references, never attached to a block
   }
   assert.equal(assess({ review: 92 }, {}), "review");
 });
+
+test("review follows the implementation model across apps and excludes its whole family", () => {
+  const { plan } = globalThis.WaitdeckCoach;
+  for (const harness of ["t3", "codex", "claude"]) {
+    for (const [ids, expected] of [
+      [["gpt-6.3-astra", "gpt-6.2-sol", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-4o", "codex-1", "o4-mini"], "Claude Sonnet 5.6"],
+      [["claude-sonnet-5-6", "claude-opus-5-6", "claude-3-5-sonnet-20241022"], "GPT-6.3 Astra"],
+    ]) {
+      for (const modelId of ids) {
+        const r = plan({harness, modelId}, "review");
+        assert.deepEqual(r.examples.map(m => m.name), [expected], harness + " " + modelId);
+        assert.equal(r.authorFamily, modelId.startsWith("claude-") ? "Anthropic" : "OpenAI");
+        assert.equal(r.independence, "unverified", "another family is not proof of an independent review");
+      }
+    }
+  }
+});
+
+test("unknown, ambiguous and conflicting identities never nominate a reviewer", () => {
+  const { plan } = globalThis.WaitdeckCoach;
+  for (const modelId of [undefined, null, 1, [], {}, "gpt", "claude", "codex", "model-1", "gemini-3-pro",
+    "gpt-4-sonnet", "claude-gpt-5", "claude-5-customer-name", "gpt-5-notes", "openai/gpt-6.3-astra", "GPT-6.3 Astra"]) {
+    for (const harness of ["t3", "codex", "claude"]) {
+      const r = plan({harness, modelId, model:"Opus 5.6", providerInstanceId:"codex"}, "review");
+      assert.deepEqual(r.examples, [], harness + " " + String(modelId));
+      assert.equal(r.independence, "unverified");
+    }
+  }
+  for (const facts of [
+    {provider:"anthropic",modelId:"gpt-6.3-astra"}, {provider:"openai",modelId:"claude-sonnet-5-6"},
+    {provider:"proxy",modelId:"gpt-5.4"}, {provider:["openai"],modelId:"gpt-5.4"},
+    {providerId:"anthropic",modelId:"gpt-6.3-astra"}, {modelId:"gpt-6.3-astra",reviewModelId:null},
+  ]) {
+    const raw = { harness: "t3", ...facts };
+    for (const input of [raw, observed(raw, [], now)]) {
+      assert.deepEqual(plan(input, "review").examples, []);
+    }
+    assert.doesNotMatch(JSON.stringify(observed(raw, [], now)), /proxy|provider|anthropic|openai/);
+  }
+  for (const provider of ["openai", "codex"]) {
+    const r = plan({harness:"t3", modelId:"gpt-6.3-astra", provider}, "review");
+    assert.deepEqual(r.examples.map(m => m.name), ["Claude Sonnet 5.6"]);
+  }
+  for (const blocker of [{permission:true}, {input:true}, {blocked:true}, {collisions:["same"]}])
+    assert.equal(plan({harness:"t3", modelId:"gpt-6.3-astra",...blocker}, "review"), null);
+  const changed = { harness: "t3", modelId: "claude-sonnet-5-6", reviewModelId: "gpt-6.3-astra" };
+  assert.deepEqual(plan(changed, "review").examples.map(x => x.name), ["Claude Sonnet 5.6"]);
+  assert.deepEqual(plan(changed, "parallel").examples.map(x => x.name), ["Claude Sonnet 5.6"]);
+});
+
+test("the synthetic demo exercises both changes of family and the unknown-author fallback", () => {
+  const sessions = demoSessions(now);
+  const state = buildState({ sessions, now, demo:true });
+  const map = buildMap({ sessions, now }).projects.flatMap(p => p.groups.flatMap(g => g.threads));
+  for (const [id, expected] of [["codex:report", ["Claude Sonnet 5.6"]], ["claude:importer", ["GPT-6.3 Astra"]], ["claude:limits", []]]) {
+    const s = state.sessions.find(s => s.id === id);
+    const thread = map.find(t => t.id === id);
+    for (const facts of [s.coach, thread.coach]) {
+      const mode = assess(facts, { ...small, risk:"critical" });
+      assert.equal(mode, "review");
+      assert.deepEqual(globalThis.WaitdeckCoach.plan(facts, mode).examples.map(m => m.name), expected, id);
+    }
+  }
+});
+
 test("only other affected thread titles explain the conflict, without any path lookup", () => {
   const { peers } = globalThis.WaitdeckCoach;
   const thread = (title, ...collisions) => ({ id: title, title, coach: { collisions } });

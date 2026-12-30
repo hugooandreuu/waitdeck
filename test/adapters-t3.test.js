@@ -47,6 +47,55 @@ function database(env) {
   return { db, insert, folder };
 }
 
+test("review uses the runs that changed files, not a later question or a queued model change", async (t) => {
+  const env = fixture(t), { db, insert } = database(env);
+  try {
+    db.exec("PRAGMA journal_mode = DELETE"); // No live WAL reader between fixture changes.
+    const codex = "gpt-6.3-astra", claude = "claude-sonnet-5-6";
+    const run = (model, instanceId = "fixture-account") => JSON.stringify({
+      providerInstanceId: "fixture-account", modelSelection: {model, instanceId},
+    });
+    insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+    insert(P + "threads", ROOT, "demo", "Fixture", AT, END, null, null, run(claude));
+    insert(P + "runs", ROOT, "writer", 1, "completed", AT, END, run(codex));
+    insert(P + "runs", ROOT, "later", 2, "completed", AT, END, run(claude));
+    const edit = id => insert(P + "turn_items", ROOT, id, "file_change", AT, JSON.stringify({
+      fileName: "src/fixture.js", diffStr: "@@ -1 +1,2 @@\n-old\n+new\n+extra",
+    }));
+    const change = payload => db.prepare("UPDATE " + P + "runs SET payload_json=? WHERE run_id='writer'").run(payload);
+    const check = async (expected, queued = false) => {
+      const sessions = await t3.listFresh(env), now = env.now();
+      const card = buildState({ sessions, now }).sessions[0];
+      const thread = buildMap({ sessions, now }).projects[0].groups[0].threads[0];
+      assert.equal(card.coach.reviewModelId, expected);
+      assert.equal(Object.hasOwn(card, "reviewModelId"), false);
+      assert.doesNotMatch(JSON.stringify(card.coach), /fixture-account|private|fixture\.js/);
+      assert.deepEqual(thread.coach, queued ? undefined : card.coach);
+      assert.equal(card.model, "Sonnet 5.6", "the thread selection stays distinct");
+      assert.equal(card.queued, queued);
+      assert.equal(card.reply, "none", "this profile has no T3 executable");
+    };
+    await check(claude);
+    edit("writer");
+    await check(codex);
+    for (const bad of [run(codex, "other"), run("/private/unrelated"), "{}", run(null)]) {
+      change(bad);
+      await check(null);
+    }
+    change(run(codex));
+    insert(P + "turn_items", ROOT, "later", "file_change", AT, "{}");
+    await check(null); // the second editor still counts when the path can't be displayed
+    edit("later");
+    await check(null);
+    change(run(claude));
+    await check(claude);
+    insert(P + "runs", ROOT, "future", 3, "queued", END, null, run(codex));
+    await check(claude, true);
+  } finally {
+    db.close();
+  }
+});
+
 test("projects T3 runs, children, activity and requests from a read-only snapshot", async (t) => {
   const env = fixture(t);
   assert.deepEqual(await t3.detect(env), { found: false, detail: null });

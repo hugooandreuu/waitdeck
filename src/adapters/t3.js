@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { delimiter, dirname, join } from "node:path";
 import { clean } from "../core/urgency.js";
 import { adapterError, atRest, cleanToolName, cut, MAX_ANSWER, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
-  requestText, run, session, UUID } from "./util.js";
+  requestText, reviewModel, run, session, UUID } from "./util.js";
 
 const P = "orchestration_v2_projection_";
 const ACTIVE = new Set(["preparing", "starting", "running", "waiting"]);
@@ -82,6 +82,7 @@ function statements(db) {
       P + "threads WHERE deleted_at IS NULL ORDER BY updated_at DESC"),
     projects: db.prepare("SELECT project_id, title, workspace_root FROM projection_projects"),
     runs: db.prepare("SELECT run_id, status, requested_at, completed_at, json_extract(payload_json, '$.providerInstanceId') instance, json_extract(payload_json, '$.userMessageId') message_id, " +
+      "json_extract(payload_json, '$.modelSelection.model') model, json_extract(payload_json, '$.modelSelection.instanceId') selected, " +
       "json_extract(payload_json, '$.startedAt') started_at, json_extract(payload_json, '$.queueHeld') queue_held FROM " + P + "runs WHERE thread_id = ? ORDER BY ordinal"),
     messages: db.prepare("SELECT message_id, run_id, role, created_at, json_extract(payload_json, '$.createdBy') author, " +
       "substr(json_extract(payload_json, '$.text'), 1, 20001) text FROM " + P + "messages WHERE thread_id = ? ORDER BY created_at"),
@@ -184,7 +185,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
   const recentTurns = turns.slice(-12), recent = new Set(recentTurns);
   const currentRuns = new Set([...runTurns].filter(([, turn]) => turn === turns.at(-1)).slice(-300).map(([id]) => id));
   const counts = { commands: 0, files: 0, searches: 0, subagents: 0 };
-  const files = new Set(), edits = [];
+  const files = new Set(), edits = [], writers = new Set();
   let latestItem, failure, compactions = 0;
   // For each account, its last good turn and the last time it ran out of quota here. A thread can change accounts.
   const accounts = {}, account = new Map(runs.map((entry) => [entry.run_id, entry.instance ?? p.providerInstanceId]));
@@ -202,10 +203,16 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
       if (item.type === "file_change" && item.path) files.add(item.path);
     }
     if (item.type === "file_change" && recent.has(runTurns.get(item.run_id))) {
+      writers.add(item.run_id); // missing file metadata is not evidence that the author did not edit
       const path = editPath(item.path, cwd), at = iso(item.updated_at);
       if (path && at) edits.push({ path, at, ...lineChanges(item.diff) });
     }
   }
+  // The composer may already point at the next model. Attribute the visible
+  // edits to their runs. A missing or contradictory identity counts as unknown.
+  const contributors = writers.size ? runs.filter(r => writers.has(r.run_id)) : latest ? [latest] : [];
+  const reviewModelId = reviewModel(contributors.map(r =>
+    r.selected != null && r.selected !== r.instance ? null : r.model));
   counts.files = files.size;
   counts.subagents = Math.max(counts.subagents, activeSubs.n);
   const plan = queries.plan.all(tid).find((row) => currentRuns.has(row.run_id));
@@ -231,7 +238,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(long ?? lastText, MAX_ANSWER), moment,
     stateReason,
     model: modelName(p.modelSelection?.model),
-    modelId: p.modelSelection?.model,
+    modelId: p.modelSelection?.model, reviewModelId,
     effort: p.modelSelection?.options?.reasoningEffort ?? p.modelSelection?.options?.effort ?? p.modelSelection?.options?.thought_level,
     parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,
     openUrl: environment ? "t3code://threads/" + encodeURIComponent(environment) + "/" + encodeURIComponent(tid) : null,

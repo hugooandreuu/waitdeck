@@ -76,7 +76,7 @@ export function demoSessions(now = Date.now()) {
       counts: { commands: 3, files: 0, searches: 4, subagents: 0 },
     }),
     s("codex", "tide-api", "Weekly usage report", {
-      nativeId: "report", reply: "now",
+      nativeId: "report", model: "Astra 6.3", modelId: "gpt-6.3-astra", effort: "high", reply: "now",
       turns: [t("Prepare a weekly report for each customer", 50 * MIN, 40 * MIN,
         "The report is ready. Should I include a comparison with the previous week?")],
     }),
@@ -86,7 +86,7 @@ export function demoSessions(now = Date.now()) {
       counts: { commands: 19, files: 6, searches: 1, subagents: 0 }, quota: { usedPercent: 100, resetsAt: new Date(now + 2.4 * H).toISOString() },
     }),
     s("claude", "field-notes", "Importer for old notebooks", {
-      nativeId: "importer", model: "Sonnet 5.6",
+      nativeId: "importer", model: "Sonnet 5.6", modelId: "claude-sonnet-5-6", effort: "medium",
       turns: [t("Import the old notebooks from CSV", 7 * H, 6.1 * H, "The importer is ready: 1,204 notes in, 3 skipped because they had no date. All tests pass.")],
       counts: { commands: 14, files: 5, searches: 0, subagents: 0 }, edits: [{ path: "/work/field-notes/import/csv.py", at: at(6.2 * H), added: 164, removed: 0 }],
     }),

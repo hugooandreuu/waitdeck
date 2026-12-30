@@ -94,6 +94,25 @@ async function readAll(t, files, now = Date.parse(END)) {
 const output = (size) => line("response_item", { type: "function_call_output", call_id: "x", output: "z".repeat(size) });
 const BIG = 2 * 1024 * 1024 + 200 * 1024;
 
+test("Codex associates edits with their turn, never a later or inherited selection", async (t) => {
+  const turn = id => event("task_started", { turn_id: id }) + prompt;
+  const edit = status => event("item_completed", { item: { type: "FileChange", status,
+    changes: { "src/banner.js": { type: "add", content: "Hi" } } } });
+  const first = turn("first") + line("turn_context", { model: "gpt-6.2-sol" }) + edit("completed")
+    + event("task_complete", { turn_id: "first" }) + turn("second");
+  const second = line("turn_context", { model: "claude-sonnet-5-6" });
+  const cases = { later: [second, "gpt-6.2-sol"], declined: [second + edit("declined"), "gpt-6.2-sol"],
+    mixed: [second + edit("completed"), null], missing: [edit("completed") + second, null],
+    wrong: [line("turn_context", { turn_id: "first", model: "gpt-6.2-sol" }) + edit("completed") + second, null] };
+  const rows = await readAll(t, Object.fromEntries(Object.entries(cases).map(([id,[tail]]) => [id, meta(id) + first + tail])));
+  assert.equal(rows.length, Object.keys(cases).length);
+  for (const s of rows) {
+    assert.equal(s.modelId, "claude-sonnet-5-6");
+    assert.equal(s.reviewModelId, cases[s.nativeId][1], s.nativeId);
+    assert.ok(s.edits.every(e => !Object.hasOwn(e, "modelId")));
+  }
+});
+
 test("Codex follows a turn that began before the part that is read", async (t) => {
   const start = meta("big") + event("task_started", { turn_id: "one" }) + prompt + output(BIG) + output(10);
   const [open] = await readAll(t, { big: start });

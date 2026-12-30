@@ -29,7 +29,14 @@
     if (!example) return null;
     const role = w.roles[["solo", "isolate", "parallel", "review"].indexOf(mode)];
     const body = element("div", "", "guide-plan");
-    body.append(element("b", role), element("p", (example.examples.length ? w.examples : w.keep) + " · " + example.effort));
+    body.append(element("b", role));
+    if (example.independence === "unverified") {
+      const [notice, check, identify, observed] = w.independence;
+      if (example.authorFamily) body.append(element("p", observed + " · " + example.authorFamily));
+      body.append(element("p", notice + " " + (example.examples.length ? check : identify)));
+      if (!example.examples.length) return body;
+    }
+    body.append(element("p", (example.examples.length ? w.examples : w.keep) + " · " + example.effort));
     for (const m of example.examples) {
       const line = element("div");
       line.append(link(m.name, m.url), element("span", m.input + " / " + m.output));
@@ -178,7 +185,7 @@
       const wait = f.permission ? w.permit : f.input ? w.input : "";
       fields.hidden = hint.hidden = !!(f.collisions.length || f.blocked || wait);
       const e = evidence(catalog, f);
-      const proof = e ? [w.local, e.date, "n=" + e.sampleSize, w.tokens + " " + e.outputTokens,
+      const proof = e ? [w.local, f.modelId, f.effort, e.date, "n=" + e.sampleSize, w.tokens + " " + e.outputTokens,
         w.quota + " " + (e.quotaImpact ?? w.unmeasured)].join(" · ") : w.pending;
       proofLine.textContent = proof;
       limits.textContent = w.caveat + " · " + exception;

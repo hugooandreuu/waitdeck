@@ -102,6 +102,21 @@ async function readOne(t, text, live = [], extra = {}) {
 }
 const say = (text, stop = "end_turn", extra) => line(assistant([{ type: "text", text }], stop, extra));
 
+test("Claude attributes changes to the editing messages, ignoring failed edits and later replies", async (t) => {
+  const edit = (model, id) => line(assistant([], "tool_use", { message: { model, stop_reason: "tool_use",
+    content: [{ type: "tool_use", name: "Edit", id, input: { file_path: "/work/demo/banner.js" } }] } }));
+  const start = line(user("Edit the banner")) + edit("gpt-6.3-astra", "one");
+  const failed = line(user([{ type: "tool_result", tool_use_id: "two", is_error: true, content: "Declined" }]));
+  const later = edit("claude-sonnet-5-6", "two");
+  for (const [history, expected] of [[start, "gpt-6.3-astra"], [start + later, null],
+    [start + later + failed, "gpt-6.3-astra"], [start + edit(undefined, "two"), null]]) {
+    const s = await readOne(t, history + say("Done."));
+    assert.equal(s.modelId, "claude-opus-5-6");
+    assert.equal(s.reviewModelId, expected);
+    assert.ok(s.edits.every(e => !Object.hasOwn(e, "modelId")));
+  }
+});
+
 test("Claude's own rows are not taken for requests", async (t) => {
   const ended = line(user("Build it")) + say("Ready. Shall I ship it?");
   const local = await readOne(t, ended + line(user("<command-name>/model</command-name>\n<command-args></command-args>")) +

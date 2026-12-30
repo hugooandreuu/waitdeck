@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { enableResume, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
-  openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, WEEK } from "./util.js";
+  openDatabase, pathName, requestText, reviewModel, session, shownTurns, STALE, textOr, WEEK } from "./util.js";
 
 const logs = new Map();
 const RELEVANT = /"type"\s*:\s*"(?:session_meta|response_item|event_msg|turn_context|compacted|token_usage_record)"/;
@@ -96,6 +96,9 @@ function parseLog(head, tail, partial) {
       }
       if (event === "token_count") data.quota = quotaWindows(p.rate_limits) ?? data.quota;
       if (historyOnly) continue;
+      if (turn && (row.type === "turn_context" || row.type === "token_usage_record")) {
+        turn.modelId = p.turn_id && p.turn_id !== turn.id ? null : p.model;
+      }
 
       if (["task_started", "turn_started"].includes(event)) {
         const startedAt = iso(p.started_at) ?? at;
@@ -166,7 +169,10 @@ function parseLog(head, tail, partial) {
         data.activity = { code: "command", detail: null };
       } else if (item.type === "FileChange") {
         const edits = fileEdits(item.changes, data.cwd, at);
-        if (turn && !["failed", "declined"].includes(item.status)) turn.edits.push(...edits);
+        if (turn && !["failed", "declined"].includes(item.status)) {
+          const modelId = p.turn_id && p.turn_id !== turn.id ? null : turn.modelId;
+          for (const edit of edits) turn.edits.push({ ...edit, modelId });
+        }
         data.activity = { code: "edit", detail: pathName(edits.at(-1)?.path) };
       } else if (item.type === "WebSearch" || (item.type === "Extension" && /web.?search/i.test(item.kind ?? ""))) {
         if (turn) turn.searches++;
@@ -214,7 +220,9 @@ function fromLog(log, titles, now) {
     activity: working ? data.activity ?? { code: "starting", detail: null } : null,
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: latest?.subagents ?? 0 },
-    edits: data.turns.flatMap((turn) => turn.edits), compactions: data.compactions, quota: quotaAt(data.quota, now),
+    reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
+    edits: data.turns.flatMap(t => t.edits.map(({ modelId, ...edit }) => edit)),
+    compactions: data.compactions, quota: quotaAt(data.quota, now),
   });
 }
 

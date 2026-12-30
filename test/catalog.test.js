@@ -71,7 +71,8 @@ test("schema, dates and local origin", () => {
 });
 
 test("a model id is exact and versioned: no display name, alias or path", () => {
-  for (const modelId of ["model-a-1", "gpt-9.1-codex", "o4-mini", `m-1${"0".repeat(77)}`]) accepted((v) => { v.modelId = modelId; });
+  for (const modelId of ["model-a-1", "gpt-9.1-codex", "gpt-6.2-sol", "codex-1", "o4-mini", `m-1${"0".repeat(77)}`])
+    accepted((v) => { v.modelId = modelId; });
   for (const modelId of ["sonnet", "model-1-private.txt", "claude-5-customer-name", "gpt-5-notes", "invoice-32.pdf", "private-123", "Sonnet 5.6", "model-1-latest", "latest-model-1", "vendor/model-1", "C:\\model-1", "model-1[1m]", "model--1", "model-1-", "../model-1", "", ["model-a-1"], `m-1${"0".repeat(78)}`]) {
     refused((v) => { v.modelId = modelId; }, "modelId");
   }

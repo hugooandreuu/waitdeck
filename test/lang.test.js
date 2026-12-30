@@ -119,6 +119,15 @@ test("the map carries the words of one language, and has all of them", () => {
   }
   // No tool says a language: the browser will, and it may not be the one of this program.
   const any = mapPage({ port: 1, token: "k" });
+  for (const lang of ["en", "es", ...MORE]) {
+    const fixed = mapPage({ port: 1, token: "k", lang });
+    const dictionaries = fixed.slice(fixed.indexOf("const WORDS ="), fixed.indexOf("const el ="));
+    const tab = vm.runInNewContext("const parent = globalThis;\n" + dictionaries + "\nw()",
+      { URL, URL_: "http://127.0.0.1/" });
+    const error = tab.readerFailed("demo", "timeout");
+    assert.ok(error.includes("demo") && error.includes("timeout"), lang);
+    assert.equal(fixed.includes("Run “waitdeck-map open” to start it."), lang === "en");
+  }
   for (const l of MORE) assert.match(any, new RegExp(`MORE(\\.${l}|\\["${l}"\\]) = \\{`), l);
   new vm.Script(any.split("<script>")[1].split("</script>")[0]);
   const page = mapPage({ port: 1, token: "k", lang: "fr" });
