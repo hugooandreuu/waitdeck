@@ -84,7 +84,11 @@ node bin/waitdeck.js
 
 Para leer sin enviar nada, abre `Start-Waitdeck.cmd` y elige **2** o ejecuta `node bin/waitdeck.js --t3-only --port 0`. En **Mapa** o **Hilos**, abre el proyecto y pulsa el título de una conversación. Verás tus mensajes a la derecha y las respuestas del agente a la izquierda. La lista lateral te deja pasar a otro hilo del proyecto o leer el encargo de un subagente. En el móvil, toca **Hilos** para ver la lista.
 
-**Mensajes anteriores** abre otra página del historial. **Ir al último mensaje** vuelve al presente. Si llega una respuesta mientras lees más arriba, **Mensajes nuevos** te lleva a ella. Waitdeck comprueba los cambios en la copia local de T3 cada 2,5 segundos con la pestaña visible. Abre T3 para ver adjuntos, herramientas, permisos y el resto de un mensaje recortado.
+Mientras tienes el chat abierto, la respuesta crece a medida que T3 guarda texto en tu equipo. Puede llegar en bloques o toda al final. Cuando la lectura en directo no está disponible, Waitdeck comprueba los cambios cada 2,5 segundos con la pestaña visible. **Mensajes anteriores** abre otra página del historial. Si estás leyendo más arriba, **Mensajes nuevos** te lleva al final. Abre T3 para ver adjuntos, herramientas, permisos y el resto de un mensaje recortado.
+
+Abre **Equipo** para ver el encargo, las ediciones registradas y la versión que revisó cada ayudante. Pulsa su nombre para leer la conversación si está disponible. Si ves **Revisión anterior**, el informe corresponde a otro cambio. Con **Preparar revisión** puedes comprobar el borrador antes de decidir qué hacer. La versión identifica los cambios visibles en el historial y puede diferir del estado actual del repositorio.
+
+Para probarlo con datos inventados, abre `Start-Waitdeck.cmd`, elige **1** y pulsa **Ver equipo**. También puedes abrir [la demo sin instalación](docs/preview/index.html) desde la carpeta descomprimida.
 
 Si trabajas con Claude o Codex dentro de T3, **usa T3**. Deja abierto T3 Code, elige **3** y confirma con `OK` o ejecuta `node bin/waitdeck.js --t3-only --allow-replies --port 0`. Abre el hilo principal y lee el mensaje. Si hay una sola pregunta clara y el hilo está libre, pulsa **Enviar «Sí»** o **Enviar «No»**. El botón envía la palabra indicada al hilo, que puede empezar a trabajar y consumir cuota. Las otras opciones permiten escribir o preparar una respuesta a varias preguntas.
 

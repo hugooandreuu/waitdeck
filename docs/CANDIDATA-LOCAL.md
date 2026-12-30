@@ -1,6 +1,8 @@
 # Primera sesión privada en Windows
 
-Esta guía sirve para la copia local de **Waitdeck 0.4.0-beta.1**. Necesitas Node 22.15 o posterior. Abre **Símbolo del sistema (CMD)** en la carpeta de la candidata, donde están `bin`, `scripts` y `package.json`. Si estás en otra carpeta, usa `cd /d "ruta de la candidata"`. Ejecuta solo un modo a la vez. No necesitas instalar paquetes.
+Esta guía sirve para la copia local de **Waitdeck 0.4.0-beta.2**. Necesitas Node 22.15 o posterior. Descomprime todo el ZIP y abre `Start-Waitdeck.cmd`. Elige **1** y **Ver equipo** para probar el ejemplo. Cuando termines, pulsa **Ctrl+C** en la consola. Para leer tus hilos en T3, vuelve a abrir el menú y elige **2**. No necesitas instalar paquetes.
+
+También puedes usar los comandos siguientes desde **Símbolo del sistema (CMD)** en la carpeta de la candidata, donde están `bin`, `scripts` y `package.json`. Si estás en otra carpeta, usa `cd /d "ruta de la candidata"`.
 
 ## 1. Usa la demo antes de abrir un hilo
 
@@ -10,7 +12,7 @@ node bin\waitdeck.js --demo --port 0
 
 La pestaña muestra **Demo · Sesiones ficticias**. Si no se abre, usa el enlace temporal de la consola. Mantén ese enlace en privado. Para detener cualquier modo, cierra la pestaña y pulsa **Ctrl+C** en la consola.
 
-- Pulsa **Filtrar**, elige `tide-api` y busca `quota`. Abre *Rate limits per customer*. Puedes quitar la búsqueda para volver a ver los demás hilos. En móvil, abre el recuento de hilos en la ronda para cambiar de destino.
+- Pulsa **Todos los hilos** y elige `tide-api`. Abre *Rate limits per customer* en **Preguntas**. Pulsa **Quitar filtros** para volver a ver los demás proyectos. En móvil, abre el recuento de hilos en la ronda para cambiar de destino.
 - Selecciona una opción. **Sugerencia**, debajo de la respuesta, muestra el mensaje del agente y un borrador editable. La pregunta actual queda resaltada cuando se reconoce sin ambigüedad. Pasar el borrador al editor pide permiso para sustituir una opción o un texto previo. Aún puedes editarlo. En esta demo los envíos se simulan.
 - Abre **¿Delegar o seguir aquí?** para razonar sobre la tarea. En **Mapa y práctica**, busca *Gallery: zoom on double tap*. El otro hilo de la galería ha tocado el mismo archivo. Prueba a silenciar el aviso y comprueba que la guía sigue explicando la colisión.
 - Pulsa **Empezar práctica**. Primero decide en cuatro casos sin ayuda y luego en cuatro con una lista opcional de comprobaciones. Confirma para ver el razonamiento. Las opciones se barajan. Al final verás aciertos, pasos, tiempo activo y consultas a la guía. Son dos series diferentes. Pueden influir el orden y el aprendizaje. [El piloto con personas sigue pendiente](BETA-04.md#decisión-después-del-piloto).

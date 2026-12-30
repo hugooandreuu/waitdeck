@@ -16,6 +16,7 @@ Waitdeck reads the conversations you have with your coding agents, so it is buil
 ## Reading a thread in T3
 
 - Opening a T3 chat requests one page of text from the same local T3 database that supplies the inbox. The server requires the local session token and a thread key from the current inbox. It verifies the project and parent chain on each read. A direct child conversation is read-only. Starting a separate T3 thread has its own controls.
+- The latest page can follow committed text on that same authenticated request when a live SQLite reader is available. The local server allows up to three concurrent streams for at most five seconds each. It rechecks the thread before reading an update. Previous pages and extra tabs use ordinary page requests. The browser cancels the subscription on tab hide or thread change. Other edits are reconciled on the next inbox refresh. This is a read path and cannot submit a reply or launch a worker.
 - The additional reader requests up to 32 messages and 80,000 characters at once. A message over 20,000 characters is shortened and marked. It skips tool records and known automatic context. Prompts and replies can still contain sensitive information. Treat the whole tab as private.
 - The browser keeps the displayed page in memory. It does not save the transcript to browser storage. Drafts, round answers and delivery receipts keep their existing storage rules. If the project changes, the tab can offer old draft text for manual recovery. A similar message in another tab cannot confirm delivery.
 

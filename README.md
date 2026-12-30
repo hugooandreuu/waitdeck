@@ -84,7 +84,11 @@ node bin/waitdeck.js
 
 For read-only access, open `Start-Waitdeck.cmd` and choose **2** or run `node bin/waitdeck.js --t3-only --port 0`. Open a project in **Map** or **Threads** and select a conversation. Your messages appear on the right, with the agent’s replies on the left. The sidebar lets you switch threads in that project or read a subagent’s exchange. On a phone, tap **Threads** to show the list.
 
-Use **Earlier messages** to page back through the chat. Return to the latest message to reply. If a reply arrives while you’re reading further up, choose **New messages** to jump to it. Waitdeck checks T3’s local copy every 2.5 seconds while the tab is visible. Open T3 for attachments, tool activity, permissions and the remainder of long messages.
+The open chat follows text as T3 saves it locally. A reply can arrive in chunks or all at once. If live reading is unavailable, the visible tab checks for changes every 2.5 seconds. Use **Earlier messages** to page back through the chat. **New messages** takes you to the latest reply when you're ready. Open T3 for attachments, tool activity, permissions and the remainder of long messages.
+
+Choose **Team** to see the task, recorded edits and the version each helper reviewed. Select a contributor to read their conversation when available. A previous review covers a different change. **Prepare review** opens an editable brief. The version identifies edits in the visible history and can differ from the current state of the repository.
+
+To try it with fictional data, open `Start-Waitdeck.cmd`, choose **1** and select **See the team**. You can also open the [offline demo](docs/preview/index.html) in the extracted folder.
 
 If you use Claude or Codex inside T3, **choose T3**. Leave T3 Code open, select **3** and confirm with `OK`, or run `node bin/waitdeck.js --t3-only --allow-replies --port 0`. Open the main thread and read the full message. For a single clear question in an idle chat, choose **Send “Yes”** or **Send “No”**. That sends the word shown and can start work using your quota. You can also write your own reply or go through several questions together.
 

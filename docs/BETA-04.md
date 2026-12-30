@@ -1,8 +1,10 @@
-# Prueba privada de Waitdeck 0.4.0-beta.1
+# Prueba privada de Waitdeck 0.4.0-beta.2
 
 Esta candidata sirve para evaluar decisiones entre hilos. Las recomendaciones de respuesta proceden del agente que hizo la pregunta. La persona elige y revisa cada respuesta. No se asignan tareas, se reanudan colas ni se seleccionan modelos automáticamente.
 
 ## Primera prueba privada
+
+Abre la demo y pulsa **Ver equipo**. En el ejemplo de Apple Pay, el revisor miró una versión anterior. Comprueba las dos referencias, abre su conversación pulsando su nombre y vuelve al hilo principal. **Preparar revisión** usa la referencia del cambio actual. El criterio privado y tu respuesta quedan fuera del encargo.
 
 Empieza con la demo. Después, si cuentas con permiso, `node bin/waitdeck.js --snapshot --port 0` admite un único extracto anonimizado. Elige el origen y pega el último mensaje de un turno terminado. Solo se procesa la copia que confirmes. El filtro puede pasar datos sensibles por alto. [Pasos de inicio, límites y retirada en Windows](CANDIDATA-LOCAL.md).
 
