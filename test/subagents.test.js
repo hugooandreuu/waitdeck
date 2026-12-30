@@ -426,3 +426,35 @@ test("the last SQLite check catches a linked team waking up after eligibility on
     assert.equal(f.calls.length,1);
   }
 });
+
+test("a confirmed native request keeps a reload notice until a new direct child, never claims a launch",async t=>{
+  for (const kind of ["sent","queued","lost","reply"]) {
+    const f=fixture(t), d=await f.open();
+    f.thread("earlier",{...profile,lineage:{relationshipToParent:"subagent",parentThreadId:ROOT}});
+    f.run("earlier","past");
+    const state=await d.state(), s=state.sessions.find(s=>s.id===ID);
+    const root=async()=>{f.later();return (await d.state()).sessions.find(s=>s.id===ID);};
+    f.env.run=async(...args)=>{
+      f.calls.push(args);
+      return kind==="lost" ? {code:1,stdout:""} : {code:0,stdout:kind==="queued"?"Queued.":"Sent."};
+    };
+    const text="Compare our two versions. Private test string.";
+    const r=await d.post("send",{id:ID,rev:s.rev,run:state.run,attempt:crypto.randomUUID(),requireIdle:kind!=="reply",text});
+    assert.equal(r.result,kind==="queued"?"queued":kind==="lost"?"failed":"delivered");
+    const fresh=await root();
+    assert.equal(fresh.nativeRequested,kind==="sent"?true:undefined);
+    assert.ok(!JSON.stringify(fresh).includes(text));
+    assert.equal((await (await f.open()).state()).sessions.find(s=>s.id===ID).nativeRequested,undefined);
+    if (kind==="sent") {
+      f.thread("indirect",{...profile,lineage:{relationshipToParent:"subagent",parentThreadId:"earlier"}});
+      f.run("indirect","another");
+      assert.equal((await root()).nativeRequested,true);
+      f.thread("new",{...profile,lineage:{relationshipToParent:"subagent",parentThreadId:ROOT}});
+      f.run("new","fresh");
+      assert.equal((await root()).nativeRequested,undefined);
+      f.db.exec("UPDATE "+P+"threads SET archived_at='"+END+"' WHERE thread_id='new'");
+      assert.equal((await root()).nativeRequested,undefined);
+    }
+    assert.equal(f.calls.length,1);
+  }
+});

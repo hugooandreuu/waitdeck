@@ -174,12 +174,15 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     // A competing attempt waiting for somebody else's result never owns their client.
     if (owner && isCli(id) && body.run === run) owner.controller = new AbortController();
     const seen = {};
+    const before = body.requireIdle === true &&
+      cache?.state.sessions.find(s => s.id === id && s.rev === rev)?.children;
     const mine = { id, rev, attempt, text: body.text, told: new Set(), settled: 0, seen, answer: send(body, looked, owner?.controller?.signal, seen) };
     gone.set(key, mine);
     try {
       const answer = await mine.answer;
       const { result } = answer[1];
       if (result === "delivered" || result === "queued") mine.receipt = result;
+      if (before && result === "delivered") mine.nativeBefore = new Set(before.map(c => c.id));
       if (!mayHaveGone(answer) && gone.get(key) === mine) gone.delete(key);
       return answer;
     } catch (e) {
@@ -399,7 +402,15 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       // A second tab may still see the exact question we just answered. Share only
       // confirmed outcomes, never the draft, attempt id or another revision's result.
       const sessions = state.sessions.map((s) => {
-        const turnReceipt = gone.get(JSON.stringify([s.id, s.rev]))?.receipt ?? shared?.get(s.id);
+        const note = gone.get(JSON.stringify([s.id, s.rev]));
+        const turnReceipt = note?.receipt ?? shared?.get(s.id);
+        // A live notice for this server and turn only. New native children
+        // retire it without claiming a particular child came from the request.
+        if (note?.nativeBefore) {
+          if (s.children.some(c => !c.linked && !c.parentId && !c.indirect && !note.nativeBefore.has(c.id)))
+            delete note.nativeBefore;
+          else return { ...s, turnReceipt, nativeRequested:true };
+        }
         return turnReceipt ? { ...s, turnReceipt } : s;
       });
       return json(200, { ...state, sessions });

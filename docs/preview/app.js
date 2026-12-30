@@ -3094,9 +3094,15 @@
     if (liveMode) return syncLive(first);
     if (S.map.leads.size || S.map.criteria.size) WaitdeckExplorer.prunePlan(S.map, data);
     if (!memoryOnly && !(first && data.demo && fromSampleMap())) checkNavigation(first);
+    // Restore only the notice. The server still owns the receipt and no
+    // command, attempt or draft is reconstructed from it.
+    if (first && !memoryOnly && !demoMode() && data.repliesEnabled) for (const s of data.sessions) {
+      if (s.harness === "t3" && s.nativeRequested && s.turnReceipt === "delivered")
+        S.requests.set(s.id, {run:data.run, before:new Set(s.children.map(c => c.id))});
+    }
     for (const [id, req] of S.requests) {
       const s = sessionOf(id);
-      if (!s || s.closed || req.run !== data.run || s.children.some(c => !c.parentId && !c.indirect && !req.before.has(c.id))) S.requests.delete(id);
+      if (!s || s.closed || req.run !== data.run || s.children.some(c => !c.linked && !c.parentId && !c.indirect && !req.before.has(c.id))) S.requests.delete(id);
     }
     if (S.terminalDraft && S.terminalDraft.key !== data.terminalKey) delete S.terminalDraft;
     if (first && !demoMode()) for (const [id, t] of Object.entries(S.attempts)) {

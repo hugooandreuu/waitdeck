@@ -281,3 +281,28 @@ test("a linked thread with outstanding work stays visible as pending and cannot 
   assert.ok(!p.act("workerPick",parent));
   assert.deepEqual(calls,[]);
 });
+
+test("reload can show a native request receipt but never a launch or a resend",async()=>{
+  for (const [nativeRequested,turnReceipt,visible] of [[true,"delivered",true],[false,"delivered",false],[true,"queued",false],[true,undefined,false]]) {
+    const {view,s,calls}=await open();
+    s.nativeRequested=nativeRequested;
+    s.turnReceipt=turnReceipt;
+    const local=storage();
+    local.setItem("waitdeck.lang",JSON.stringify("es"));
+    const reloaded=openPage({local,server:(path,body)=>{
+      if(path==="api/state")return {json:view};
+      calls.push({path,body});
+      return {status:500};
+    }});
+    await settle();
+    reloaded.press("layout","agents");
+    assert.equal(reloaded.text().includes("Inicio del subagente sin confirmar."),visible);
+    assert.ok(!reloaded.act("workerOpen"));
+    if(visible) {
+      reloaded.press("hideRequest",s.id);
+      await reloaded.poll();
+      assert.ok(!reloaded.find(".agent-receipt"));
+    }
+    assert.deepEqual(calls,[]);
+  }
+});
