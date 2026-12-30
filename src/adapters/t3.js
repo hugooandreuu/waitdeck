@@ -4,6 +4,7 @@ import { delimiter, dirname, join, posix, win32 } from "node:path";
 import { clean } from "../core/urgency.js";
 import { reviewModel } from "../core/observed.js";
 import { change, report } from "../core/trace.js";
+import { chatStamp, readChatPage } from "./t3-chat.js";
 import { adapterError, atRest, cleanToolName, cut, MAX_ANSWER, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
   requestText, run, session, UUID } from "./util.js";
 
@@ -339,6 +340,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     counts, tasks, edits, editLog, reports, compactions,
     // The inbox derives navigation and an active count, never the whole place.
     place: {
+      chatStamp: chatStamp(row,p,environment,project?.workspace_root),
       activeHelpers: !silent && !closed ? activeSubs.n : 0,
       environmentId: environment || null, projectId: row.project_id ?? null, projectName: project?.title ?? null,
       groupId: p.group?.id ?? null, groupName: p.group?.name ?? null, accounts,
@@ -427,6 +429,15 @@ export default {
   id: "t3",
   name: "T3 Code",
   async detect(env) { return detectPath(dbPath(env)); },
+  chat(env, chain, key, before) {
+    const file = dbPath(env);
+    if (!existsSync(file)) return null;
+    const db = openDatabase(file);
+    try {
+      db.exec("BEGIN");
+      return readChatPage(db, environmentId(file), chain, key, before);
+    } finally { db.close(); }
+  },
   async listFresh(env) {
     releaseSnapshot(env);
     return this.list(env);

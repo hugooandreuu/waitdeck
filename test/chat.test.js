@@ -1,0 +1,172 @@
+// An invented local T3 projection. No client, account or real history.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readdirSync, writeFileSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import t3 from "../src/adapters/t3.js";
+import { createWaitdeck } from "../src/server.js";
+import { demoWorkspace } from "../src/demo.js";
+import { database, P } from "./helpers/t3-store.js";
+
+const time = Date.parse("2026-12-01T10:00:00Z");
+const at = n => new Date(time + n * 1000).toISOString();
+const main = "11111111-2222-4333-8444-555555555555";
+const other = "mcp:launch:" + "a".repeat(64), child = "thread:delegated-task:cartel";
+const plain = (id, model = "gpt-6.3-astra") => JSON.stringify({userMessageId:id, modelSelection:{model}});
+
+async function fixture(t, options = {}) {
+  const box = {home:mkdtempSync(join(tmpdir(),"wd-chat-"))}, { db, insert, folder } = database(box);
+  const env = { home:box.home, platform:process.platform, now:() => time + 300_000,
+    run:() => assert.fail("reading a chat must never invoke a command") };
+  db.exec("PRAGMA journal_mode = DELETE");
+  insert("projection_projects", "p", "Estudio", "/home/studio");
+  insert("projection_projects", "z", "Estudio", "/home/another");
+  const thread = (id, data={}, project="p") => insert(P+"threads",id,project,"Cartel",at(0),at(99),null,null,JSON.stringify(data));
+  thread(main); thread(other,{},"z");
+  thread(child, {lineage:{relationshipToParent:"subagent",parentThreadId:main}});
+  thread("private", {lineage:{relationshipToParent:"side_chat",parentThreadId:main}});
+  const msg = (who,id,n,role,text,props={},run="r") =>
+    insert(P+"messages",who,id,run,role,at(n),JSON.stringify({createdBy:role==="user"?"user":"agent",text,...props}));
+  for (const id of [main,other,child,"private"])
+    insert(P+"runs",id,"r",1,"completed",at(0),at(95),plain("first"));
+  msg(other,"first",1,"user","Otra carpeta");
+  msg(child,"first",1,"user","Comprueba el horario",{createdBy:"agent",senderThreadId:main});
+  msg(child,"check",2,"assistant","El sábado cierran a las ocho.");
+  msg("private","first",1,"user","Otra conversación");
+  const app = createWaitdeck({adapters:[t3],env,...options});
+  const url = await app.listen(0);
+  t.after(async () => {
+    app.server.close();
+    db.close();
+    await rm(box.home, { recursive:true, force:true, maxRetries:3 });
+  });
+  const auth = {Authorization:"Bearer "+app.token};
+  const get = async () => (await fetch(url+"api/state",{headers:auth})).json();
+  const chat = (key, before, extra={}) => fetch(url+"api/chat",{headers:{...auth,"X-Waitdeck-Chat":key,
+    ...(before && {"X-Waitdeck-Before":before}),...extra}});
+  const root = async () => (await get()).sessions.find(s=>s.id==="t3:"+main);
+  return {get,chat,root,msg,thread,db,folder,insert,box,url,env};
+}
+
+test("chat preserves short replies, multiple assistant messages, a model change and a pending message in order", async t => {
+  const {msg,insert,root,chat,db,folder} = await fixture(t);
+  msg(main,"first",1,"user","<environment_context>omit</environment_context>\n¿Incluimos el domingo?");
+  msg(main,"msg-a",2,"assistant","Estoy mirando.");
+  msg(main,"msg-b",2,"assistant","**Cerrado**. ¿Lo quito?");
+  insert(P+"runs",main,"r2",2,"completed",at(4),at(9),plain("short","claude-sonnet-5-6"));
+  msg(main,"short",4,"user","Sí",{},"r2");
+  msg(main,"answer",6,"assistant","Hecho.",{},"r2");
+  insert(P+"runs",main,"r3",3,"queued",at(10),null,plain("queued"));
+  msg(main,"queued",10,"user","Sigue",{},"r3");
+  const s = await root();
+  assert.equal(s.turns.length,1,"existing summaries group short replies");
+  assert.match(s.chatKey,/^[\w-]{24}$/);
+  assert.equal(Object.hasOwn(s,"messages"),false);
+  const files = readdirSync(folder);
+  const r = await chat(s.chatKey), page = await r.json();
+  assert.equal(r.status,200);
+  assert.equal(page.key,s.chatKey);
+  assert.equal(page.before,null);
+  assert.deepEqual(page.messages.map(m=>[m.role,m.text]),[
+    ["user","¿Incluimos el domingo?"],["assistant","Estoy mirando."],["assistant","**Cerrado**. ¿Lo quito?"],
+    ["user","Sí"],["assistant","Hecho."],["user","Sigue"]]);
+  assert.equal(page.messages[1].model,"Astra 6.3");
+  assert.equal(page.messages[4].model,"Sonnet 5.6");
+  assert.equal(page.messages[5].queued,true);
+  assert.equal(page.messages[3].at,at(4));
+  assert.equal(new Set(page.messages.map(m=>m.id)).size,6);
+  assert.doesNotMatch(JSON.stringify(page),/otra carpeta|otra conversación|cierran|omit|msg-a/i);
+  assert.deepEqual(readdirSync(folder),files);
+  const etag=r.headers.get("etag");
+  assert.ok(etag);
+  assert.equal((await chat(s.chatKey,null,{"If-None-Match":etag})).status,304);
+  db.prepare("UPDATE "+P+"messages SET payload_json=? WHERE message_id='answer'").run('{"text":"Listo."}');
+  const fresh = await chat(s.chatKey,null,{"If-None-Match":etag});
+  assert.equal(fresh.status,200,"a message can change without a new thread time");
+  const changed=(await fresh.json()).messages[4];
+  assert.equal(changed.text,"Listo.");
+  assert.equal(changed.id,page.messages[4].id);
+});
+
+test("chat never renders internal, off-thread, rolled back or tool content", async t => {
+  const {insert,msg,root,chat} = await fixture(t);
+  msg(main,"first",0,"user","Hola");
+  insert(P+"runs",main,"rolled",2,"rolled_back",at(3),at(4),plain("rollback"));
+  msg(main,"rollback",3,"assistant","hidden",{ },"rolled");
+  for (const [i,meta] of [{createdBy:"system"},{idleCompaction:{}},{scheduledTaskId:"daily"},{createdBy:"agent"},
+    {senderThreadId:other},{sourceThreadId:other},{visibility:"inherited"},{visibility:"synthetic"}].entries())
+    msg(main,"hidden"+i,4,"user","hidden",meta);
+  for (const role of ["system","developer","tool","reasoning"])
+    msg(main,role,5,role,"hidden");
+  msg(main,"off",6,"assistant","hidden",{visibility:"inherited"});
+  msg(main,"sys",6,"assistant","hidden",{createdBy:"system"});
+  msg(main,"ctx",7,"user","Context handoff (full_thread_summary):\nhidden");
+  msg(main,"wrapped",8,"user","Enséñame el cartel\n\n<t3_context version=\"1\">\nhidden\n</t3_context>");
+  msg(main,"invalid",8,"user","<environment_context>hidden");
+  msg(main,"auto",9,"user","/compact");
+  msg(main,"last",10,"assistant","Aquí tienes el texto.",{attachments:[{path:"hidden"}],reasoning:"hidden"});
+  for(const type of ["reasoning","secret_request","file_change","command_execution","dynamic_tool"])
+    insert(P+"turn_items",main,"r",type,at(9),JSON.stringify({status:"completed",text:"hidden",command:"hidden",diffStr:"hidden"}));
+  const result = await chat((await root()).chatKey);
+  assert.equal(result.status,200);
+  const page=await result.json();
+  assert.doesNotMatch(JSON.stringify(page),/hidden|otra|t3_context/i);
+  assert.deepEqual(page.messages.map(m=>m.text),["Hola","Enséñame el cartel","Aquí tienes el texto."]);
+});
+
+test("only listed chats with the current server key and a still valid lineage are readable", async t => {
+  const {root,chat,get,db,folder} = await fixture(t);
+  const s = await root(), sub=s.children[0];
+  assert.ok(sub.chatKey && s.chatKey && s.chatKey!==sub.chatKey);
+  assert.ok(!(await get()).sessions.some(s=>s.id==="t3:private"));
+  assert.equal((await chat(s.chatKey,null,{Authorization:"Bearer other"})).status,401);
+  assert.equal((await chat(s.chatKey,null,{Origin:"https://other.invalid"})).status,403);
+  for (const key of ["t3:private", "private",other,main,"X".repeat(24)]) assert.notEqual((await chat(key)).status,200);
+  const r=await chat(sub.chatKey);
+  assert.equal(r.headers.get("cache-control"),"no-store");
+  assert.deepEqual((await r.json()).messages.map(m=>[m.role,m.text]),[
+    ["task","Comprueba el horario"],["assistant","El sábado cierran a las ocho."]]);
+  const change = db.prepare("UPDATE "+P+"threads SET project_id=? WHERE thread_id=?");
+  change.run("z",main);
+  assert.equal((await chat(s.chatKey)).status,409);
+  assert.equal((await chat(sub.chatKey)).status,409,"a stale ancestor invalidates its child");
+  change.run("p",main);
+  db.prepare("UPDATE "+P+"threads SET payload_json=? WHERE thread_id=?").run(
+    JSON.stringify({lineage:{relationshipToParent:"side",parentThreadId:main}}),child);
+  assert.equal((await chat(sub.chatKey)).status,409);
+  writeFileSync(join(folder,"environment-id"),"new");
+  assert.equal((await chat(s.chatKey)).status,409);
+});
+
+test("history pages keep ties, cap the payload, and refuse foreign or stale boundaries", async t => {
+  const {root,get,chat,msg,db}=await fixture(t);
+  for(let i=1;i<=70;i++) msg(main,"i"+i,1,i%2?"user":"assistant","line "+i);
+  const s=await root(), different=(await get()).sessions.find(x=>x.id==="t3:"+other);
+  const a=await (await chat(s.chatKey)).json();
+  assert.equal(a.messages.length,32);
+  assert.equal(a.messages.at(-1).text,"line 70");
+  msg(main,"i71",2,"assistant","another");
+  const b=await (await chat(s.chatKey,a.before)).json(),c=await (await chat(s.chatKey,b.before)).json();
+  assert.equal(c.before,null);
+  assert.deepEqual([...c.messages,...b.messages,...a.messages].map(m=>m.text),Array.from({length:70},(_,i)=>"line "+(i+1)));
+  assert.equal((await chat(different.chatKey,a.before)).status,409);
+  assert.equal((await chat(s.chatKey,"not-a-cursor")).status,400);
+  db.prepare("DELETE FROM "+P+"messages WHERE message_id = 'i39'").run();
+  assert.equal((await chat(s.chatKey,a.before)).status,409);
+  for(let i=0;i<8;i++) msg(main,"big"+i,50+i,"assistant","x".repeat(19998)+"🌳".repeat(5000));
+  const long=await (await chat(s.chatKey)).json();
+  assert.equal(long.messages.length,4);
+  assert.ok(long.messages.every(m=>m.cut && m.text.length<=20000 && m.text.isWellFormed()));
+  assert.ok(long.before);
+});
+
+test("no history endpoint in a demo, snapshot or a server without a chat adapter",async t=>{
+  for(const opts of [{demo:{adapters:[], sessions:demoWorkspace}}, {snapshot:true},{adapters:[]}]){
+    const {chat,get}=await fixture(t,opts);
+    const s=await get();
+    assert.ok(!s.sessions.some(x=>x.chatKey || x.children.some(c=>c.chatKey)));
+    assert.equal((await chat("a".repeat(24))).status,404);
+  }
+});

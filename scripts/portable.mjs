@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const folders = ["bin", "src", "src/adapters", "src/core", "src/live", "src/map", "ui", "ui/lang"];
-const files = [
+const original = [
   "package.json", "LICENSE", "bin/waitdeck.js",
   ...["demo", "lang", "process-lock", "sent-marks", "server", "start", "state", "subagents"].map(f => "src/" + f + ".js"),
   ...["claude", "codex", "index", "resume", "t3", "util"].map(f => "src/adapters/" + f + ".js"),
@@ -18,10 +18,12 @@ const files = [
 ];
 const marker = ".waitdeck-portable", launchers = ["Waitdeck.cmd", "Demo.cmd"];
 // Early v1 receipts used this exact order, before the launcher and the first exercise.
-const beforeLaunch = files.filter(name => name !== "src/subagents.js").concat(launchers);
+const beforeLaunch = original.filter(name => name !== "src/subagents.js").concat(launchers);
 const beforeTrace = beforeLaunch.filter(name => name !== "src/core/trace.js");
 const previous = beforeTrace.filter(name => !["ui/explorer.js", "ui/explorer.css"].includes(name));
 const legacy = previous.filter(name => !["src/start.js", "ui/first.css", "ui/first.js"].includes(name));
+const beforeChat = [...original, ...launchers];
+const files = [...original, "src/adapters/t3-chat.js"];
 const entries = [...files, ...launchers];
 const hash = data => createHash("sha256").update(data).digest("hex");
 
@@ -59,7 +61,7 @@ function rollback(target) {
   folder(target);
   const receipt = String(read(join(target, marker)));
   const original = JSON.parse(receipt);
-  const inventory = [legacy, previous, beforeTrace, beforeLaunch].find(list => list.length === original?.hashes?.length) ?? entries;
+  const inventory = [legacy, previous, beforeTrace, beforeLaunch, beforeChat].find(list => list.length === original?.hashes?.length) ?? entries;
   const allowed = new Set([...folders, marker, ...inventory]), present = new Set();
   for (const dir of ["", ...folders]) {
     const path = join(target, dir);

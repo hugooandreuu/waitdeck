@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { LANGS, toolsLang } from "./lang.js";
 import { claimSending, cliTurnHeld, recentCheck, t3Receipts } from "./sent-marks.js";
 import { openTerminal } from "./adapters/resume.js";
+import { registerChats } from "./adapters/t3-chat.js";
 import { readAsks } from "./core/asks.js";
 import { processLock } from "./process-lock.js";
 import { session } from "./adapters/util.js";
@@ -60,6 +61,7 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     adapters = [];
   }
   let demoFiles;
+  const history = !live && !privateCopy && !demo && adapters.find(a => a.id === "t3" && a.chat);
   let cache = null, pending = null;
   const tries = new Map(), run = randomBytes(9).toString("base64url"); // `run` tells the page that this memory of tries is another one
 
@@ -91,7 +93,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
       if (links) describeWorkers(state,found.sessions,links,allowSubagents);
       if (demo?.firstSteps) state.firstSteps = true;
       if (live) return { state: { ...state, live: live.info() }, sessions: found.sessions };
-      cache = { at: now, sessions: found.sessions, state };
+      const chats = history && registerChats(state,found.sessions);
+      cache = { at: now, sessions: found.sessions, state, chats };
       return cache;
     })().finally(() => { pending = null; });
     return pending;
@@ -350,8 +353,8 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
   }
 
   const server = createServer((req, res) => {
-    const reply = (code, type, body) => {
-      res.writeHead(code, { ...HEADERS, "Content-Type": `${type}; charset=utf-8` });
+    const reply = (code, type, body, extra) => {
+      res.writeHead(code, { ...HEADERS, "Content-Type": `${type}; charset=utf-8`, ...extra });
       res.end(body);
     };
     const json = (code, data) => reply(code, "application/json", JSON.stringify(data));
@@ -384,6 +387,23 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
 
     const given = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
     if (!timingSafeEqual(digest(given), digest(token))) return json(401, { error: "token" });
+
+    if (history && req.method === "GET" && path === "/api/chat") {
+      // The client chooses an opaque entry in the current inbox, never a path
+      // or native thread ID. No prompt or cursor appears in the address bar.
+      const key = req.headers["x-waitdeck-chat"], before = req.headers["x-waitdeck-before"];
+      if (!/^[\w-]{24}$/.test(key) || (before != null && !/^[1-9]\d{0,15}\.[\w-]{24}$/.test(before)))
+        return json(400, {error:"bad_request"});
+      const chain = (await read()).chats.get(key);
+      if (!chain) return json(409, {error:"changed"});
+      let page;
+      try { page = history.chat(env,chain,key,before); }
+      catch { return json(503, {error:"unreadable"}); }
+      if (!page) return json(409, {error:"changed"});
+      const body = JSON.stringify(page), etag = '"' + digest(body).toString("base64url") + '"';
+      if (req.headers["if-none-match"] === etag) return reply(304, "application/json", "", {ETag:etag});
+      return reply(200, "application/json", body, {ETag:etag});
+    }
 
     if (req.method === "GET" && path === "/api/state") {
       const snapshot = await read();

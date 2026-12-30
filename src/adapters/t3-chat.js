@@ -1,0 +1,103 @@
+// Read the projection, never the provider's raw log. The inbox deliberately
+// groups short replies. A chat must preserve each visible message instead.
+import { createHash } from "node:crypto";
+import { cut, iso, modelName, requestText } from "./util.js";
+
+const P = "orchestration_v2_projection_";
+const digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("base64url").slice(0,24);
+const SIZE = 32, MAX_TEXT = 20_000, MAX_PAGE = 80_000;
+
+// Bind a read to the same environment, checkout, project, thread and lineage.
+// Renames and incoming messages are not changes of destination.
+export function chatStamp(row, p, environment, root) {
+  if (!row.thread_id || (p.projectId && row.project_id && p.projectId !== row.project_id) ||
+      ["side_chat","side"].includes(p.lineage?.relationshipToParent)) return null;
+  return digest(environment, row.thread_id, row.created_at, row.project_id, p.projectId,
+    p.group?.id, p.worktreePath || root, p.branch, p.lineage?.relationshipToParent, p.lineage?.parentThreadId);
+}
+
+// Register only threads that this instance actually presents. A linked worker
+// has its own top-level entry. An unnamed helper count is never an address.
+export function registerChats(state, sessions) {
+  const sources = new Map(), byId = new Map(sessions.filter(s => s.harness === "t3").map(s => [s.id,s]));
+  for (const root of state.sessions) {
+    if (root.harness !== "t3") continue;
+    const owner = byId.get(root.id);
+    if (!owner?.place?.chatStamp || owner.parentId) continue;
+    for (const entry of [root, ...root.children]) {
+      if (entry.linked) continue;
+      const chain = [], seen = new Set();
+      for (let s = byId.get(entry.id); s?.place?.chatStamp && !seen.has(s.id); s = byId.get(s.parentId)) {
+        if (s.place.projectId !== owner.place.projectId || s.place.environmentId !== owner.place.environmentId) break;
+        seen.add(s.id);
+        chain.push(s);
+        if (s !== owner) continue;
+        entry.chatKey = digest(state.run, chain.map(v => v.place.chatStamp));
+        sources.set(entry.chatKey,chain);
+        break;
+      }
+    }
+  }
+  return sources;
+}
+
+function visible(row, session, key) {
+  if (row.visibility && row.visibility !== "local" || row.source && row.source !== session.nativeId ||
+      row.author === "system" || row.automatic || typeof row.text !== "string") return null;
+  let role = row.role, text = row.text;
+  if (role === "user") {
+    if (row.author === "agent" && row.sender && session.parentId === "t3:" + row.sender) role = "task";
+    else if (row.sender || (row.author && row.author !== "user")) return null;
+    text = requestText(text);
+    // Attached context is carried next to the prompt, not written by the person.
+    const extra = text.search(/(?:^|\n)\s*<(?:t3_context|environment_context|system-reminder)\b/i);
+    if (extra >= 0) text = text.slice(0,extra).trimEnd();
+    if (/^(?:Context handoff \(|\[T3 Code:|<scheduled-task\b|# AGENTS\.md instructions|\/compact(?:\s|$))/i.test(text)) return null;
+  } else if (row.sender || (row.author && row.author !== "agent") || row.status === "queued") return null;
+  if (!text.trim()) return null;
+  const model = role === "assistant" && typeof row.model === "string" && row.model.length < 160 && modelName(row.model);
+  return { id:digest(key,row.message_id,row.n), role, at:iso(row.created_at), text:cut(text,MAX_TEXT),
+    ...(model && {model}), ...(text.length > MAX_TEXT && {cut:true}), ...(row.status === "queued" && {queued:true}) };
+}
+
+const cursor = (key,row) => row.n + "." + digest(key, row.n, row.message_id, row.created_at);
+
+export function readChatPage(db, environment, chain, key, before) {
+  const check = db.prepare("SELECT t.thread_id,t.project_id,t.created_at,t.payload_json,p.workspace_root FROM " +
+    P + "threads t LEFT JOIN projection_projects p ON p.project_id=t.project_id WHERE t.thread_id=? AND t.deleted_at IS NULL");
+  for (const s of chain) {
+    const row = check.get(s.nativeId);
+    if (!row || chatStamp(row,JSON.parse(row.payload_json),environment,row.workspace_root) !== s.place.chatStamp) return null;
+  }
+  const session = chain[0], tid = session.nativeId;
+  let boundary;
+  if (before) {
+    boundary = db.prepare("SELECT rowid n, message_id, created_at FROM " + P +
+      "messages WHERE thread_id=? AND rowid=?").get(tid,before.split(".")[0]);
+    if (!boundary || cursor(key,boundary) !== before) return null;
+  }
+  // Sort just the keys, not thousands of JSON blobs. Bound even a page of
+  // hidden items. Messages arriving at the same instant keep insertion order.
+  const ids = db.prepare("SELECT rowid n, message_id, created_at FROM " + P +
+    "messages WHERE thread_id=? AND role IN ('user','assistant') " +
+    (before ? "AND (created_at,rowid)<(?,?) " : "") +
+    "ORDER BY created_at DESC,rowid DESC LIMIT 97").all(tid,...(before ? [boundary.created_at,boundary.n] : []));
+  const read = db.prepare("SELECT m.role, r.status, json_extract(r.payload_json,'$.modelSelection.model') model, " +
+    "json_extract(m.payload_json,'$.createdBy') author, json_extract(m.payload_json,'$.visibility') visibility, " +
+    "json_extract(m.payload_json,'$.sourceThreadId') source, json_extract(m.payload_json,'$.senderThreadId') sender, " +
+    "(json_extract(m.payload_json,'$.scheduledTaskId') IS NOT NULL OR json_extract(m.payload_json,'$.idleCompaction') IS NOT NULL) automatic, " +
+    "substr(json_extract(m.payload_json,'$.text'),1,20001) text FROM " + P + "messages m LEFT JOIN " + P +
+    "runs r ON r.thread_id=m.thread_id AND r.run_id=m.run_id " +
+    "WHERE m.thread_id=? AND m.rowid=? AND r.status IS NOT 'rolled_back'");
+  const messages = [];
+  let size = 0, index = 0;
+  for (; index < Math.min(ids.length,96); index++) {
+    const row = ids[index], data = read.get(tid,row.n);
+    const message = data && visible({...row,...data},session,key);
+    if (!message) continue;
+    if (messages.length === SIZE || size + message.text.length > MAX_PAGE) break;
+    messages.push(message);
+    size += message.text.length;
+  }
+  return { key, messages:messages.reverse(), before:index < ids.length ? cursor(key,ids[index-1]) : null };
+}
