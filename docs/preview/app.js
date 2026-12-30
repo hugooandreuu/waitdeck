@@ -321,7 +321,9 @@
   const waitStart = (s, r) => ms(r.since ?? s.since ?? s.lastActivityAt);
   const startOf = (x) => (x.b === "waiting" ? waitStart(x.s, x.r) : ms(x.s.since ?? x.s.lastActivityAt));
 
+  const filtered = () => !!(S.project || S.agent || S.map.scope || str(S.q).trim());
   const inScope = (s) => (!S.project || s.project === S.project) && (!S.agent || s.harness === S.agent) && matches(s, S.q, appName(s.harness));
+  const editorIds = list => new Set(list.flatMap(({s}) => [s.id, ...s.children.map(c => c.id)]));
   function view() {
     const all = arr(S.data?.sessions).filter((s) => s && s.id != null).map((raw) => {
       const s = normalise(raw), r = reading(s, S.hand), b = bucket(s, r);
@@ -359,13 +361,13 @@
       h("div.tabs", { role: "group", "aria-label": T.filterBy }, tabs.map(([id, c, label]) =>
         button("filter", { "data-v": id, "aria-pressed": String(S.filter === id), k: id }, h("b", null, c), typeof label === "function" ? label(c) : label))),
       button("filters", { class: "only-narrow fold", "aria-expanded": String(S.filters) },
-        WaitdeckGuide.words(S.lang).filter, (S.q || S.agent || S.project) && " •"),
+        WaitdeckGuide.words(S.lang).filter, filtered() && " •"),
       h("div.find", { class: S.filters ? "expanded" : "" },
         h("input", { type: "search", id: "q", "data-act": "search", placeholder: T.search, "aria-label": T.search, "aria-keyshortcuts": "/", autocomplete: "off", spellcheck: "false", value: S.q }),
         (projects.length > 1 || S.project) && select("project", T.project, T.allProjects, projects.map((p) => [p, p]), S.project),
         (agents.length > 1 || S.agent) && select("agent", T.agent, T.allAgents, agents.map((a) => [a, appName(a)]), S.agent),
         languages()),
-      (S.q || S.agent || S.project || S.map.scope) && h("div.scope", { k: "scope" },
+      filtered() && h("div.scope", { k: "scope" },
         h("span", { role: "status" }, [v.label || S.project, S.agent && appName(S.agent), str(S.q).trim(), T.destinations(v.near.length)].filter(Boolean).join(" · ")),
         button("clear", null, T.clearFilters, " ×")));
   }
@@ -432,7 +434,7 @@
     const e = a.evidence ?? {}, one = findAny(a.sessionIds?.[0]), app = appName(one?.harness ?? String(a.sessionIds?.[0] ?? "").split(":")[0]);
     const reset = Number.isFinite(ms(e.resetsAt)) ? T.resetsAt(clock(e.resetsAt), dur(ms(e.resetsAt) - now(), T)) : "";
     // The total for other long waits covers all projects. Omit it when the inbox is filtered.
-    const others = a.code === "waiting_long" && (S.project || S.agent || S.q) ? 0 : e.others ?? a.others ?? 0;
+    const others = a.code === "waiting_long" && filtered() ? 0 : e.others ?? a.others ?? 0;
     return T.adv[a.code]?.({ ...e, app, reset, file: baseName(e.path), wait: dur((e.minutes ?? 0) * MIN, T), others });
   }
   function findAny(id) {
@@ -448,13 +450,14 @@
   }
   function collisionRow(a, text, scope) {
     const e = a.evidence ?? {}, file = baseName(e.path), ats = arr(e.at);
-    const scoped = Boolean(S.project || S.agent || str(S.q).trim());
+    const scoped = filtered();
+    if (!scope && scoped) scope = editorIds(view().near);
     const items = [];
     let outside = 0;
     arr(a.sessionIds).forEach((id, i) => {
       const editor = findAny(id), root = editor?.parent ? sessionOf(editor.parent) : editor;
       const at = ats[i], edited = Number.isFinite(ms(at)) ? T.editedAgo(ago(at)) : "";
-      if (root && (scope ? scope.has(id) : !scoped || inScope(normalise(root)))) {
+      if (root && (!scope || scope.has(id))) {
         const rootTitle = normalise(root).title, name = str(editor.title).trim();
         const label = editor.parent && name && name !== rootTitle ? `${name} · ${rootTitle}` : rootTitle;
         const harness = editor.harness ?? root.harness;
@@ -494,7 +497,7 @@
   }
   function adviceList(v) {
     const list = v.near;
-    const near = new Set(list.flatMap((x) => [x.s.id, ...x.s.children.map((c) => c.id)]));
+    const near = editorIds(list);
     const waiting = new Set(list.filter((x) => x.b === "waiting").map((x) => x.s.id));
     // The longest wait is already on the sign and in the cards, so it goes last; and it goes away if you marked it as done.
     const L = arr(S.data?.advice).filter((a) => a && T.adv[a.code]
@@ -707,7 +710,10 @@
       live.textContent = T.round.copyFailed;
     }
   }
-  const canReply = (s) => S.data?.terminalId !== s.id && !receiptOf(s) && !s.stopped && !s.pendingSteer && !s.queueHeld && !(s.queued && S.attempts[s.id]?.doubt) && (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
+  // A helper can start waiting without changing the parent's revision.
+  const requestPending = s => arr(s.children).some(c => BLOCKED.has(c.state)) ||
+    (inExplorer() && (BLOCKED.has(s.state) || ["permission","input"].includes(s.urgency?.code)));
+  const canReply = (s) => !requestPending(s) && S.data?.terminalId !== s.id && !receiptOf(s) && !s.stopped && !s.pendingSteer && !s.queueHeld && !(s.queued && S.attempts[s.id]?.doubt) && (demoMode() || !!S.data?.repliesEnabled) && !!s.reply && s.reply !== "none";
   const native = (s) => !liveMode && (s?.harness === "claude" || s?.harness === "codex");
   const checkResume = (s, prompt = T.resumeHere) => !native(s) || globalThis.confirm([prompt, "", appName(s.harness), s.cwd, s.nativeId, s.title].join("\n"));
   const cliHint = (s) => native(s) && !demoMode() ? T.cli[s.resumeBlock] ?? (canReply(s) ? T.cli.limited : "") : "";
@@ -738,7 +744,7 @@
     if (S.data.terminalId === s.id) return terminalStatus();
     // A try in doubt, from here or from a round, takes the place of the draft until it is settled.
     const own = str(S.drafts.get(s.id)), t = S.attempts[s.id], text = t?.doubt ? t.text : own, busy = S.sending.has(s.id), doubt = !busy && doubtOf(s.id), note = S.notes.get(s.id);
-    if (inExplorer() && r.blocked && !busy && !doubt && !needsCheck(s)) {
+    if (requestPending(s) && !busy && !doubt && !needsCheck(s)) {
       return h("div.where.map-blocked", {k: "request", role:"status"},
         h("p", null, [app, r.quote && s.children.some(c => c.title === r.quote) && r.quote, reason(r, s)].filter(Boolean).join(" · ")),
         h("p", null, T.explorer.checkInApp),
@@ -785,7 +791,7 @@
   // Missing threads have no destination. No form, action, thread identifier or automatic clipboard access.
   function missingDrafts(v) {
     S.missing = null;
-    if (memoryOnly || demoMode() || S.q || S.agent || S.project || S.filter !== "all") return null;
+    if (memoryOnly || demoMode() || filtered() || S.filter !== "all") return null;
     const present = new Set(v.all.map(x => x.s.id)), enabled = new Set(arr(S.data.adapters).map(a => a.id));
     const ids = new Set([...S.drafts.keys(), ...Object.keys(S.said), ...Object.keys(S.attempts)]);
     const rows = [];
@@ -970,7 +976,7 @@
   function changed(e) {
     const x = liveOf(e), s = x?.s;
     if (!s || x.b === "closed") return "gone";
-    if (receiptOf(s)) return "moved";
+    if (receiptOf(s) || requestPending(s)) return "moved";
     if (sigOf(s) === e.sig) return null;
     return s.state === "working" ? "working" : s.asks.length ? "new" : "moved";
   }
@@ -1025,13 +1031,14 @@
   const isDirect = (e) => !!e && (e.all ?? e.asks).length === 1 && record(e).text == null && !doubtIn(e) && !onlyTold(e);
   const here = () => { const R = S.round, e = R?.queue[R.at]; return { R, e, ask: e?.asks[R.pos] }; };
 
+  const roundQueue = (v, first) => inExplorer() ? browseQueue(v, first).filter(x => !S.map.focus || x.s.id === S.map.focus)
+    : pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
   function startRound(first) {
     if (inExplorer() && S.map.focus) first = S.map.focus;
     const v = view(), again = v.near.find((x) => x.s.id === first)?.s;
     // Answering again a turn that was copied in full is asked for by hand: everything in it opens once more.
     if (again && handled(again) === "copied") for (const a of Object.values(recordOf(again).a)) delete a.used;
-    const list = inExplorer() ? browseQueue(v, first).filter(x => !S.map.focus || x.s.id === S.map.focus)
-      : pending(v, first).filter(x => !liveMode || x.s.id === L.selected);
+    const list = roundQueue(v, first);
     if (inExplorer() && first && list[0]?.s.id !== first) return;
     if (!list.length) return;
     for (const { s } of list) {
@@ -1272,7 +1279,7 @@
   }
   function resync() {
     const { R, e } = here(), x = liveOf(e);
-    if (R.busy || !x?.s.asks.length) return;
+    if (R.busy || !x?.s.asks.length || requestPending(x.s)) return;
     const fresh = (R.queue[R.at] = strip(x));
     record(fresh); keepSaid(); goTo(R.at, resumeAt(fresh));
   }
@@ -1522,7 +1529,7 @@
 
   function roundEnd() {
     const { R } = here(), many = (...hows) => R.queue.filter((e) => hows.includes(e.how)).length;
-    const skipped = R.queue.filter((e) => e.how !== "gone").flatMap((e) => e.asks.filter((ask) => !answered(e, ask))).length, open = countAsks(pending(view()));
+    const skipped = R.queue.filter((e) => e.how !== "gone").flatMap((e) => e.asks.filter((ask) => !answered(e, ask))).length, open = countAsks(roundQueue(view()));
     const parts = [[many("sent"), T.round.nSent], [many("queued"), (n) => T.round.how.queued + " (" + n + ")"], [many("demo"), T.round.nDemo], [many("copied"), T.round.nCopied], [many("left"), T.round.nLeft], [skipped, T.round.nSkipped], [many("gone"), T.round.nGone]].filter(([n]) => n).map(([n, f]) => f(n));
     return h("section.over", { k: "over" }, h("h2", { id: "rq", tabindex: "-1" }, T.round.over), h("p", null, parts.length ? `${cap(parts.join(", "))}.` : "", many("demo") > 0 && ` ${T.round.demoSent}`),
       h("ol.pile", null, R.queue.map((e) => h("li", { k: e.id, class: `was-${e.how}` }, h("span.stub", null, e.how === "sending" ? T.sending : e.how === "unknown" ? T.unknown : T.round.how[e.how] ?? ""), h("b", null, e.title),
@@ -1856,11 +1863,11 @@
         lessonAvailable() && button("lesson", { class: "lesson-start", "data-v": "start" }, T.firstTask.name),
         (!demo || demo.practice) && h("a", { href: "map.html" }, T.practice.mapLink));
       if (v.all.length && !S.layout) S.layout = S.data.firstSteps || v.all.length > 4 || v.all.some(x => x.s.nav) ? "map" : "list";
-      const map = (v.all.length || S.map.focus) && inExplorer() && WaitdeckExplorer.draw(v, {
+      const map = (v.all.length || S.map.focus || filtered()) && inExplorer() && WaitdeckExplorer.draw(v, {
         S, T, h, button, appName, mode, languages, pending: browseQueue, turnNotice, nextPrompt, reason, ago,
         attention, canPrepare, helperStatus, card: x => card(x, span), roundLabel, uncertain, briefText, limit: MAX_REPLY,
       });
-      const parts = [demoBar, unsaved(), trouble(), map ? map.head : v.all.length > 0 && header(v), adapterErrors(), missingDrafts(v)];
+      const parts = [demoBar, unsaved(), trouble(), map ? map.head : (v.all.length > 0 || filtered()) && header(v), adapterErrors(), missingDrafts(v)];
       if (S.missing !== S.recovery) S.recovery = null;
       if (map) parts.push(map.body);
       else if (!v.all.length) parts.push(empty());
@@ -2556,7 +2563,10 @@
     const t = ev.target, area = t.nodeName === "TEXTAREA", id = t.closest?.(".card")?.dataset.id;
     if (area) {
       if (t.dataset.act === "mapSample") return;
-      if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); if (!ev.repeat) send(id); } // holding Enter does not send twice
+      if (ev.key === "Enter" && !ev.shiftKey && t.dataset.act === "draft" && !t.hasAttribute("readonly")) {
+        ev.preventDefault();
+        if (!ev.repeat) send(id);
+      }
       else if (ev.key === "Escape") headOf(id)?.focus({ preventScroll: true }); // first out of the box, then closes the card
       return;
     }

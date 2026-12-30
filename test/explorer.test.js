@@ -281,3 +281,96 @@ test("a local brief survives a change in available threads, and editing, Enter a
   assert.equal(p.find(".reply textarea").value, msg);
   assert.deepEqual(p.sent(), []);
 });
+
+test("a folder limits cross-thread file notices even in a card and in the classic inbox", async () => {
+  const edits = [{path:"/fixture/code/poster.js", at:ago(2), added:1, removed:1}];
+  const w = await start([{...root, edits}, {...third, edits, state:"working", lastText:""}, newest]), {p} = w;
+  const folder = w.state().sessions.find(s => s.id === root.id).nav.folderKey;
+  assert.ok(p.press("mapFolder", folder));
+  assert.ok(p.press("mapOpen", root.id));
+  const check = () => {
+    const notice = p.find(".advice li.collision");
+    assert.match(notice.textContent, /poster\.js/);
+    assert.doesNotMatch(notice.textContent, /Leaflet/);
+    assert.ok(notice.querySelector(".ed-out"));
+    assert.ok(!p.act("reveal", third.id));
+  };
+  check();
+  p.press("mapBack");
+  p.press("layout", "list");
+  check();
+  p.press("clear");
+  assert.ok(p.act("reveal", third.id));
+  assert.deepEqual(p.sent(), []);
+});
+
+test("missing drafts cannot be opened inside an unrelated project, but remain recoverable after clearing filters", async () => {
+  const w = await start(), {p} = w;
+  assert.ok(p.press("mapOpen", newest.id));
+  p.type(".reply textarea", "Not for the Press project");
+  p.press("mapBack");
+  p.press("mapProject", w.state().sessions.find(s => s.id === older.id).nav.key);
+  w.rows = common.filter(s => s.id !== newest.id);
+  await p.poll();
+  assert.ok(!p.act("recovery"));
+  p.press("clear");
+  assert.ok(p.press("recovery"));
+  assert.equal(p.find(".recovery textarea").value, "Not for the Press project");
+  assert.deepEqual(p.sent(), []);
+});
+
+const request = {...nested, parentId: newest.id};
+test("Enter on a draft made read-only by a helper's new permission cannot submit it", async () => {
+  const w = await start([newest]), {p} = w;
+  assert.ok(p.press("mapOpen", newest.id));
+  assert.ok(p.type(".reply textarea", "Keep this private"));
+  w.rows.push(request);
+  await p.poll();
+  const note = p.find(".map-blocked textarea");
+  assert.equal(note.value, "Keep this private");
+  assert.ok(note.hasAttribute("readonly"));
+  note.focus();
+  p.key("Enter");
+  await settle();
+  assert.deepEqual(p.sent(), []);
+  w.rows.pop();
+  await p.poll();
+  assert.equal(p.find(".reply textarea").value, "Keep this private");
+  assert.deepEqual(p.sent(), []);
+});
+
+for (const during of ["poll", "final check"]) {
+  test("a new subagent request closes a round for sending at " + during + " even without a new parent turn", async () => {
+    const copies = [], w = await start([newest], {clipboard:async t=>copies.push(t)}), {p} = w;
+    p.press("layout","questions");
+    p.press("round");
+    p.wait(600);
+    assert.ok(p.press("pick", "yes"));
+    w.rows.push({...request, state:"waiting_input"});
+    if (during === "poll") await p.poll();
+    else { assert.ok(p.press("deliver")); await settle(); }
+    assert.deepEqual(p.sent(), []);
+    assert.ok(!p.act("deliver"));
+    assert.ok(!p.act("resync"));
+    assert.deepEqual(copies, []);
+    assert.ok(p.press("copy"));
+    await settle();
+    assert.deepEqual(copies, ["Sí"]);
+    assert.deepEqual(p.sent(), []);
+  });
+}
+
+test("after answering a focused thread the summary cannot restart it to answer other threads", async () => {
+  const copies = [], w = await start(common, {clipboard:async t=>copies.push(t)}), {p} = w;
+  w.write = false; await p.poll();
+  p.press("mapOpen", newest.id);
+  p.press("round", newest.id);
+  p.wait(600);
+  assert.ok(p.press("pick", "yes"));
+  assert.ok(p.press("deliver"));
+  await settle();
+  assert.deepEqual(copies, ["Sí"]);
+  assert.ok(p.find(".over"));
+  assert.ok(!p.act("round"));
+  assert.deepEqual(p.sent(), []);
+});
