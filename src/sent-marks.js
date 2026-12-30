@@ -42,7 +42,7 @@ function sharedMark(session) {
   // cosmetic edit can change the UI revision without opening a new turn.
   const turn = ordinary && session.moment != null
     ? ["reply", place?.lastRun, session.moment]
-    : place?.lastRun ?? revisionOf(session);
+    : place?.lastRun ?? revisionOf({...session,place:undefined}); // preserve old claims without a run
   return hash(nativeId, turn);
 }
 
@@ -105,7 +105,7 @@ export function claimSending(env, session, looked, seen = {}) {
   // A renamed CLI chat still has the same turn UUID.
   const [mark, ...legacy] = session.harness !== "t3" && moment?.turnId ? cliMarks(session) : [sharedMark(session)];
   // The old file had another stand-in for a turn without a run: the map's revision, which counts the next account too.
-  const older = place?.lastRun ? mark : hash(id, revisionOf({ ...session, moment: [moment, place?.nextAccount ?? null] }));
+  const older = place?.lastRun ? mark : hash(id, revisionOf({ ...session, place:undefined, moment: [moment, place?.nextAccount ?? null] }));
   if (oldMarks(env).some((m) => m === mark || m === older)) return null;
   const folder = join(env.home, ".waitdeck", "map-sent");
   mkdirSync(folder, { recursive: true, mode: 0o700 });

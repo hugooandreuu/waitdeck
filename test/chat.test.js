@@ -1,7 +1,7 @@
 // An invented local T3 projection. No client, account or real history.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readdirSync, writeFileSync, mkdtempSync } from "node:fs";
+import { readdirSync, writeFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,11 @@ async function fixture(t, options = {}) {
   const box = {home:mkdtempSync(join(tmpdir(),"wd-chat-"))}, { db, insert, folder } = database(box);
   const env = { home:box.home, platform:process.platform, now:() => time + 300_000,
     run:() => assert.fail("reading a chat must never invoke a command") };
+  if (options.allowReplies) {
+    const bin=join(box.home,".t3","bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin,env.platform==="win32"?"t3.cmd":"t3"),"");
+  }
   db.exec("PRAGMA journal_mode = DELETE");
   insert("projection_projects", "p", "Estudio", "/home/studio");
   insert("projection_projects", "z", "Estudio", "/home/another");
@@ -47,7 +52,7 @@ async function fixture(t, options = {}) {
   const chat = (key, before, extra={}) => fetch(url+"api/chat",{headers:{...auth,"X-Waitdeck-Chat":key,
     ...(before && {"X-Waitdeck-Before":before}),...extra}});
   const root = async () => (await get()).sessions.find(s=>s.id==="t3:"+main);
-  return {get,chat,root,msg,thread,db,folder,insert,box,url,env};
+  return {get,chat,root,msg,thread,db,folder,insert,box,url,env,auth};
 }
 
 test("chat preserves short replies, multiple assistant messages, a model change and a pending message in order", async t => {
@@ -172,4 +177,75 @@ test("no history endpoint in a demo, snapshot or a server without a chat adapter
     assert.ok(!s.sessions.some(x=>x.chatKey || x.children.some(c=>c.chatKey)));
     assert.equal((await chat("a".repeat(24))).status,404);
   }
+});
+
+test("a hidden assistant continuation never supplies the inbox with another question",async t=>{
+  const {root,chat,msg}=await fixture(t,{allowReplies:true});
+  msg(main,"first",0,"user","Prueba");
+  msg(main,"shown",1,"assistant","Should I send the preview today?");
+  msg(main,"foreign",2,"assistant","Should I delete all the photos?",{visibility:"inherited"});
+  const s=await root(), page=await (await chat(s.chatKey)).json();
+  assert.equal(page.messages.at(-1).text,"Should I send the preview today?");
+  assert.doesNotMatch(JSON.stringify(s),/delete all/);
+  assert.deepEqual(s.asks,[]);
+  assert.equal(s.reply,"none");
+});
+
+test("attachment markers and context blocks do not contribute names or swallow human text",async t=>{
+  const {root,chat,msg}=await fixture(t);
+  msg(main,"first",1,"user","Hello\n# AGENTS.md instructions for the project\n<INSTRUCTIONS>internal</INSTRUCTIONS>");
+  msg(main,"next",2,"user",'<environment_context>omit</environment_context>\n<scheduled-task name="internal">hidden</scheduled-task>');
+  msg(main,"embedded",2,"user",'<environment_context>omit</environment_context><scheduled-task name="private">body</scheduled-task>');
+  msg(main,"last",3,"user",'[Attached image "internal.png" is saved at: file]\nPlease review it.');
+  const s=await root(), page=await (await chat(s.chatKey)).json();
+  assert.deepEqual(page.messages.map(m=>m.text),["Hello","Please review it."]);
+  assert.doesNotMatch(JSON.stringify(s),/internal/);
+});
+
+test("same turn under another project invalidates the reply revision even before polling",async t=>{
+  let sends=0;
+  const {root,get,db,msg,url,auth,env}=await fixture(t,{adapters:[{...t3,send:async()=>{sends++;return {result:"delivered"}}}],allowReplies:true});
+  msg(main,"first",1,"user","Cartel");
+  msg(main,"ask",2,"assistant","Should I send the preview today?");
+  const s=await root(), run=(await get()).run;
+  assert.equal(s.reply,"now");
+  db.prepare("UPDATE "+P+"threads SET project_id='z' WHERE thread_id=?").run(main);
+  const post=()=>fetch(url+"api/send",{method:"POST",headers:{...auth,Origin:new URL(url).origin,"Content-Type":"application/json"},
+    body:JSON.stringify({id:s.id,rev:s.rev,text:"Yes",run,attempt:"fake-click-1234"})});
+  const result=await post();
+  assert.equal(result.status,409);
+  assert.equal(sends,0);
+  env.now=()=>time+400_000;
+  const moved=await root();
+  assert.notEqual(moved.rev,s.rev);
+  assert.notEqual(moved.chatKey,s.chatKey);
+  assert.equal((await post()).status,409);
+  assert.equal(sends,0);
+});
+
+test("the history reader and the inbox agree on T3's payload-only project",async t=>{
+  const {root,chat,db,msg}=await fixture(t);
+  const move=db.prepare("UPDATE "+P+"threads SET project_id=NULL,payload_json=json_set(payload_json,'$.projectId',?) WHERE thread_id=?");
+  move.run("p",main);
+  move.run("z",child);
+  msg(main,"first",1,"user","Prueba");
+  const s=await root();
+  assert.ok(s.chatKey);
+  const page=await chat(s.chatKey);
+  assert.equal(page.status,200);
+  assert.deepEqual((await page.json()).messages.map(m=>m.text),["Prueba"]);
+  assert.ok(!s.children[0]?.chatKey);
+  db.prepare("UPDATE projection_projects SET workspace_root='/other' WHERE project_id='p'").run();
+  assert.equal((await chat(s.chatKey)).status,409);
+});
+
+test("contradictory project identifiers never enable a new chat or quick reply",async t=>{
+  const {root,get,db,msg}=await fixture(t,{allowReplies:true});
+  db.prepare("UPDATE "+P+"threads SET payload_json=? WHERE thread_id=?").run('{"projectId":"z"}',main);
+  msg(main,"first",1,"user","Prueba");
+  msg(main,"ask",2,"assistant","Should I send the preview today?");
+  const s=await root();
+  assert.equal((await get()).sessions.find(x=>x.id==="t3:"+other).reply,"now");
+  assert.ok(!s.chatKey);
+  assert.equal(s.reply,"none");
 });

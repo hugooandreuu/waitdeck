@@ -10,7 +10,7 @@ const SIZE = 32, MAX_TEXT = 20_000, MAX_PAGE = 80_000;
 // Bind a read to the same environment, checkout, project, thread and lineage.
 // Renames and incoming messages are not changes of destination.
 export function chatStamp(row, p, environment, root) {
-  if (!row.thread_id || (p.projectId && row.project_id && p.projectId !== row.project_id) ||
+  if (!row.thread_id || (p.projectId != null && row.project_id != null && p.projectId !== row.project_id) ||
       ["side_chat","side"].includes(p.lineage?.relationshipToParent)) return null;
   return digest(environment, row.thread_id, row.created_at, row.project_id, p.projectId,
     p.group?.id, p.worktreePath || root, p.branch, p.lineage?.relationshipToParent, p.lineage?.parentThreadId);
@@ -28,11 +28,19 @@ export function registerChats(state, sessions) {
       if (entry.linked) continue;
       const chain = [], seen = new Set();
       for (let s = byId.get(entry.id); s?.place?.chatStamp && !seen.has(s.id); s = byId.get(s.parentId)) {
-        if (s.place.projectId !== owner.place.projectId || s.place.environmentId !== owner.place.environmentId) break;
+        if (s.place.chatProject !== owner.place.chatProject || s.place.environmentId !== owner.place.environmentId) break;
         seen.add(s.id);
         chain.push(s);
         if (s !== owner) continue;
-        entry.chatKey = digest(state.run, chain.map(v => v.place.chatStamp));
+        const scope = chain.map(v => v.place.chatStamp);
+        entry.chatKey = digest(state.run, scope);
+        if (entry === root) {
+          // Stable across restarts. The tab can keep drafts for the same
+          // destination without persisting an access key or a directory name.
+          entry.chatScope = digest("draft",scope);
+          const last = owner.place.chatLast;
+          if (last) entry.chatLast = digest(entry.chatKey,last.message_id,last.n);
+        }
         sources.set(entry.chatKey,chain);
         break;
       }
@@ -41,21 +49,37 @@ export function registerChats(state, sessions) {
   return sources;
 }
 
-function visible(row, session, key) {
-  if (row.visibility && row.visibility !== "local" || row.source && row.source !== session.nativeId ||
+// Both the summary and the conversation must apply the same visibility
+// rules. An excluded continuation is never a question for the person.
+export const chatFields =
+  "json_extract(m.payload_json,'$.createdBy') author, json_extract(m.payload_json,'$.visibility') visibility, " +
+  "json_extract(m.payload_json,'$.sourceThreadId') source, json_extract(m.payload_json,'$.senderThreadId') sender, " +
+  "(json_extract(m.payload_json,'$.scheduledTaskId') IS NOT NULL OR json_extract(m.payload_json,'$.idleCompaction') IS NOT NULL) automatic, " +
+  "substr(json_extract(m.payload_json,'$.text'),1,20001) text ";
+
+export function chatMessage(row, tid, parent) {
+  if (row.visibility && row.visibility !== "local" || row.source && row.source !== tid ||
       row.author === "system" || row.automatic || typeof row.text !== "string") return null;
   let role = row.role, text = row.text;
   if (role === "user") {
-    if (row.author === "agent" && row.sender && session.parentId === "t3:" + row.sender) role = "task";
+    if (row.author === "agent" && row.sender && parent === "t3:" + row.sender) role = "task";
     else if (row.sender || (row.author && row.author !== "user")) return null;
-    if (/^\s*<scheduled-task\b/i.test(text)) return null;
-    text = requestText(text);
+    if (/(?:^|\n)[ \t]*<scheduled-task\b/i.test(text)) return null;
+    text = requestText(text.replace(/^[ \t]*\[Attached (?:image|file) "[^\n]*" is saved at:[^\n]*\][ \t]*\r?\n?/gmi,""),
+      {hideScheduled:true});
     // Attached context is carried next to the prompt, not written by the person.
-    const extra = text.search(/(?:^|\n)[ \t]*(?:<(?:t3_context|environment_context|system-reminder|scheduled-task)\b|\[Attached (?:image|file) ".*" is saved at:)/i);
+    const extra = text.search(/(?:^|\n)[ \t]*(?:<(?:t3_context|environment_context|system-reminder|instructions|user_instructions)\b|# AGENTS\.md instructions|\[Attached (?:image|file) ")/i);
     if (extra >= 0) text = text.slice(0,extra).trimEnd();
     if (/^(?:Context handoff \(|\[T3 Code:|<scheduled-task\b|# AGENTS\.md instructions|\/compact(?:\s|$))/i.test(text)) return null;
   } else if (row.sender || (row.author && row.author !== "agent") || row.status === "queued") return null;
   if (!text.trim()) return null;
+  return {role,text};
+}
+
+function visible(row, session, key) {
+  const message = chatMessage(row,session.nativeId,session.parentId);
+  if (!message) return null;
+  const {role,text} = message;
   const model = role === "assistant" && typeof row.model === "string" && row.model.length < 160 && modelName(row.model);
   return { id:digest(key,row.message_id,row.n), role, at:iso(row.created_at), text:cut(text,MAX_TEXT),
     ...(model && {model}), ...(text.length > MAX_TEXT && {cut:true}), ...(row.status === "queued" && {queued:true}) };
@@ -65,7 +89,8 @@ const cursor = (key,row) => row.n + "." + digest(key, row.n, row.message_id, row
 
 export function readChatPage(db, environment, chain, key, before) {
   const check = db.prepare("SELECT t.thread_id,t.project_id,t.created_at,t.payload_json,p.workspace_root FROM " +
-    P + "threads t LEFT JOIN projection_projects p ON p.project_id=t.project_id WHERE t.thread_id=? AND t.deleted_at IS NULL");
+    P + "threads t LEFT JOIN projection_projects p ON p.project_id=coalesce(t.project_id,json_extract(t.payload_json,'$.projectId')) " +
+    "WHERE t.thread_id=? AND t.deleted_at IS NULL");
   for (const s of chain) {
     const row = check.get(s.nativeId);
     if (!row || chatStamp(row,JSON.parse(row.payload_json),environment,row.workspace_root) !== s.place.chatStamp) return null;
@@ -84,10 +109,7 @@ export function readChatPage(db, environment, chain, key, before) {
     (before ? "AND (created_at,rowid)<(?,?) " : "") +
     "ORDER BY created_at DESC,rowid DESC LIMIT 97").all(tid,...(before ? [boundary.created_at,boundary.n] : []));
   const read = db.prepare("SELECT m.role, r.status, json_extract(r.payload_json,'$.modelSelection.model') model, " +
-    "json_extract(m.payload_json,'$.createdBy') author, json_extract(m.payload_json,'$.visibility') visibility, " +
-    "json_extract(m.payload_json,'$.sourceThreadId') source, json_extract(m.payload_json,'$.senderThreadId') sender, " +
-    "(json_extract(m.payload_json,'$.scheduledTaskId') IS NOT NULL OR json_extract(m.payload_json,'$.idleCompaction') IS NOT NULL) automatic, " +
-    "substr(json_extract(m.payload_json,'$.text'),1,20001) text FROM " + P + "messages m LEFT JOIN " + P +
+    chatFields + "FROM " + P + "messages m LEFT JOIN " + P +
     "runs r ON r.thread_id=m.thread_id AND r.run_id=m.run_id " +
     "WHERE m.thread_id=? AND m.rowid=? AND r.status IS NOT 'rolled_back'");
   const messages = [];

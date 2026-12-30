@@ -4,7 +4,7 @@ import { delimiter, dirname, join, posix, win32 } from "node:path";
 import { clean } from "../core/urgency.js";
 import { reviewModel } from "../core/observed.js";
 import { change, report } from "../core/trace.js";
-import { chatStamp, readChatPage } from "./t3-chat.js";
+import { chatFields, chatMessage, chatStamp, readChatPage } from "./t3-chat.js";
 import { adapterError, atRest, cleanToolName, cut, MAX_ANSWER, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
   requestText, run, session, UUID } from "./util.js";
 
@@ -122,8 +122,8 @@ function statements(db) {
     runs: db.prepare("SELECT run_id, status, requested_at, completed_at, json_extract(payload_json, '$.providerInstanceId') instance, json_extract(payload_json, '$.userMessageId') message_id, " +
       "json_extract(payload_json, '$.modelSelection.model') model, json_extract(payload_json, '$.modelSelection.instanceId') selected, " +
       "json_extract(payload_json, '$.startedAt') started_at, json_extract(payload_json, '$.queueHeld') queue_held FROM " + P + "runs WHERE thread_id = ? ORDER BY ordinal"),
-    messages: db.prepare("SELECT message_id, run_id, role, created_at, json_extract(payload_json, '$.createdBy') author, " +
-      "substr(json_extract(payload_json, '$.text'), 1, 20001) text FROM " + P + "messages WHERE thread_id = ? ORDER BY created_at"),
+    messages: db.prepare("SELECT m.rowid n, message_id, run_id, role, created_at, " +
+      chatFields + "FROM " + P + "messages m WHERE thread_id = ? ORDER BY created_at,m.rowid"),
     whole: db.prepare("SELECT json_extract(payload_json, '$.text') text FROM " + P + "messages WHERE thread_id = ? AND message_id = ?"),
     reference: db.prepare("SELECT 1 FROM " + P + "messages WHERE thread_id = ? AND role = 'user' " +
       "AND instr(substr(json_extract(payload_json, '$.text'), 1, 20001), 'WD1-') LIMIT 1"),
@@ -195,7 +195,9 @@ function unchangedEvidence(old, q, tid) {
 function readThread(row, p, project, group, { runs, signals, waiting, activeSubs, silent, gone }, queries, environment, canReply, memo = {}) {
   const tid = row.thread_id;
   const messages = new Map(), answers = new Map(), requestsByRun = new Map();
+  const parentId = p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null;
   const undone = new Set(runs.filter((entry) => entry.status === "rolled_back").map((entry) => entry.run_id));
+  const queuedRuns = new Set(runs.filter(entry => entry.status === "queued").map(entry => entry.run_id));
   const said = [];
   let lastMessageAt = null;
   for (const message of queries.messages.iterate(tid)) {
@@ -205,6 +207,12 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
       if (message.run_id) requestsByRun.set(message.run_id, requestsByRun.has(message.run_id) ? null : message.message_id);
     }
     if (message.role === "assistant" && message.text) {
+      if (queuedRuns.has(message.run_id) || !chatMessage(message,tid,parentId)) {
+        // Keep the boundary. Falling back to the previous assistant message
+        // would put a quick reply under a different question.
+        message.text = "";
+        message.hidden = true;
+      }
       said.push(message);
       lastMessageAt = iso(message.created_at);
       answers.set(message.run_id, message);
@@ -219,7 +227,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     if (entry.status === "queued" || undone.has(entry.run_id) || handedOver(entry, i, runs)) continue;
     latest = entry;
     const message = messages.get(entry.message_id);
-    const asked = cleanRequest(message?.text);
+    const asked = message ? clean(chatMessage(message,tid,parentId)?.text ?? "") : "";
     if (!turns.length || (message?.author === "user" && separateTurn(asked))) {
       turns.push({ asked: cut(asked || row.title, 1500), startedAt: iso(entry.requested_at) ?? createdAt, answer: "" });
     }
@@ -324,6 +332,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
   const recovery = p.limitRecovery;
   const stateReason = state === "error" ? errorReason(latest.status, failure, answers.get(latest.run_id)?.text ?? "") : null;
   if (stateReason === "quota" && failure !== "usage_limit") note(account.get(latest.run_id), { cutAt: iso(latest.completed_at), resetAt: null }); // only its words told it
+  const stamp = chatStamp(row,p,environment,project?.workspace_root);
   return session("t3", tid, {
     title: row.title || "Untitled", project: group, cwd, branch: p.branch || null,
     createdAt, lastActivityAt, since: since ?? lastActivityAt, state, lastText: cut(long ?? lastText, MAX_ANSWER), moment,
@@ -331,16 +340,17 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     model: modelName(p.modelSelection?.model),
     modelId: p.modelSelection?.model, reviewModelId, hasEdits: writers.size > 0,
     effort: p.modelSelection?.options?.reasoningEffort ?? p.modelSelection?.options?.effort ?? p.modelSelection?.options?.thought_level,
-    parentId: p.lineage?.relationshipToParent === "subagent" && p.lineage.parentThreadId ? "t3:" + p.lineage.parentThreadId : null,
+    parentId,
     openUrl: environment ? "t3code://threads/" + encodeURIComponent(environment) + "/" + encodeURIComponent(tid) : null,
     closed, queued, queueHeld, stopped, pendingSteer,
-    reply: canReply && !closed && !paused && p.lineage?.relationshipToParent !== "subagent" && replyId(tid)
+    reply: canReply && stamp && !last?.hidden && !closed && !paused && p.lineage?.relationshipToParent !== "subagent" && replyId(tid)
       ? (working || waiting ? "queued" : "now") : "none",
     turns: recentTurns, activity: state === "working" ? (latestItem ? activityFor(latestItem) : { code: "starting", detail: null }) : null,
     counts, tasks, edits, editLog, reports, compactions,
     // The inbox derives navigation and an active count, never the whole place.
     place: {
-      chatStamp: chatStamp(row,p,environment,project?.workspace_root),
+      chatStamp: stamp, chatProject: row.project_id ?? p.projectId ?? null,
+      chatLast: last && !overtaken && !last.hidden ? {message_id:last.message_id,n:last.n} : null,
       activeHelpers: !silent && !closed ? activeSubs.n : 0,
       environmentId: environment || null, projectId: row.project_id ?? null, projectName: project?.title ?? null,
       groupId: p.group?.id ?? null, groupName: p.group?.name ?? null, accounts,

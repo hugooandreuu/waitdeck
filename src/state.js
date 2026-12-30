@@ -17,7 +17,9 @@ const BLOCKED = new Set(["waiting_permission", "waiting_input"]);
 export function revisionOf(s, demo = false) {
   const turn = demo ? null : s.turns?.at(-1)?.startedAt ?? null;
   const text = s.state === "working" ? null : s.lastText;
-  return createHash("sha256").update(JSON.stringify([s.state, Boolean(s.closed), turn, text, s.moment ?? null])).digest("base64url").slice(0, 16);
+  const scope = s.harness === "t3" && s.place?.chatStamp;
+  return createHash("sha256").update(JSON.stringify([s.state, Boolean(s.closed), turn, text, s.moment ?? null,
+    ...(scope ? [scope] : [])])).digest("base64url").slice(0, 16);
 }
 
 /** Topmost ancestor that is in the list. A loop in the data cannot hang it. */
@@ -126,7 +128,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
         ...(activeHelpers > 0 && { activeHelpers }),
         coach: observed(session, advice, now, team),
         ...(trail && { trace: trail }),
-        rev: revisionOf({ ...s, moment }, demo),
+        rev: revisionOf(session, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id, due: own.due } : own,
         asks: readAsks({ ...s, edits }, now), // read before lastText is cut

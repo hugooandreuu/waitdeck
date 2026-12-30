@@ -292,6 +292,10 @@ export function createWaitdeck({ adapters, env, version = "0", token = newToken(
     try { session = await look(shown, idle); }
     catch { return [200, { result: "failed", detail: "send_failed" }]; } // nothing has gone out without that last look
     if (!session) return [404, { error: "unknown_session" }];
+    if (shown.place?.chatStamp !== session.place?.chatStamp) {
+      if (cache) cache.at = -Infinity;
+      return [409, {error:"changed", detail:"not_sent"}];
+    }
     if (idle && (session.id !== id || session.parentId || session.closed || session.state !== "done" ||
       session.queued || session.place?.activeHelpers || session.reply !== "now")) {
       if (cache) cache.at = -Infinity;
