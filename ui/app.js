@@ -283,7 +283,7 @@
     showClosed: false, allAdvice: false, muted: store.get("muted", {}), hand: store.get("hand", {}),
   };
   // Kept together: a draft without its moment would pass for one written to whatever the session says now.
-  for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text) {
+  for (const [id, d] of Object.entries(temp.read("drafts"))) if (d?.text || (d?.guided && d.review && d.text === "")) {
     S.drafts.set(id, str(d.text)); S.draftRevs[id] = d.rev;
     if (d.guided) S.guided.add(id);
     if (d.guided && d.review) S.review.add(id);
@@ -1371,6 +1371,7 @@
     if (!reviewReady(s) || s.rev !== d.rev || S.data.run !== d.run || !box(s.id) || !text.trim() || text.length > MAX_REPLY) return;
     S.guided.add(s.id);
     S.review.add(s.id);
+    S.draftRevs[s.id] = sigOf(s);
     writeBox(s.id, text);
     render();
     box(s.id)?.focus();
@@ -2024,7 +2025,9 @@
     } else if (!S.drafts.get(id)) {
       S.draftRevs[id] ??= sigOf(sessionOf(id) ?? {});
     }
-    text ? S.drafts.set(id, text) : S.drafts.delete(id);
+    // Keep only an empty marker (never the cut text) through a tab reload.
+    if (text || (editing && S.review.has(id))) S.drafts.set(id, text);
+    else S.drafts.delete(id);
     keepDrafts();
   }
   const sessionOf = (id) => arr(S.data?.sessions).find((x) => x.id === id);
@@ -2107,6 +2110,7 @@
   // same however many times it is asked. A try that cannot be noted down does not go out: a reload would forget it.
   // -> "sent" | "queued" | "token" | "forbidden" | "changed" | "unknown" | "unsupported" | "unkept" | "failed"
   async function post(id, text, rev, round, requireIdle) {
+    S.requests.delete(id); // a subsequent card or round supersedes the earlier notice
     const t = S.attempts[id] ??= { n: crypto.randomUUID(), text, rev, run: S.data?.run ?? null, round, requireIdle, cli: native(sessionOf(id)), over: S.absent.get(id) }, before = t.doubt;
     const settle = (doubt) => { if (!doubt) return forgetAttempt(id), true; t.doubt = doubt; return temp.keep("attempts", S.attempts); };
     if (!settle(before ?? "retry")) {
@@ -2175,7 +2179,6 @@
     if (S.guided.has(id) && !native(s) && !t && !globalThis.confirm([T.round.sendTo(appName(s.harness)), WaitdeckExplorer.path(s, true), "", text].join("\n"))) return;
     if (!checkResume(s)) return;
     const baseline = request && { run: S.data.run, before: new Set(s.children.map(c => c.id)) };
-    S.requests.delete(id);
     S.sending.add(id); S.notes.delete(id); render();
     const got = await post(id, text, rev, undefined, request || undefined), ok = got === "sent" || got === "queued";
     S.sending.delete(id);

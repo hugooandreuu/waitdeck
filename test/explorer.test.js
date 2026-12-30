@@ -288,6 +288,25 @@ test("cut and paste keeps the helper confirmation, even when the empty input eve
   assert.ok(prompts[0].includes(original));
 });
 
+test("reload between cutting and pasting a helper draft keeps confirmation, revision and idle policy", async () => {
+  const session = storage(), prompts = [];
+  const {p} = await start([newest], {session});
+  p.press("layout","agents"); p.press("mapBrief"); p.press("mapPrepare",newest.id);
+  const text = p.find(".reply textarea").value;
+  p.type(".reply textarea", "");
+  const {p:q} = await start([newest], {session, confirm:m => prompts.push(m)>1});
+  q.press("mapOpen",newest.id);
+  assert.equal(q.find(".reply textarea").value, "");
+  q.type(".reply textarea",text);
+  q.submit(".reply"); await settle();
+  assert.equal(q.sent().length,0);
+  assert.equal(prompts.length,1);
+  q.submit(".reply"); await settle();
+  assert.equal(q.sent().length,1);
+  assert.equal(q.sent()[0].requireIdle,true);
+  assert.equal(q.sent()[0].text,text);
+});
+
 test("cutting the request cannot quietly rebase the draft on a different question", async () => {
   const prompts = [], w = await prepareTask(undefined, value => !!prompts.push(value)), {p} = w;
   const original = p.find(".reply textarea").value;
@@ -350,6 +369,21 @@ test("an older request notice does not remain alongside a new unknown delivery",
   assert.equal(p.sent().length, 2);
   assert.ok(!p.find(".agent-receipt"));
   assert.match(p.find(".card").textContent, /comprueba|sabe|confirmar/i);
+});
+
+test("a later uncertain round delivery also retires an older delegation notice", async () => {
+  const reply = {json: {result:"delivered"}}, w = await prepareTask(reply), {p} = w;
+  p.submit(".reply"); await settle();
+  assert.ok(p.find(".agent-receipt"));
+  w.rows[0] = {...newest, lastText:"Should I change the font size?"}; await p.poll();
+  delete reply.json;
+  p.press("layout","questions"); p.press("round"); p.wait(600);
+  p.press("pick","yes"); p.press("deliver"); await settle();
+  assert.equal(p.sent().length, 2);
+  assert.ok(!p.sent()[1].requireIdle);
+  p.press("leave"); p.press("layout","agents"); p.press("mapOpen",newest.id);
+  assert.ok(p.act("cardAbsent"));
+  assert.ok(!p.find(".agent-receipt"));
 });
 
 test("checking an unknown delegation only reads the original receipt, including after a child appears", async () => {

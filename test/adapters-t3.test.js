@@ -535,6 +535,30 @@ test("a helper that asks after the page refresh blocks even simultaneous submiss
   assert.equal(calls[0][2].input, "Yes");
 });
 
+test("a helper's absorbed cancellation cannot hide its running turn at delegation time", async t => {
+  const {env, run, thread, read} = nightly(t);
+  run("parent", 1, "completed");
+  thread(CHILD, {lineage:{relationshipToParent:"subagent",parentThreadId:ROOT}});
+  run("live", 1, "running", {}, CHILD);
+  run("absorbed", 2, "cancelled", {}, CHILD);
+  assert.equal((await t3.read(env, CHILD)).state, "working");
+  assert.equal((await read()).reply, "now");
+  assert.equal((await t3.read(env, ROOT, {requireIdle:true})).reply, "none");
+});
+
+test("a steer still pending in a helper blocks delegation before it has a queued turn", async t => {
+  const {env, run, thread, insert} = nightly(t);
+  run("parent", 1, "completed");
+  thread(CHILD, {lineage:{relationshipToParent:"subagent",parentThreadId:ROOT}});
+  const idle = async () => (await t3.read(env,ROOT,{requireIdle:true})).reply;
+  run("latest", 1, "completed", {}, CHILD);
+  assert.equal(await idle(),"now");
+  insert(P+"turn_items", CHILD, "latest", "user_message", END, '{"status":"pending","inputIntent":"steer"}');
+  assert.equal(await idle(),"none");
+  run("later", 2, "completed", {}, CHILD);
+  assert.equal(await idle(),"now", "old signals do not block later turns");
+});
+
 test("a T3 delegation rechecks idle descendants in the last SQLite snapshot before invoking the CLI", async t => {
   const {env, db, insert, run, thread, read, calls} = nightly(t);
   run("parent", 1, "completed");

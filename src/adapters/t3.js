@@ -119,6 +119,14 @@ function statements(db) {
 const handedOver = (entry, i, runs) => entry.status === "cancelled" && !entry.started_at && Boolean(entry.completed_at) &&
   runs.slice(0, i).some((r) => r.status !== "queued" && (!r.completed_at || iso(r.completed_at) >= iso(entry.completed_at)));
 
+// Keep the final delegation check in step with the displayed thread. A steer
+// can be pending before a queued run even exists.
+function currentSignals(latest, signals) {
+  const has = type => !!latest && signals.some(item => item.run_id === latest.run_id && item.type === type);
+  const stopped = has("run_interrupt_request");
+  return { stopped, pendingSteer: !stopped && has("user_message") };
+}
+
 function readThread(row, p, project, group, { runs, signals, waiting, activeSubs, silent, gone }, queries, environment, canReply) {
   const tid = row.thread_id;
   const messages = new Map(), answers = new Map();
@@ -171,10 +179,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
   const working = !silent && (ACTIVE.has(latest?.status) || activeSubs.n > 0);
   const queue = runs.filter((entry) => entry.status === "queued");
   const queued = queue.length > 0, queueHeld = queue.some((r) => r.queue_held === 1);
-  const hasSignal = (type) => !!latest && signals.some((item) => item.run_id === latest.run_id && item.type === type);
-  const stopped = hasSignal("run_interrupt_request");
-  // T3 may be waiting for a checkpoint before placing an unread steer in its own run.
-  const pendingSteer = !stopped && hasSignal("user_message");
+  const { stopped, pendingSteer } = currentSignals(latest, signals);
   const paused = stopped || pendingSteer || queueHeld || (queued && !working && !waiting);
   const recentTurns = turns.slice(-12), recent = new Set(recentTurns);
   const currentRuns = new Set([...runTurns].filter(([, turn]) => turn === turns.at(-1)).slice(-300).map(([id]) => id));
@@ -285,13 +290,15 @@ function helperWaiting(db, q, root, requireIdle) {
     if (q.pending.get(id)) return true;
     // A user asking for another helper expects the family to be idle. An
     // ordinary reply still follows T3's usual queue rules.
-    if (requireIdle) {
-      const runs = q.runs.all(id);
-      const last = runs.findLast(r => r.status !== "rolled_back");
-      if (ACTIVE.has(last?.status) || runs.some(r => r.status === "queued") || q.activeSubs.get(id).n) return true;
-    }
     const cards = q.cards.all(id);
-    if (cards.length && cardOf(cards, q.runs.all(id), q, id)) return true;
+    if (!requireIdle && !cards.length) continue;
+    const runs = q.runs.all(id);
+    if (cards.length && cardOf(cards, runs, q, id)) return true;
+    if (requireIdle) {
+      if (runs.some(r => r.status === "queued") || q.activeSubs.get(id).n) return true;
+      const last = runs.findLast((r, i) => r.status !== "rolled_back" && !handedOver(r, i, runs));
+      if (ACTIVE.has(last?.status) || currentSignals(last, q.signals.all(id)).pendingSteer) return true;
+    }
   }
   return false;
 }
