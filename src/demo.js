@@ -1,14 +1,29 @@
 // Invented data for `--demo`, the static preview and the tests. No real project, person or company.
+import { change, report, trace } from "./core/trace.js";
 const MIN = 60_000, H = 60 * MIN, D = 24 * H;
 
 // Use the very same T3 folders on the local board and the standalone demo map.
 export function demoWorkspace(now = Date.now()) {
   const groups = { checkout: "Payments", sessions: "Database", talk: "Writing", tags: "Writing", dark: "Look" };
-  return demoSessions(now).map(s => {
+  const sessions = demoSessions(now).map(s => {
     if (s.harness !== "t3") return s;
     const group = groups[s.nativeId] ?? null;
     return { ...s, place: { projectId: s.project, projectName: s.project, groupId: group, groupName: group } };
   });
+  // The reviewer saw the first patch. A later change still needs a check.
+  const find = id => sessions.find(s => s.nativeId === id);
+  const pay = find("checkout"), reviewer = find("checkout-review"), [file] = pay.edits;
+  pay.editLog = [change("pay-a", pay.modelId, file.path, "+payWithWallet()", pay.turns[0].endedAt)];
+  const { task, version } = trace(pay);
+  const tag = "WD1-" + task + "." + version;
+  const [look] = reviewer.turns;
+  reviewer.reports = [report("check-a", "gpt-6.2-sol", tag + "\n" + look.asked,
+    tag + " CHANGES\n" + look.answer, look.startedAt, look.endedAt)];
+  pay.editLog.push(change("pay-b", pay.modelId, file.path, "+checkCancelledSheet()", file.at));
+  const backfill = find("backfill");
+  backfill.editLog = [change("migration", "claude-sonnet-5-6", "backfill.sql", "+ON CONFLICT DO NOTHING", backfill.since)];
+  backfill.hasEdits = true;
+  return sessions;
 }
 
 export function demoSessions(now = Date.now()) {

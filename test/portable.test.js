@@ -18,7 +18,8 @@ function installation(t) {
   return { ...box, target, run };
 }
 
-for (const missing of [["ui/explorer.css", "ui/explorer.js"], ["ui/explorer.css", "ui/explorer.js", "src/start.js", "ui/first.css", "ui/first.js"]]) {
+for (const missing of [["src/core/trace.js"], ["src/core/trace.js", "ui/explorer.css", "ui/explorer.js"],
+  ["src/core/trace.js", "ui/explorer.css", "ui/explorer.js", "src/start.js", "ui/first.css", "ui/first.js"]]) {
 test(`rollback recognises a previous inventory without ${missing.length} files and refuses foreign files`, t => {
   const { target, run } = installation(t);
   const marker = join(target, ".waitdeck-portable"), old = JSON.parse(readFileSync(marker, "utf8"));

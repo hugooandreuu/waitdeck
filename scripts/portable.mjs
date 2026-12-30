@@ -11,14 +11,15 @@ const files = [
   ...["demo", "lang", "process-lock", "sent-marks", "server", "start", "state"].map(f => "src/" + f + ".js"),
   ...["claude", "codex", "index", "resume", "t3", "util"].map(f => "src/adapters/" + f + ".js"),
   ...["bridge", "skill", "stop", "wire"].map(f => "src/live/" + f + ".js"),
-  ...["advice", "ask-words", "asks", "catalog", "coach", "due-words", "observed", "practice", "urgency"].map(f => "src/core/" + f + ".js"),
+  ...["advice", "ask-words", "asks", "catalog", "coach", "due-words", "observed", "practice", "trace", "urgency"].map(f => "src/core/" + f + ".js"),
   ...["data", "demo-page", "mcp", "open", "practice", "service", "sign"].map(f => "src/map/" + f + ".js"),
   ...["app.js", "first.js", "first.css", "explorer.js", "explorer.css", "guide.css", "guide.js", "guide-words.js", "i18n.js", "index.html", "map.html", "practice.css", "practice.js", "reply.js", "style.css"].map(f => "ui/" + f),
   ...["de", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"].flatMap(l => ["ui/lang/" + l + ".js", "ui/lang/" + l + ".map.js"]),
 ];
 const marker = ".waitdeck-portable", launchers = ["Waitdeck.cmd", "Demo.cmd"];
 // Early v1 receipts used this exact order, before the launcher and the first exercise.
-const previous = files.filter(name => !["ui/explorer.js", "ui/explorer.css"].includes(name)).concat(launchers);
+const beforeTrace = files.filter(name => name !== "src/core/trace.js").concat(launchers);
+const previous = beforeTrace.filter(name => !["ui/explorer.js", "ui/explorer.css"].includes(name));
 const legacy = previous.filter(name => !["src/start.js", "ui/first.css", "ui/first.js"].includes(name));
 const entries = [...files, ...launchers];
 const hash = data => createHash("sha256").update(data).digest("hex");
@@ -57,7 +58,7 @@ function rollback(target) {
   folder(target);
   const receipt = String(read(join(target, marker)));
   const original = JSON.parse(receipt);
-  const inventory = [legacy, previous].find(list => list.length === original?.hashes?.length) ?? entries;
+  const inventory = [legacy, previous, beforeTrace].find(list => list.length === original?.hashes?.length) ?? entries;
   const allowed = new Set([...folders, marker, ...inventory]), present = new Set();
   for (const dir of ["", ...folders]) {
     const path = join(target, dir);

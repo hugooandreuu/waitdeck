@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { reviewModel } from "../core/observed.js";
+import { change as record, report } from "../core/trace.js";
 import { enableResume, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, lineChanges, logReader, messageText, modelName,
   openDatabase, pathName, requestText, session, shownTurns, STALE, textOr, WEEK } from "./util.js";
@@ -43,7 +44,9 @@ function fileEdits(changes, cwd, at) {
     const kind = typeof change?.type === "string" ? change.type.toLowerCase() : "";
     const counts = kind === "add" ? { added: lines, removed: 0 } : kind === "delete" ?
       { added: 0, removed: lines } : lineChanges(change?.unified_diff ?? change?.diff);
-    edits.push({ path, at, ...counts });
+    const body = typeof text === "string" || typeof (change?.unified_diff ?? change?.diff) === "string"
+      ? JSON.stringify([file, change]) : null;
+    edits.push({ path, at, ...counts, body });
   }
   return edits;
 }
@@ -171,8 +174,10 @@ function parseLog(head, tail, partial) {
       } else if (item.type === "FileChange") {
         const edits = fileEdits(item.changes, data.cwd, at);
         if (turn && !["failed", "declined"].includes(item.status)) {
-          const modelId = p.turn_id && p.turn_id !== turn.id ? null : turn.modelId;
-          for (const edit of edits) turn.edits.push({ ...edit, modelId });
+          const run = p.turn_id && p.turn_id !== turn.id ? null : turn.id;
+          const modelId = run ? turn.modelId : null;
+          for (const { body, ...edit } of edits) turn.edits.push({ ...edit, modelId,
+            log: record(run, modelId, edit.path, item.status && item.status !== "completed" ? null : body, at) });
         }
         data.activity = { code: "edit", detail: pathName(edits.at(-1)?.path) };
       } else if (item.type === "WebSearch" || (item.type === "Extension" && /web.?search/i.test(item.kind ?? ""))) {
@@ -222,7 +227,10 @@ function fromLog(log, titles, now) {
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: latest?.subagents ?? 0 },
     reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
-    edits: data.turns.flatMap(t => t.edits.map(({ modelId, ...edit }) => edit)),
+    editLog: data.turns.flatMap(t => t.edits.map(e => e.log)),
+    reports: data.turns.filter(t => t.state === "done" && !t.partial && t.asked?.startsWith("WD1-"))
+      .map(t => report(t.id, t.modelId, t.asked, t.answer, t.startedAt, t.endedAt)).filter(Boolean),
+    edits: data.turns.flatMap(t => t.edits.map(({ modelId, log, ...edit }) => edit)),
     compactions: data.compactions, quota: quotaAt(data.quota, now),
   });
 }

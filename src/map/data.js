@@ -4,6 +4,7 @@ import { UUID } from "../adapters/util.js";
 import { readAsks } from "../core/asks.js";
 import { withoutCode } from "../core/urgency.js";
 import { observed, waitingOn } from "../core/observed.js";
+import { trace, summary } from "../core/trace.js";
 import { readAdvice } from "../core/advice.js";
 import { projectFinder, revisionOf } from "../state.js";
 
@@ -136,8 +137,10 @@ export function buildMap({ sessions, now, names = {}, error = null, canResume = 
     const at = standing(s, mine.filter((c) => !c.closed), now);
     const app = Object.hasOwn(APPS, s.harness) ? APPS[s.harness] : null;
     const coach = observed(s, advice, now, mine);
+    const trail = trace(s, mine);
     if (quotaByAccount.has(s.place?.nextAccount)) coach.near = true;
     const thread = {
+      ...(trail && { trace: summary(trail) }),
       // Held threads can explain another thread's conflict, never accept a draft.
       ...(s.queued || s.stopped || s.pendingSteer ? (coach.collisions.length ? { overlaps: coach.collisions } : {}) : { coach }), rev: revisionOf(s),
       ...(s.queued && at.state === "working" ? { queued: true, queueHeld: s.queueHeld } : {}),

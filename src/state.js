@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readUrgency } from "./core/urgency.js";
 import { readAsks } from "./core/asks.js";
 import { observed, waitingOn } from "./core/observed.js";
+import { trace } from "./core/trace.js";
 import { readAdvice } from "./core/advice.js";
 
 const LAST_TEXT = 20_000;
@@ -88,10 +89,11 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
     version, run, demo, repliesEnabled, adapters,
     generatedAt: new Date(now).toISOString(),
     sessions: tops.map(session => {
-      const { edits, moment, place, modelId, reviewModelId, hasEdits, effort, ...s } = session;
+      const { edits, editLog, reports, moment, place, modelId, reviewModelId, hasEdits, effort, ...s } = session;
       // Closed workers can retain a running or blocked turn. Keep history,
       // never let a stale worker look live or request permission.
       const all = helpers.get(s.id) ?? [];
+      const trail = trace(session, all);
       const mine = all.filter(c => !c.closed || c.state === "done" || c.state === "error");
       // The runtime counter has no join key. Report only activity the named
       // workers cannot explain. Historical children never consume a live slot.
@@ -108,6 +110,7 @@ export function buildState({ sessions, adapters, version, run = null, demo, repl
         ...(nav && { nav }),
         ...(activeHelpers > 0 && { activeHelpers }),
         coach: observed(session, advice, now, all),
+        ...(trail && { trace: trail }),
         rev: revisionOf({ ...s, moment }, demo),
         lastText: s.lastText.slice(0, LAST_TEXT),
         urgency: helped ? { ...readUrgency(stuck, now), childId: stuck.id, due: own.due } : own,

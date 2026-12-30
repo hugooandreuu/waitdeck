@@ -47,6 +47,37 @@ function database(env) {
   return { db, insert, folder };
 }
 
+test("T3 binds the report to one requested run and invalidates a same-size edit without exposing the diff", async t => {
+  const env = fixture(t), { db, insert } = database(env);
+  try {
+    db.exec("PRAGMA journal_mode = DELETE");
+    insert("projection_projects", "demo", "Demo", "C:\\work\\demo");
+    insert(P+"threads",ROOT,"demo","Same",AT,END,null,null,"{}");
+    const run = (model, userMessageId) => JSON.stringify({ modelSelection:{model}, userMessageId });
+    insert(P+"runs",ROOT,"writer",1,"completed",AT,AT,run("gpt-6.3-astra"));
+    const diff = line => JSON.stringify({ fileName:"private.js", diffStr:"@@ -1 +1 @@\n-old\n+" + line });
+    insert(P+"turn_items",ROOT,"writer","file_change",AT,diff("sensitive-A"));
+    const read = async () => buildState({ sessions: await t3.listFresh(env), now: env.now() }).sessions[0];
+    const { task, version } = (await read()).trace;
+    assert.ok(task && version);
+    const ref = "WD1-" + task + "." + version;
+    const lineage = { relationshipToParent:"subagent", parentThreadId:ROOT };
+    insert(P+"threads",CHILD,"demo","Review",AT,END,null,null,JSON.stringify({lineage}));
+    insert(P+"runs",CHILD,"look",1,"completed",AT,END,run("claude-sonnet-5-6","request"));
+    insert(P+"messages",CHILD,"request","look","user",AT,JSON.stringify({ text:ref+"\nRead only", createdBy:"user" }));
+    insert(P+"messages",CHILD,"response","look","assistant",END,JSON.stringify({ text:ref+" OK\nChecked synthetic-evidence." }));
+    const first = await read();
+    assert.equal(first.trace.status,"ok");
+    assert.doesNotMatch(JSON.stringify(first),/sensitive-A|private\.js|synthetic-evidence/);
+    db.prepare("UPDATE "+P+"turn_items SET payload_json=?").run(diff("sensitive-B"));
+    assert.equal((await read()).trace.status,"previous");
+    db.exec("UPDATE "+P+"messages SET run_id='other' WHERE role='assistant'");
+    assert.equal((await read()).trace.status,"unknown");
+    db.exec("UPDATE "+P+"runs SET status='rolled_back' WHERE run_id='writer'");
+    assert.equal((await read()).trace.version,null);
+  } finally { db.close(); }
+});
+
 test("a delegated T3 edit with no displayable path still identifies a writer", async (t) => {
   const env = fixture(t), { db, insert } = database(env);
   try {

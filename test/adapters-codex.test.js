@@ -94,6 +94,19 @@ async function readAll(t, files, now = Date.parse(END)) {
 const output = (size) => line("response_item", { type: "function_call_output", call_id: "x", output: "z".repeat(size) });
 const BIG = 2 * 1024 * 1024 + 200 * 1024;
 
+test("Codex uses the actual patch and requires an unambiguous turn", async t => {
+  function body(id, content, turn_id) {
+    return meta(id) + event("task_started", { turn_id:"run-1" }) + prompt + line("turn_context", { model:"gpt-6.2-sol" }) +
+      event("item_completed", { turn_id, item:{ type:"FileChange", status:"completed", changes:{"banner.js":{type:"add", content}} } });
+  }
+  const found = await readAll(t, {one:body("one","private-A"),two:body("two","private-B"),unknown:body("unknown","private-A","run-2")});
+  const get = id => found.find(s=>s.nativeId===id).editLog[0];
+  assert.ok(get("one").turn && get("one").patch);
+  assert.notEqual(get("one").patch,get("two").patch);
+  assert.equal(get("unknown").turn,null);
+  assert.doesNotMatch(JSON.stringify(get("one")),/private-A|banner|run-1/);
+});
+
 test("Codex associates edits with their turn, never a later or inherited selection", async (t) => {
   const turn = id => event("task_started", { turn_id: id }) + prompt;
   const edit = status => event("item_completed", { item: { type: "FileChange", status,

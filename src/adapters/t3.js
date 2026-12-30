@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { delimiter, dirname, join } from "node:path";
 import { clean } from "../core/urgency.js";
 import { reviewModel } from "../core/observed.js";
+import { change, report } from "../core/trace.js";
 import { adapterError, atRest, cleanToolName, cut, MAX_ANSWER, detectPath, editPath, iso, lineChanges, modelName, openDatabase, pathName,
   requestText, run, session, UUID } from "./util.js";
 
@@ -107,7 +108,7 @@ function statements(db) {
     signals: db.prepare("SELECT type, run_id FROM " + P + "turn_items WHERE thread_id = ? AND " +
       "((type = 'run_interrupt_request' AND status = 'completed') OR (type = 'user_message' AND status = 'pending' " +
       "AND json_extract(payload_json, '$.inputIntent') IN ('steer','promoted_queued_to_steer')))"),
-    items: db.prepare("SELECT type, run_id, updated_at, " +
+    items: db.prepare("SELECT type, run_id, updated_at, status, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.fileName') END path, " +
       "CASE WHEN type = 'file_change' THEN json_extract(payload_json, '$.diffStr') END diff, " +
       "CASE WHEN type = 'dynamic_tool' THEN json_extract(payload_json, '$.toolName') END tool, " +
@@ -187,6 +188,17 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
   const currentRuns = new Set([...runTurns].filter(([, turn]) => turn === turns.at(-1)).slice(-300).map(([id]) => id));
   const counts = { commands: 0, files: 0, searches: 0, subagents: 0 };
   const files = new Set(), edits = [], writers = new Set();
+  const editLog = [], reports = [], models = new Map();
+  for (const r of runs) {
+    if (!recent.has(runTurns.get(r.run_id))) continue;
+    const model = r.selected != null && r.selected !== r.instance ? null : r.model;
+    models.set(r.run_id, model);
+    if (r.status !== "completed") continue;
+    const request = messages.get(r.message_id);
+    if (!request?.text?.startsWith("WD1-") || (request.run_id && request.run_id !== r.run_id)) continue;
+    const result = report(r.run_id, model, request.text, answers.get(r.run_id)?.text, iso(r.requested_at), iso(r.completed_at));
+    if (result) reports.push(result);
+  }
   let latestItem, failure, compactions = 0;
   // For each account, its last good turn and the last time it ran out of quota here. A thread can change accounts.
   const accounts = {}, account = new Map(runs.map((entry) => [entry.run_id, entry.instance ?? p.providerInstanceId]));
@@ -206,6 +218,8 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     if (item.type === "file_change" && recent.has(runTurns.get(item.run_id))) {
       writers.add(item.run_id); // missing file metadata is not evidence that the author did not edit
       const path = editPath(item.path, cwd), at = iso(item.updated_at);
+      const patch = item.status && item.status !== "completed" ? null : item.diff;
+      editLog.push(change(item.run_id, models.get(item.run_id), path, patch, at));
       if (path && at) edits.push({ path, at, ...lineChanges(item.diff) });
     }
   }
@@ -247,7 +261,7 @@ function readThread(row, p, project, group, { runs, signals, waiting, activeSubs
     reply: canReply && !closed && !paused && p.lineage?.relationshipToParent !== "subagent" && replyId(tid)
       ? (working || waiting ? "queued" : "now") : "none",
     turns: recentTurns, activity: state === "working" ? (latestItem ? activityFor(latestItem) : { code: "starting", detail: null }) : null,
-    counts, tasks, edits, compactions,
+    counts, tasks, edits, editLog, reports, compactions,
     // The inbox derives navigation and an active count, never the whole place.
     place: {
       activeHelpers: !silent && !closed ? activeSubs.n : 0,

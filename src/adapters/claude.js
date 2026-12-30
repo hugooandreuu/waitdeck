@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { reviewModel } from "../core/observed.js";
+import { change } from "../core/trace.js";
 import { enableResume, localCommand, resume } from "./resume.js";
 import { cleanToolName, cut, MAX_ANSWER, detectPath, eachLog, editPath, entries, iso, jsonLines, logReader, messageText, modelName, parseJson,
   pathName, requestText, run, session, shownTurns, STALE, textOr, UUID, WEEK } from "./util.js";
@@ -89,6 +90,7 @@ function parseLog(head, tail, partial) {
           turn.endedAt = at;
         }
         open(askedText(row), at);
+        turn.id = row.uuid;
         data.lastText = ""; // what was said before does not answer this request
         resume(at);
         data.activity = { code: "starting", detail: null };
@@ -112,6 +114,8 @@ function parseLog(head, tail, partial) {
           const errors = new Set(blocks.filter((block) => block?.type === "tool_result" && block.is_error)
             .map((block) => block.tool_use_id));
           if (errors.size) turn.edits = turn.edits.filter((edit) => !errors.has(edit.id));
+          const done = new Set(blocks.filter(b => b?.type === "tool_result" && !b.is_error && b.tool_use_id).map(b => b.tool_use_id));
+          if (done.size) for (const edit of turn.edits) if (done.has(edit.id)) edit.applied = true;
         }
       }
       if (row.type !== "assistant") continue;
@@ -135,7 +139,12 @@ function parseLog(head, tail, partial) {
         let activity = { code: "tool", detail: cleanToolName(name) };
         if (EDIT_TOOLS.has(name)) {
           const path = editPath(input?.file_path, data.cwd);
-          if (turn && path && at) turn.edits.push({ id: block.id, modelId: message.model, path, at, added: null, removed: null });
+          if (turn && path && at) {
+            const body = typeof input.content === "string" || typeof input.new_string === "string" ||
+              (Array.isArray(input.edits) && input.edits.length) ? JSON.stringify(input) : null;
+            turn.edits.push({ id: block.id, modelId: message.model, path, at, added: null, removed: null,
+              log: change(turn.id, message.model, path, body, at) });
+          }
           activity = { code: "edit", detail: pathName(input?.file_path) };
         } else if (name === "Bash" || name === "PowerShell") {
           if (turn) turn.commands++;
@@ -227,6 +236,7 @@ function sessionFromLog(nativeId, file, log, live, now) {
     counts: { commands: latest?.commands ?? 0, files: new Set(latest?.edits.map((edit) => edit.path)).size,
       searches: latest?.searches ?? 0, subagents: Math.max(latest?.subagents ?? 0, childIds.size) },
     reviewModelId: reviewModel(data.turns.flatMap(t => t.edits.map(e => e.modelId)), data.modelId),
+    editLog: data.turns.flatMap(t => t.edits.map(e => e.applied ? e.log : { ...e.log, patch: null })),
     edits: data.turns.flatMap((turn) => turn.edits.map(({ path, at, added, removed }) => ({ path, at, added, removed }))),
     compactions: data.compactions, closed: !live && now - log.mtimeMs > STALE,
   });
