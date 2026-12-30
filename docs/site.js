@@ -20,6 +20,7 @@
   function draw() {
     document.documentElement.lang = lang;
     for (const e of all("[data-t]")) e.textContent = T()[e.dataset.t];
+    for (const e of all("[data-web]")) e.textContent = globalThis.WAITDECK_I18N[lang].web.connect;
     for (const e of all("[data-title]")) e.title = T()[e.dataset.title];
     const headings = all("thead th");
     for (const cell of all("tbody td")) cell.dataset.caption = headings[cell.cellIndex].textContent;

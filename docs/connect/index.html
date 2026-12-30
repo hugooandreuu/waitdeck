@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src https://*.ts.net https://*.t3.codes wss://*.ts.net wss://*.t3.codes http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* https://127.0.0.1:* https://localhost:* wss://localhost:* wss://127.0.0.1:*; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>Waitdeck Web · T3 Code</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23111111' d='M0 0h32v32H0z'/%3E%3Cpath fill='%23f3f1ed' d='M10 5h18v6H10zM10 21h18v6H10z'/%3E%3Cpath fill='%23ff922b' d='M3 13h25v6H3z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="connect.css">
+</head>
+<body hidden>
+  <header class="bar">
+    <strong class="brand"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M9 5h20v5H9zM9 22h20v5H9z"/><path fill="#ff922b" d="M2 13.5h27v5H2z"/></svg>Waitdeck</strong>
+    <div id="device" hidden><span class="dot"></span><bdi id="label"></bdi><span id="access"></span></div>
+    <a id="demo" href="../preview/index.html" data-t="web.demo"></a>
+    <select id="lang"></select>
+    <button id="leave" type="button" class="quiet" data-t="web.disconnect" hidden></button>
+  </header>
+
+  <main id="start">
+    <section class="pairing">
+      <h1 id="pairTitle" data-t="web.connect"></h1>
+      <p class="lead" data-t="web.intro"></p>
+      <form id="pair" autocomplete="off">
+        <label for="link" data-t="web.linkLabel"></label>
+        <input id="link" type="password" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"
+               required aria-describedby="destination browserHint pairingIssue">
+        <p id="destination" class="endpoint" aria-live="polite"></p>
+        <p id="browserHint" class="endpoint" data-t="web.local" hidden></p>
+        <label id="localOption" hidden><input type="checkbox" id="useHere"><span data-t="web.here"></span></label>
+        <fieldset aria-labelledby="pairTitle">
+          <label><input type="radio" name="rights" id="read" checked><span data-t="readOnly"></span></label>
+          <label><input type="radio" name="rights" id="write" aria-describedby="risk"><span data-t="web.reply"></span></label>
+        </fieldset>
+        <p id="risk" class="warn" hidden data-t="web.scope"></p>
+        <p id="pairingIssue" role="alert"></p>
+        <button id="enter" class="primary" type="submit"><span data-t="web.connect"></span><span aria-hidden="true">→</span></button>
+        <button id="abort" type="button" class="quiet" data-t="worker.cancel" hidden></button>
+      </form>
+    </section>
+    <aside class="how">
+      <div class="pair-path" aria-hidden="true">
+        <svg viewBox="0 0 278 60" width="278" height="60" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="6" width="60" height="41" rx="5"/><path d="M32 47v8m-13 0h26M15 18l7 7-7 7m13 1h13"/>
+          <path d="M79 26h120" stroke-dasharray="3 6" stroke="#82848b"/>
+          <circle cx="139" cy="26" r="16" stroke="none" fill="#141517"/>
+          <path d="M134 27l-2 2a4 4 0 0 0 6 6l4-4a4 4 0 0 0 0-6m2 0 2-2a4 4 0 0 0-6-6l-4 4a4 4 0 0 0 0 6" stroke="#ff922b" stroke-width="2.4"/>
+          <rect x="214" y="6" width="61" height="43" rx="5"/><path d="M214 16h60M221 11h.1m5 0h.1m5 0h.1m4 14h25m-25 14h25" stroke-width="2"/>
+          <path d="M226 32h34" stroke="#ff922b" stroke-width="3"/>
+        </svg>
+      </div>
+      <h2 data-t="web.how"></h2>
+      <ol><li data-t="web.copy"></li><li data-t="web.permissions"></li><li data-t="web.paste"></li></ol>
+      <details><summary data-t="web.code"></summary><p data-t="web.codeHelp"></p></details>
+      <p class="privacy" data-t="web.privacy"></p>
+    </aside>
+  </main>
+
+  <main id="desk" hidden>
+    <aside id="rail">
+      <div class="rail-top"><h2 data-t="explorer.projects"></h2>
+        <button id="refresh" class="quiet"><span aria-hidden="true">↻</span> <span data-t="web.refresh"></span></button></div>
+      <input id="search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <nav id="threads"></nav>
+    </aside>
+    <section id="main">
+      <div id="problem" role="alert"></div>
+      <div id="blank"><svg viewBox="0 0 48 48" width="48" height="48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9h36v25H22l-9 7v-7H6zM14 18h20m-20 8h13" stroke-linejoin="round"/></svg><h2 data-t="web.pick"></h2></div>
+      <section id="thread" hidden>
+        <header class="thread-head">
+          <button type="button" id="back" class="quiet" data-t="explorer.back"></button>
+          <div class="headings"><div id="scope" dir="auto"></div><h1 id="title" tabindex="-1" dir="auto"></h1></div>
+          <div class="timing"><span id="activity"></span><time id="updated"></time></div>
+        </header>
+        <section id="history" tabindex="0" aria-describedby="scope">
+          <p id="earlier" data-t="web.last" hidden></p>
+          <div id="messages"></div>
+        </section>
+        <div id="composer">
+          <button type="button" id="new" class="quiet" data-t="chat.latest" hidden></button>
+          <div id="feedback" role="status"></div>
+          <p id="why"></p>
+          <div id="draft" hidden>
+            <label for="reply" id="caption" data-t="reply"></label>
+            <textarea id="reply" autocomplete="off" spellcheck="false" rows="3" dir="auto"></textarea>
+            <div class="actions">
+              <small id="meter"></small>
+              <button type="button" id="reuse" class="quiet" data-t="web.reuse" hidden></button>
+              <button type="button" id="review" class="primary" data-t="web.review"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="check" aria-labelledby="dialogTitle" aria-describedby="machine target preview">
+    <h2 id="dialogTitle" data-t="web.review"></h2>
+    <p id="machine" dir="ltr"></p>
+    <p id="target" dir="auto"></p>
+    <pre id="preview" dir="auto"></pre>
+    <p data-t="web.check"></p>
+    <p data-t="web.scope"></p>
+    <div class="actions">
+      <button id="cancel" class="quiet" data-t="worker.cancel" autofocus></button>
+      <button id="send" class="primary" data-t="send"></button>
+    </div>
+  </dialog>
+  <script src="../preview/i18n.js"></script>
+  <script src="client.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

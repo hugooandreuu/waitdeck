@@ -20,7 +20,10 @@
     const at = [...nav.children].indexOf(document.activeElement);
     nav.setAttribute("aria-label", T.nav);
     const home = location.protocol === "file:" ? "../index.html" : "../";
-    nav.replaceChildren(...[[home, "Waitdeck"], ["index.html", T.round], ["map.html", T.map], [home + "#start", location.protocol === "file:" ? T.start : T.get]].map(([href, text]) => {
+    const links = [[home, "Waitdeck"], ["index.html", T.round], ["map.html", T.map]];
+    if (location.protocol === "https:") links.push(["../connect/index.html", globalThis.WAITDECK_I18N[lang].web.connect]);
+    links.push([home + "#start", location.protocol === "file:" ? T.start : T.get]);
+    nav.replaceChildren(...links.map(([href, text]) => {
       const a = document.createElement("a");
       a.href = href; a.textContent = text;
       if (href === here) a.setAttribute("aria-current", "page");

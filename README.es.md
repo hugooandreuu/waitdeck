@@ -15,6 +15,16 @@ Pones en marcha cinco agentes de programación y miras a otro lado. Al cabo de u
 
 Funciona con las sesiones de T3 Code, Claude Code y Codex que ya tienes. Sin complementos, sin cuenta y sin un modelo que lea tus chats. Los agentes de estas imágenes son inventados.
 
+### Conectar con el T3 que ya tienes abierto
+
+Abre **Conectar con T3** en la web de Waitdeck que incluya esta función, o abre [docs/connect/index.html](docs/connect/index.html) desde la carpeta descomprimida en un navegador reciente. Con el archivo `Waitdeck-Web.html` basta un doble clic. Deja T3 abierto. El navegador se conecta directamente a T3, sin instalar Node ni arrancar otro servidor.
+
+1. En T3 entra en **Settings → Sharing & access → Create link**. Marca solo **View environment** para leer. Añade **Operate tasks** si quieres responder. Este permiso permite iniciar trabajo y consumir cuota.
+2. En **Share**, elige la dirección de este ordenador (**Clients on this machine**) y pulsa **Copy link**. Pégala únicamente en Waitdeck y comprueba el destino. Un código suelto no incluye la dirección.
+3. Conecta en **Solo lectura** o elige **Permitir respuestas** antes de conectar. Abre un proyecto y un hilo. Para responder, espera a que acabe el turno, escribe, pulsa **Revisar respuesta** y confirma el hilo y el texto.
+
+Es una opción experimental para T3 con protocolo 2. Muestra mensajes recientes y actualizaciones en directo cuando T3 las ofrece. Los subagentes, permisos y turnos activos se gestionan en T3. Volver a cargar requiere otro enlace y descarta los borradores. Si falta una confirmación, comprueba el hilo original antes de actuar. [Alcance y privacidad](SECURITY.md#waitdeck-web).
+
 **Primera vez con subagentes.** Abre [el ejercicio local](docs/preview/index.html) en el navegador o ejecuta `node bin/waitdeck.js --demo --port 0`. Decide qué horario poner en un cartel. Compruébalo tú o pulsa **Pedir revisión…**, edita el encargo y compara lo que vio el ayudante con el original. Tú eliges qué se corrige. Es una simulación con respuestas preparadas. Nadie recibe tus mensajes.
 
 **En Windows**, con Node.js 22.15 o posterior, haz doble clic en [Start-Waitdeck.cmd](Start-Waitdeck.cmd) desde la carpeta descomprimida. En cualquier sistema puedes usar `node bin/waitdeck.js --start --port 0`. Intro abre la práctica. La opción 2 muestra tus hilos de T3 en solo lectura. Úsala solo si puedes leer todo ese perfil. El filtro por proyecto cambia la vista. Para probar con datos ficticios de varios proyectos, elige **Todos los hilos** y busca `tide-api` u `orchard-shop`. [Prueba de la beta](docs/BETA-04.md).
@@ -215,7 +225,7 @@ Hay varias herramientas buenas que enseñan qué agente espera, y algunas permit
 
 ## Privacidad
 
-Waitdeck lee en tu equipo, sin cuenta propia ni telemetría. Cuando autorizas y envías una respuesta o retomas un hilo desde el mapa, tu agente puede conectarse a su proveedor. Más en [SECURITY.md](SECURITY.md).
+Waitdeck funciona sin cuenta propia ni telemetría. La herramienta de terminal lee en tu equipo. La opción web consulta el T3 que elijas. Cuando envías una respuesta o retomas un hilo desde el mapa, tu agente puede conectarse a su proveedor. Más en [SECURITY.md](SECURITY.md).
 
 ## Colaborar
 

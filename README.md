@@ -15,6 +15,16 @@ You start five coding agents and look away. An hour later three have finished, a
 
 It works with the T3 Code, Claude Code and Codex sessions you already have. No plugin, no account, no model reading your chats. The agents in these pictures are invented.
 
+### Connect to the T3 you already have open
+
+Choose **Connect to T3** on a Waitdeck site that includes this feature or open [docs/connect/index.html](docs/connect/index.html) from the extracted folder in a recent browser. If you have the single file `Waitdeck-Web.html`, double-click it. Leave T3 open. Your browser connects directly to T3 without installing Node or starting a separate server.
+
+1. In T3 open **Settings → Sharing & access → Create link**. Select only **View environment** to read. Add **Operate tasks** to reply. That permission can start work and use quota.
+2. Under **Share**, select the address for **Clients on this machine** and choose **Copy link**. Paste it only into Waitdeck and check the destination. A code alone has no address.
+3. Connect in **Read-only** mode or select **Allow replies** before connecting. Open a project and a thread. To reply, wait for the turn to finish, write your message, choose **Review reply** and confirm the thread and text.
+
+This experimental client requires T3 protocol 2. It shows recent messages and live updates where available. Manage subagents, approvals and active turns in T3. Refreshing discards drafts and requires another pairing link. If a receipt is missing, check the original chat before acting. [Permissions and privacy](SECURITY.md#waitdeck-web).
+
 **New to subagents?** Open the [local exercise](docs/preview/index.html) in a browser or run `node bin/waitdeck.js --demo --port 0`. Choose the hours on a workshop poster. Check it yourself or use the review button, edit the request and compare the helper’s findings with the brief. You choose what changes. The replies are scripted. Nothing is sent.
 
 **On Windows**, with Node.js 22.15 or later, double-click [Start-Waitdeck.cmd](Start-Waitdeck.cmd) in the extracted folder. On any platform run `node bin/waitdeck.js --start --port 0`. Press Enter to practice, or choose 2 to read your T3 threads. Only use this with a profile you can read in full. Project filters only affect the view. For the larger demo choose **All threads** and search for `tide-api` or `orchard-shop`.
@@ -215,7 +225,7 @@ Several good tools show which agent is waiting, and some let you launch and cont
 
 ## Privacy
 
-Waitdeck reads locally, without a Waitdeck account or telemetry. When you enable and send a reply or resume a thread from the map, your agent can contact its provider. Details in [SECURITY.md](SECURITY.md).
+Waitdeck has no account or telemetry. The command-line tool reads locally. The web client queries the T3 you choose. When you send a reply or resume a thread from the map, your agent can contact its provider. Details in [SECURITY.md](SECURITY.md).
 
 ## Contribute
 
